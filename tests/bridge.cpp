@@ -34,6 +34,14 @@ static uint64_t current=0,args[32]={}; static unsigned argcells=0;
 VH_API void nativeInit(uint64_t id){ current=id; argcells=0; }
 VH_API void nativePush64(uint64_t v){ if(argcells<32)args[argcells++]=v; }
 static unsigned weatherHash=0, clockHour=99;
+// No chapter or unlock flags are supplied. Simulate an entry animation followed
+// by the driver's seat, a passenger, a deleted car and a separate spawned car.
+static unsigned carPhase=0, doorCalls=0, startA=0, startB=0;
+VH_API unsigned testCar(unsigned phase) {
+    if (phase==0) doorCalls=startA=startB=0;
+    carPhase=phase;
+    return doorCalls==startA && startA==startB ? doorCalls : ~0u;
+}
 VH_API uint32_t testTime(int id) {return id==0?clockHour:weatherHash;}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
@@ -43,7 +51,17 @@ VH_API uint64_t* nativeCall(){
     if(current==0x9DB903CF05D701C5ull)++requests;
     if(current==0xD742B065B5269106ull)++releases;
     if(current==0x622A2E49ED7C4747ull)r[0]=++checks>=2;
-    if(current==0xD1F0E9882BD42914ull)r[0]=args[0]==42;
+    if(current==0xD1F0E9882BD42914ull)
+        r[0]=args[0]==42 || (args[0]==100 && carPhase && carPhase!=4) || args[0]==101;
+    if(current==0xA8DDB87144F9D4D4ull)r[0]=(carPhase==1);
+    if(current==0x27C85A0306D96E51ull && carPhase==1)r[0]=100;
+    if(current==0xE5D157829F6B52FEull && carPhase>=2 && carPhase<=4)r[0]=100;
+    if(current==0x8F49AC9944BF22DDull && args[0]==100)r[0]=carPhase==2 ? 42 : 43;
+    if (args[0]==100 || args[0]==101) {
+        if(current==0xF8A2AA2669087595ull && args[2]==1)++doorCalls;
+        if(current==0xE0EF4FFB6A7C23C7ull && !args[2])++startA;
+        if(current==0xEF7185CF3B34C7C6ull && !args[2])++startB;
+    }
     if(current==0x158C3F087DC97878ull)r[0]=86;
     if(current==0x92E8F3C3EA28A89Full)r[0]=100;
     if(current==0x8A0D044446E8FB87ull){float f=55.f;memcpy(r,&f,sizeof(f));}

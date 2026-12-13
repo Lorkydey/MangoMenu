@@ -13,7 +13,7 @@ bool g_unloaded = false;
 // read by their "v<version>" string). Kept in the file by the linker's /include below.
 extern "C" {
 extern const char kerosene_version_marker[];
-const char kerosene_version_marker[] = "MANGO-MENU:1.1.0-beta.2/Kerosene:" KEROSENE_VERSION_STRING ":";
+const char kerosene_version_marker[] = "MANGO-MENU:1.1.0-beta.3/Kerosene:" KEROSENE_VERSION_STRING ":";
 }
 #ifdef _MSC_VER
 #pragma comment(linker, "/include:kerosene_version_marker")
@@ -217,7 +217,6 @@ void uiMain() {
             PERF("updates::tick", updates::tick(now));
             PERF("weapons::tick", weapons::tick(now));
             PERF("vehicles::tick", vehicles::tick(now));
-            mangoTick(now);
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
@@ -247,11 +246,6 @@ void uiMain() {
     }
 }
 }  // namespace
-
-void mangoStopVehicleAccess() {
-    mangoAutoKey = false;
-    mangoCar = Vehicle{};
-}
 
 namespace perflog {
 bool on() { return perf::g_on; }

@@ -295,14 +295,16 @@ bool& enabled();                          // Vehicle Spawner > No Trackers (on b
 std::string status(const Vehicle& v);     // "None", "Fitted", "?" (can't be read), "" (no vehicle)
 bool presetHasTracker(uint32_t preset);
 }  // namespace vtrackers
-// No Key Needed (nokey.cpp, 0.10.1, Gamen0ut #54): spawned cars start without the Key Cloner (lock state 1, immobilizer
-// bits cleared). UI fiber only (vehicles::tick, menu actions).
+// Car Hack uses the same switch for entry, the driver's seat and spawned vehicles.
 namespace vnokey {
 bool supported();
 bool unlock(const Vehicle& v);      // the car you're in, now (Vehicle > Fuel & Keys > Unlock (No Key))
 void watch(const Vehicle& v);       // a new spawn: unlocked on the next tick, again 1 s and 4 s later
 void tick(double now);
-bool& enabled();                    // Vehicle Spawner > No Key Needed (on by default)
+bool& enabled();
+void setEnabled(bool value);       // load/reset without writing settings
+void changed();                    // UI toggle, both menu locations
+void stop();                       // cancel pending work and persist OFF
 }  // namespace vnokey
 // Fuel (fuel.cpp, 0.10.1, Gamen0ut #54): Refuel and Infinite Fuel for the vehicle you're in. UI fiber only.
 namespace vfuel {

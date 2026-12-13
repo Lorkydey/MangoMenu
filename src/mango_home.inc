@@ -17,19 +17,6 @@ void mangoRow(ui::Menu& out, int page, const char* key, const char* label, const
     util::log("Mango: missing shortcut %s", key);
     out.info(label,"Unavailable on this version.").na();
 }
-bool mangoAutoKey = false;
-Vehicle mangoCar;
-void mangoTick(double now) {
-    static double next = 0;
-    if (!mangoAutoKey) { mangoCar = Vehicle{}; return; }
-    if (now < next) return;
-    next = now + .35;
-    Vehicle v = game::vehicle();
-    if (!game::exists(v)) { mangoCar = Vehicle{}; return; }
-    if (mangoCar == v) return;
-    if (vnokey::unlock(v)) mangoCar = v;
-    else { mangoAutoKey = false; util::notify("Auto unlock unavailable."); }
-}
 // Keep the original page IDs and toggle storage, including saved values.
 void mangoHint(int id, const char* key, const char* hint) {
     for (auto& it:ui::get(id).items) if (it.key==key && it.badge!=ui::Badge::NA) it.desc=hint;
@@ -80,8 +67,8 @@ void mangoVehicles(int veh, int spawn) {
     auto& v=ui::get(veh);
     ui::Menu top;
     top.link("Spawn Vehicle",spawn,"Browse or search by name.");
-    top.toggle("Auto Unlock", &mangoAutoKey,"Start vehicles without a key.",[]{mangoCar=Vehicle{};}).noSave();
-    top.action("Unlock Current Vehicle","Start the vehicle you're in.",[]{
+    top.toggle("Car Hack", &vnokey::enabled(), "Start cars before Chapter 3. Includes spawns.", vnokey::changed).noSave();
+    top.action("Unlock Current Vehicle","One-time unlock. Leaves Car Hack unchanged.",[]{
         Vehicle car=game::vehicle();
         if (!game::exists(car)) return util::notify("Enter a vehicle first.");
         util::notify(vnokey::unlock(car) ? "Vehicle unlocked." : "Unlock unavailable.");
