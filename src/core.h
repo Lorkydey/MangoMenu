@@ -198,10 +198,18 @@ namespace ui {
 enum class Type : uint8_t { Action, Toggle, Int, Float, List, Link, Info };
 enum class Badge : uint8_t { None, Exp, NA };
 
+inline std::string galleryGroup(const std::string& name) {
+    std::string slug = "groups/";
+    for (char c : util::lower(name)) if (c >= 'a' && c <= 'z') slug.push_back(c);
+    return slug;
+}
+
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
     std::string mangoImage, mangoFamily;
+    bool galleryBase = false;  // alternate trim using the base model artwork
+    bool galleryVehicle = false;  // category cover, never a streaming request
     uint64_t vehiclePreview = 0;  // never infer an engine key from a file name
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
     bool* b = nullptr;

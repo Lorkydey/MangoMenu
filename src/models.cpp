@@ -99,6 +99,25 @@ void loadKind(Kind k, const wchar_t* file, const char* const (&fallback)[N]) {
         util::log("%s missing or empty: using the built-in list (%zu models)", util::toUtf8(path).c_str(), g_list[k].size());
     }
     for (const std::string& l : addons::dataLines(int(k))) addLine(k, l);  // categories of addons are "Addon: Category"
+    // Keep a single record and validation state for each military aircraft.
+    // Index it in the flight category too, including on an older vehicles.txt.
+    if (k == VEHICLES) {
+        for (size_t i = 0; i < g_list[k].size(); ++i) {
+            const auto& m = g_list[k][i];
+            if (m.category != "Emergency & Military" || !m.setup.empty()) continue;
+            const auto name = util::lower(m.name);
+            const bool heli = name == "polmav" || name == "cargobob" || name == "crake" || name == "valkyrie";
+            if (!heli && name != "lazer") continue;
+            const int c = categoryIndex(k, heli ? "Helicopters" : "Planes");
+            auto& indices = g_cats[k][size_t(c)].items;
+            bool present = false;
+            for (int j : indices) {
+                const auto& other = g_list[k][size_t(j)];
+                if (m.key == other.key && other.setup.empty()) { present = true; break; }
+            }
+            if (!present) indices.push_back(int(i));
+        }
+    }
     g_next[k] = 0;
     g_checked[k] = g_accepted[k] = 0;
     g_calibrated[k] = false;

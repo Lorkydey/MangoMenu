@@ -1054,6 +1054,8 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     return id;
 }
 
+#include "mango_care.inc"
+
 void tick(double now) {
     Ped p = game::me();
     if (!p.valid()) return;
@@ -1094,6 +1096,8 @@ void tick(double now) {
     if (S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, TRUE);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
+    if (S.noDirt || S.noSweat || S.noTiredFace || S.stayDry)
+        applyCare(p, S.noDirt, S.noSweat, S.noTiredFace, S.stayDry);
 }
 
 }  // namespace player

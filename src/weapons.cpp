@@ -764,6 +764,8 @@ int buildMenu() {
             for (const Weapon& w : g_all) n += groupName(w.group) == g_catNames[c];
             int ci = int(c);
             m.link(g_catNames[c], g_catMenu, util::fmt("%d weapons.", n), [ci] { g_cat = ci; }).val([n] { return util::fmt("%d", n); });
+            m.items.back().mangoImage = ui::galleryGroup(g_catNames[c]);
+            m.items.back().mangoFamily = g_catNames[c];
         }
         m.info("Weapons Found", "Names from the game's own text table; only hashes the game accepts as weapons are listed.",
                [] { return util::fmt("%zu", g_all.size()); });

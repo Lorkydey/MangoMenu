@@ -20,7 +20,7 @@ int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On 
 int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept (the oldest goes first)
 Vehicle g_last;
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
-int g_catMenu = -1, g_searchMenu = -1, g_versionsMenu = -1;
+int g_builds = -1, g_aircraft = -1, g_catMenu = -1, g_searchMenu = -1, g_versionsMenu = -1;
 uint64_t g_versionsKey = 0;  // the model the Versions page lists
 int g_cat = 0;
 std::string g_lastName;
@@ -745,6 +745,42 @@ void captureCurrent() {
     });
 }
 
+bool matchesVehicle(const models::Model& m, const std::string& f) {
+    auto has = [&](const std::string& name) { return util::lower(name).find(f) != std::string::npos; };
+    if (f.empty() || has(m.name) || has(models::prettyName(m.name)) || has(models::vehicleName(m)) || has(m.title)) return true;
+    if (util::lower(m.name) == "lazer" && has("fighter jet avion de chasse laser p996 p 996")) return true;
+    if (!m.setup.empty()) return has(vpresets::decode(m.setup).name);
+    for (const auto& kit : vshop::kitsOf(m.name))
+        if (!kit.presets.empty() && has(kit.name)) return true;
+    return false;
+}
+
+int addPresets(ui::Menu& m, const models::Model& mm, const std::string& title, bool specialOnly) {
+    const auto& modelName = mm.name;
+    const auto key = mm.key;
+    const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
+    int total = 0;
+    for (size_t k = specialOnly ? 1 : 0; k < kits.size(); ++k) {
+        const vshop::Kit& kit = kits[k];
+        if (kit.presets.empty()) continue;
+        std::string name = kit.name.empty() ? util::fmt(i18n::tr("%s (Version %d)").c_str(), title.c_str(), int(k) + 1) : kit.name;
+        if (k > 0 && name == title) name = util::fmt(i18n::tr("%s (Version %d)").c_str(), title.c_str(), int(k) + 1);
+        for (size_t p = 0; p < kit.presets.size(); ++p) {
+            const std::string label = kit.presets.size() == 1 ? name : util::fmt("%s %d", name.c_str(), int(p) + 1);
+            const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());
+            m.action(label, util::fmt(i18n::tr("Preset %d of %d on this version's kit (%08X): the game's own paint, trim, livery and "
+                     "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
+            m.items.back().mangoImage = "cars/" + util::lower(modelName);
+            m.items.back().mangoFamily = mm.category;
+            m.items.back().galleryBase = true;
+            if (mm.state < 0) m.na();
+            m.items.back().vehiclePreview = mm.state > 0 ? key : 0;
+            ++total;
+        }
+    }
+    return total;
+}
+
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::VEHICLES);
     std::string f = util::lower(filter);
@@ -752,10 +788,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos &&
-            util::lower(models::prettyName(m.name)).find(f) == std::string::npos &&
-            util::lower(models::vehicleName(m)).find(f) == std::string::npos)
-            continue;
+        if (!matchesVehicle(m, f)) continue;
         const std::string id = util::fmt("%016llX|", (unsigned long long)m.key) + m.setup;
         if (!seen.insert(id).second) continue;
         uint64_t key = m.key;
@@ -772,6 +805,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             }, "Versions");
         menu.items.back().mangoImage = "cars/" + util::lower(m.name);
         menu.items.back().mangoFamily = m.category;
+        menu.items.back().galleryBase = !setup.empty();
         menu.items.back().vehiclePreview = m.state > 0 ? key : 0;
         if (m.state < 0) menu.na();
     }
@@ -870,7 +904,28 @@ float baseHeight(const Entity& v) { return footprint(game::modelOf(v)).bottom; }
 int buildSpawner() {
     int id = ui::create("Vehicle Spawner", "vehicle_spawner");
     g_catMenu = ui::create("Category", "vehicle_category");
-    g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
+    g_searchMenu = ui::create("All Vehicles", "vehicle_search");
+    g_builds = ui::create("Special Builds", "vehicle_builds");
+    ui::get(g_builds).rebuild = [](ui::Menu& m) {
+        // Additional kits are normally behind Right on a base model.
+        std::unordered_set<uint64_t> seen;
+        for (const auto& model : models::list(models::VEHICLES)) {
+            if (!shown(model) || !model.setup.empty() || !seen.insert(model.key).second) continue;
+            addPresets(m, model, models::vehicleName(model), true);
+        }
+        if (m.items.empty()) m.info("No extra presets", "Check your vehicle parts catalog.");
+        std::stable_sort(m.items.begin(), m.items.end(), [](const ui::Item& a, const ui::Item& b) {
+            return a.label < b.label;
+        });
+    };
+    g_aircraft = ui::create("Aircraft", "vehicle_aircraft");
+    ui::get(g_aircraft).rebuild = [](ui::Menu& m) {
+        std::vector<int> entries;
+        for (const auto& cat : models::categories(models::VEHICLES))
+            if (cat.name == "Planes" || cat.name == "Helicopters")
+                entries.insert(entries.end(), cat.items.begin(), cat.items.end());
+        addModelItems(m, entries, {});
+    };
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::VEHICLES);
@@ -883,10 +938,18 @@ int buildSpawner() {
     ui::get(g_searchMenu).rebuild = [](ui::Menu& m) {
         m.action("Search...", "Type part of a model name, e.g. \"dom\" for every Dominator.", [] { searchPrompt(g_searchMenu); })
             .val([] { return ui::get(g_searchMenu).filter.empty() ? i18n::tr("(type)") : "\"" + ui::get(g_searchMenu).filter + "\""; });
-        if (ui::get(g_searchMenu).filter.empty()) return;
+        if (!m.filter.empty()) m.action("Clear Search", "Show all vehicles.", [] {
+            ui::get(g_searchMenu).filter.clear();
+            ui::refresh();
+        });
         std::vector<int> all(models::list(models::VEHICLES).size());
         for (size_t i = 0; i < all.size(); ++i) all[i] = int(i);
+        const size_t start = m.items.size();
         addModelItems(m, all, m.filter);
+        if (m.items.size() == start) m.info("No matches", "Try another name.");
+        std::stable_sort(m.items.begin() + start, m.items.end(), [](const ui::Item& a, const ui::Item& b) {
+            return a.label < b.label;
+        });
     };
 
     // Versions (0.11.1): every kit of a model and every preset of each, from the game files (data\vehicle_parts.txt). A
@@ -906,24 +969,7 @@ int buildSpawner() {
         m.items.back().mangoImage = "cars/" + util::lower(modelName);
         m.items.back().mangoFamily = mm->category;
         m.items.back().vehiclePreview = mm->state > 0 ? key : 0;
-        const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
-        int total = 0;
-        for (size_t k = 0; k < kits.size(); ++k) {
-            const vshop::Kit& kit = kits[k];
-            if (kit.presets.empty()) continue;
-            std::string name = kit.name.empty() ? util::fmt(i18n::tr("%s (Version %d)").c_str(), title.c_str(), int(k) + 1) : kit.name;
-            if (k > 0 && name == title) name = util::fmt(i18n::tr("%s (Version %d)").c_str(), title.c_str(), int(k) + 1);
-            for (size_t p = 0; p < kit.presets.size(); ++p) {
-                const std::string label = kit.presets.size() == 1 ? name : util::fmt("%s %d", name.c_str(), int(p) + 1);
-                const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());
-                m.action(label, util::fmt(i18n::tr("Preset %d of %d on this version's kit (%08X): the game's own paint, trim, livery and "
-                         "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
-                m.items.back().mangoImage = "cars/" + util::lower(modelName);
-                m.items.back().mangoFamily = mm->category;
-                m.items.back().vehiclePreview = mm->state > 0 ? key : 0;
-                ++total;
-            }
-        }
+        const int total = addPresets(m, *mm, title, false);
         if (!total) m.info("No presets", "The game files list no presets for this vehicle: it has only the plain version.");
     };
 
@@ -951,7 +997,11 @@ int buildSpawner() {
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
-            .link("Search All Vehicles", g_searchMenu, "Find any vehicle by name.")
+            .link("Search All Vehicles", g_searchMenu, "Browse A-Z or search by name. Right opens versions.", [] {
+                ui::get(g_searchMenu).filter.clear();
+            })
+            .link("Aircraft", g_aircraft, "Planes and helicopters. Right opens versions.")
+            .link("Special Builds", g_builds, "Alternate models and liveries. Art shows the base model.")
 
             .action("Spawn by Model Name...",
                     "Type an internal model name exactly as in the game files (e.g. banshee), or a 64-bit key (0x...) "
@@ -977,10 +1027,13 @@ int buildSpawner() {
                  ui::get(g_catMenu).filter.clear();
              })
                 .val([n] { return util::fmt("%d", n); });
+            m.items.back().mangoFamily = cats[c].name;
+            m.items.back().mangoImage = ui::galleryGroup(cats[c].name);
+            m.items.back().galleryVehicle = true;
         }
         // Open on model search and categories. Keep all spawn controls below.
         std::stable_partition(m.items.begin(),m.items.end(),[](const ui::Item& row) {
-            return row.type==ui::Type::Link && (row.target==g_searchMenu || row.target==g_catMenu);
+            return row.type==ui::Type::Link && (row.target==g_searchMenu || row.target==g_aircraft || row.target==g_builds || row.target==g_catMenu);
         });
         m.toggle("Show Rejected Models", &g_showRejected, "Also list names the game rejected (for research: they can't spawn).", [] { ui::refresh(); })
             .info("Models Checked", "Vehicles are checked in the background against the running game.",
