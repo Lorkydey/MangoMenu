@@ -2,9 +2,22 @@
 #define wmain unused_overlaytest
 #include "../third_party/vicehook/tests/overlaytest.cpp"
 #undef wmain
+#include <filesystem>
 VH_API void scriptRegister(HMODULE,void(*)()){}
 VH_API void scriptUnregister(HMODULE){}
-VH_API void scriptWait(DWORD){}
+static unsigned requests=0,releases=0,waits=0,checks=0;
+VH_API void scriptWait(DWORD ms){ if(ms==0) ++waits; }
+VH_API unsigned testStream(unsigned counter){
+    if (counter==4) requests=releases=waits=checks=0;
+    return counter==0 ? requests : counter==1 ? releases : counter==2 ? waits : checks;
+}
+VH_API int testInBounds(){
+    if (g_building.empty()) return 0;
+    for (auto& obj : g_building) {
+        if (obj.x < -.002f || obj.y < -.002f || obj.x+obj.w > 1.002f || obj.y+obj.h > 1.002f) return 0;
+    }
+    return 1;
+}
 VH_API void keyboardHandlerRegister(KeyboardHandler){}
 VH_API void keyboardHandlerUnregister(KeyboardHandler){}
 VH_API void blockGameInput(uint32_t){}
@@ -26,6 +39,10 @@ VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
     if(current==0x6471F11FF69D8A77ull)r[0]=42;
+    if(current==0xD21824F5CAB09D98ull)r[0]=(args[0]==1234 || args[0]==5678);
+    if(current==0x9DB903CF05D701C5ull)++requests;
+    if(current==0xD742B065B5269106ull)++releases;
+    if(current==0x622A2E49ED7C4747ull)r[0]=++checks>=2;
     if(current==0xD1F0E9882BD42914ull)r[0]=args[0]==42;
     if(current==0x158C3F087DC97878ull)r[0]=86;
     if(current==0x92E8F3C3EA28A89Full)r[0]=100;
@@ -52,11 +69,36 @@ VH_API int testSave(const wchar_t* file, int w, int h){
        FAILED(wic->CreateBitmap(w,h,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,&target))||
        FAILED(d2d->CreateWicBitmapRenderTarget(target,D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                                      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&rt))))return 0;
+    if (wcsstr(file,L"Layout")) {
+        // Decode the same local fixture with distinct IDs to exercise the real
+        // overlay eviction path. No game files or downloaded pictures needed.
+        namespace fs = std::filesystem;
+        const auto dir = fs::absolute("fixtures/MangoMenu/gallery/hd");
+        fs::create_directories(dir);
+        const auto sample = dir/"sample.png";
+        fs::copy_file("MangoMenu/themes/coast.png",sample,fs::copy_options::overwrite_existing);
+        int first = -1;
+        for (int i=0;i<22;i++) {
+            int id=createTexture(sample.u8string().c_str());
+            if (!i) first=id;
+            if (id<0 || !texture(rt,wic,id)) return 0;
+        }
+        if (g_textures[first].bitmap || !texture(rt,wic,first)) return 0;
+        size_t bytes=0;
+        for (auto& tex:g_textures) if (tex.galleryUse && tex.bitmap) {
+            auto sz=tex.bitmap->GetPixelSize();
+            bytes+=size_t(sz.width)*sz.height*4u;
+        }
+        if (!bytes || bytes>24u*1024u*1024u) return 0;
+        puts("PASS gallery bitmap budget and reload by ID");
+    }
     rt->BeginDraw(); paintArea(rt,dw,wic,g_building,nullptr,w,h,{0,0,float(w),float(h)});
     HRESULT hr=rt->EndDraw();
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
     const bool wide=wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire");
-    WICRect area={26,33,wide ? 980 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+    WICRect area={26,33,wide ? 1024 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+    if (wcsstr(file,L"Layout")) area={26,33,550,750};
+    if (wcsstr(file,L"MaxSize")) area={0,0,w,h};
     bool ok=SUCCEEDED(hr)&&SUCCEEDED(wic->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromFilename(file,GENERIC_WRITE))&&
         SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&enc))&&SUCCEEDED(enc->Initialize(stream,WICBitmapEncoderNoCache))&&
         SUCCEEDED(enc->CreateNewFrame(&frame,nullptr))&&SUCCEEDED(frame->Initialize(nullptr))&&SUCCEEDED(frame->SetSize(area.Width,area.Height))&&SUCCEEDED(frame->WriteSource(target,&area))&&

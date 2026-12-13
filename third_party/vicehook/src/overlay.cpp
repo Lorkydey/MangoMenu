@@ -45,6 +45,7 @@
 
 #include "core.h"
 #include "overlay_dirty.h"
+#include "../../../src/mango_studio.h"
 #include "../sdk/inc/main.h"
 
 #include <dwmapi.h>
@@ -80,6 +81,7 @@ struct Texture {
     std::wstring path;
     ID2D1Bitmap* bitmap = nullptr;
     bool failed = false;
+    unsigned long long galleryUse = 0;
 };
 std::mutex g_texLock;
 std::vector<Texture> g_textures;
@@ -421,7 +423,29 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
         SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(wic->CreateFormatConverter(&conv)) &&
         SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
                                    WICBitmapPaletteTypeMedianCut)))
-        rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
+    {
+        const auto kind = mango_studio::classify(path);
+        if (kind == mango_studio::Kind::Other) {
+            rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
+        } else {
+            UINT w = 0, h = 0;
+            // Gallery textures have a separate, bounded cache. Leave other
+            // plugins' assets and Mango's theme artwork alone.
+            if (SUCCEEDED(conv->GetSize(&w,&h)) && w && h && w<=1920 && h<=1056) {
+                if (kind==mango_studio::Kind::HD || w>960 || h>528) {
+                    rt->CreateBitmapFromWicBitmap(conv,nullptr,&bmp);
+                } else {
+                    std::vector<mango_studio::Pixel> px(w*h);
+                    if (SUCCEEDED(conv->CopyPixels(nullptr,w*4,w*h*4,reinterpret_cast<BYTE*>(px.data())))) {
+                        mango_studio::shade(px,int(w),int(h),kind);
+                        auto props = D2D1::BitmapProperties(D2D1::PixelFormat(
+                            DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+                        rt->CreateBitmap(D2D1::SizeU(w,h),px.data(),w*4,props,&bmp);
+                    }
+                }
+            }
+        }
+    }
     if (conv) conv->Release();
     if (frame) frame->Release();
     if (dec) dec->Release();
@@ -429,17 +453,40 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
 }
 
 ID2D1Bitmap* texture(ID2D1RenderTarget* rt, IWICImagingFactory* wic, int id) {
+    static unsigned long long sequence = 0;
     std::wstring path;
     {
         std::lock_guard<std::mutex> lock(g_texLock);
         if (id < 0 || id >= static_cast<int>(g_textures.size())) return nullptr;
         auto& t = g_textures[id];
+        if (t.galleryUse) t.galleryUse = ++sequence;
         if (t.bitmap || t.failed) return t.bitmap;
         path = t.path;
     }
     ID2D1Bitmap* bmp = decode(rt, wic, path);
     if (!bmp) vhLog("overlay: could not decode texture %d", id);
     std::lock_guard<std::mutex> lock(g_texLock);
+    if (bmp && mango_studio::classify(path)!=mango_studio::Kind::Other) {
+        // Keep stable IDs, evict only decoded gallery bitmaps on the render thread.
+        constexpr size_t budget = 24u * 1024u * 1024u;
+        auto bytes = [](ID2D1Bitmap* b) {
+            const auto s = b->GetPixelSize();
+            return size_t(s.width)*s.height*4u;
+        };
+        size_t used = bytes(bmp);
+        for (auto& t:g_textures) if (t.galleryUse && t.bitmap) used+=bytes(t.bitmap);
+        while (used>budget) {
+            Texture* oldest = nullptr;
+            for (auto& t:g_textures)
+                if (t.galleryUse && t.bitmap && (!oldest || t.galleryUse<oldest->galleryUse)) oldest=&t;
+            if (!oldest) break;
+            used-=bytes(oldest->bitmap);
+            oldest->bitmap->Release();
+            oldest->bitmap=nullptr;
+            oldest->galleryUse=0;
+        }
+        g_textures[id].galleryUse=++sequence;
+    }
     g_textures[id].bitmap = bmp;
     g_textures[id].failed = !bmp;
     return bmp;

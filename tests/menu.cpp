@@ -1,11 +1,14 @@
 #include "../src/main.cpp"
 #include "../src/mango_wallet.h"
 #include <cassert>
+#include "../src/mango_studio.h"
 #include <objbase.h>
 #include <set>
 extern "C" __declspec(dllimport) void testBegin();
 extern "C" __declspec(dllimport) int testSave(const wchar_t*,int,int);
 extern "C" __declspec(dllimport) uint32_t testTime(int);
+extern "C" __declspec(dllimport) unsigned testStream(unsigned);
+extern "C" __declspec(dllimport) int testInBounds();
 static double t=0.;
 void step(){ testBegin(); t+=.06; ui::tick(t,.06f); }
 void tap(int key) {
@@ -22,6 +25,82 @@ void enterRow(int page,int row) {
     assert(item.type==ui::Type::Link && item.target>=0);
     if(item.fn) item.fn();
     ui::push(item.target);
+}
+void checkStudio(){
+    using namespace mango_studio;
+    assert(classify(L"C:/mods/MangoMenu/gallery/cars/example.png")==Kind::Car);
+    assert(classify(L"C:/mods/MangoMenu/gallery/hd/items/example.png")==Kind::HD);
+    assert(classify(L"C:/mods/Other/gallery/items/example.png")==Kind::Other);
+    std::vector<Pixel> src(160*88);
+    for(int y=20;y<60;y++) for(int x=20;x<140;x++) src[y*160+x]={60,100,180,255};
+    auto raw=src;
+    shade(raw,160,88,Kind::HD);
+    assert(!raw.front().a && raw[40*160+80].r==180);
+    shade(src,160,88,Kind::Car);
+    assert(src.front().a==255 && src[61*160+80].r<src[77*160+80].r);
+    auto photo=src;
+    shade(photo,160,88,Kind::Car);
+    assert(photo[40*160+80].r==src[40*160+80].r);
+    puts("PASS contact shadow, transparent cutouts, HD and opaque art passthrough");
+}
+void checkStreaming(){
+    testStream(4);
+    game::focusVehicle(1234,10.);
+    game::focusVehicle(5678,10.1);
+    game::focusVehicle(5678,10.2);
+    assert(testStream(0)==0);
+    game::focusVehicle(5678,10.3);
+    game::focusVehicle(5678,10.4);
+    assert(testStream(0)==1 && testStream(2)==0);
+    game::focusVehicle(1234,10.5);
+    assert(testStream(1)==1);
+    game::focusVehicle(1234,10.8);
+    assert(testStream(0)==2);
+    assert(game::loadModel(1234,5000));
+    assert(testStream(0)==2 && testStream(2)==1 && testStream(3)==2);
+    game::focusVehicle(0,11.);
+    assert(testStream(1)==1);
+    game::releaseModel(1234);
+    game::focusVehicle(9999,12.);
+    game::focusVehicle(9999,13.);
+    game::focusVehicle(0,14.);
+    assert(testStream(0)==2 && testStream(1)==2);
+    puts("PASS scroll debounce, invalid model, one preload, handoff, first-ready frame and release");
+}
+void checkLayout(){
+    auto& prefs=ui::settings;
+    const auto start=prefs;
+    assert(ui::get(ui::currentMenu()).items.front().key=="Move & Resize");
+    tap(VK_RETURN); assert(ui::editingLayout());
+    capture(L"Layout");
+    tap(VK_RIGHT); tap(VK_PRIOR); tap(VK_BACK);
+    assert(!ui::editingLayout() && prefs.x==start.x && prefs.zoom==start.zoom);
+    tap(VK_RETURN);
+    tap(VK_RIGHT);tap(VK_DOWN);tap(VK_NEXT);tap(VK_RETURN);
+    assert(!ui::editingLayout() && prefs.x>start.x && prefs.y>start.y && prefs.zoom==95);
+    prefs=start;
+    settingsm::load();
+    assert(prefs.zoom==95 && prefs.x>start.x && prefs.y>start.y);
+    tap(VK_RETURN);
+    for (int i=0;i<15;i++) tap(VK_PRIOR);
+    for (int i=0;i<5;i++){tap(VK_TAB); assert(testInBounds());}
+    tap(VK_TAB);tap(VK_TAB);tap(VK_TAB);
+    capture(L"MaxSize");assert(testInBounds());
+    tap(VK_RETURN); assert(prefs.zoom==150);
+    ui::push(ui::get(0).items.at(0).target);
+    for(int i=0;i<11;i++){tap(VK_DOWN);assert(testInBounds());}
+    ui::pop();
+    tap(VK_RETURN);
+    for(int i=0;i<18;i++) tap(VK_NEXT);
+    tap(VK_RETURN);assert(prefs.zoom==75 && testInBounds());
+    tap(VK_RETURN);tap(VK_HOME);tap(VK_RETURN);
+    assert(prefs.zoom==100 && prefs.x==.027f && prefs.y==.055f);
+    tap(VK_RETURN);tap(VK_TAB);tap(VK_F11);
+    assert(!ui::isOpen() && !ui::editingLayout() && prefs.x==.027f);
+    tap(VK_F11);assert(ui::isOpen());
+    prefs=start;
+    settingsm::save();
+    puts("PASS layout move, zoom, cancel, save/reload, docks, edge scrolling, reset, F11");
 }
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -127,6 +206,7 @@ int main(){
     mangoAutoKey=true;
     invoke("Turn Everything Off");assert(!mangoAutoKey);
     printf("PASS master switch stops automatic car access\n");
+    checkLayout(); checkStudio(); checkStreaming();
     tap(VK_F11);assert(!ui::isOpen());
     mango::Debit d;
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));

@@ -1,36 +1,56 @@
-// A thumbnail is looked up only when that model gets focus. Texture IDs refer to
-// ViceHook's cache and are reused on future visits. No network or in-game spawns.
+// File resolution is separate from loading the game model. No network access.
+struct PreviewImage {
+    int id = -1;
+    bool hd = false;
+};
+PreviewImage galleryImage(const std::string& path, bool allowHD) {
+    static std::map<std::string,PreviewImage> cache;
+    auto found = cache.find(path);
+    if (found != cache.end()) return found->second;
+    PreviewImage result;
+    if (allowHD) result.id = loadTexture("gallery/hd/" + path + ".png");
+    result.hd = result.id >= 0;
+    if (!result.hd) result.id = loadTexture("gallery/" + path + ".png");
+    cache.emplace(path,result);
+    return result;
+}
+
 void mangoPreview(const Item& it, float x, float y, float width) {
     if (it.mangoImage.empty() || it.mangoImage.find_first_not_of(
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_/") != std::string::npos) return;
-    static std::map<std::string,int> ids;
-    auto getPic = [](const std::string& path) {
-        auto slot = ids.emplace(path,-1);
-        if (slot.second) slot.first->second = loadTexture("gallery/" + path + ".png");
-        return slot.first->second;
-    };
-    bool vehicle = it.mangoImage.rfind("cars/",0)==0;
-    int id = getPic(it.mangoImage);
-    bool exact = id >= 0;
+    // Skip decoding intermediate models while holding a navigation key.
+    static std::string last;
+    static double changed = 0;
+    const double now = util::now();
+    if (last != it.mangoImage) { last = it.mangoImage; changed = now; }
+    if ((g_btn[B_UP].down || g_btn[B_DOWN].down) && now - changed < .055) return;
+
+    const bool car = it.mangoImage.rfind("cars/",0)==0;
+    PreviewImage pic = galleryImage(it.mangoImage,true);
+    const bool exact = pic.id >= 0;
     if (!exact) {
         std::string family;
         for (char c : util::lower(it.mangoFamily)) if (c >= 'a' && c <= 'z') family.push_back(c);
-        id = getPic("groups/" + family);
+        pic = galleryImage("groups/" + family,false);
     }
-    // The public package has no game artwork. Keep the menu compact until a local gallery is supplied.
-    if (id < 0) return;
+    if (pic.id < 0) return;
+
+    const float screen = 1.f/menuScale;
     const float gap = PX(12.f);
-    const float available = std::max(x, 1.f-x-width) - gap - .01f;
-    const float w = std::min({width * .84f,available,.435f / winAspect()});
-    const float bx = x+width+gap+w < 1.f ? x+width+gap : x-w-gap;
-    if (w < .125f || bx < 0.f) return;
+    const float side = std::max(x,screen-x-width) - gap - .009f;
+    const float w = std::min({width*.94f,side,.49f*screen/winAspect()});
+    const float bx = x+width+gap+w <= screen-.008f ? x+width+gap : x-w-gap;
+    if (w < .105f || bx < 0.f) return;
     const float h = w*winAspect()*.55f, pad = .045f*w;
-    const float by = std::min(y,.98f-h-.091f);
-    rect(bx,by,w,h+.091f,0x15101EF8);
+    const float head = .036f, foot = .046f;
+    const float by = std::min(y,screen-.009f-h-head-foot);
+    rect(bx,by,w,h+head+foot,0x15101EFC);
     hgrad(bx,by,w,PY(2),accent(),accent2());
-    text(vehicle ? "GARAGE" : "INVENTORY", bx+pad,by+.022f,.0135f,accent(),0);
-    text(exact ? "MODEL" : "CATEGORY",bx+w-pad,by+.022f,.0125f,th::TextDim,2);
-    vgrad(bx,by+.04f,w,h,0x321C36FF,0x1C1424FF);
-    drawImage(id,bx,by+.04f,w,h,g_alpha);
-    text(fit(it.label,w-2*pad,.018f),bx+pad,by+h+.065f,.018f,0xFFF9F2FF,0);
+    const float small = std::min(.013f,w*winAspect()*.06f);
+    text(car ? "GARAGE" : "INVENTORY",bx+pad,by+head*.55f,small,accent(),0);
+    text(!exact ? "CATEGORY" : pic.hd ? "HD" : "MODEL",bx+w-pad,by+head*.55f,small,th::TextDim,2);
+    menuImage(pic.id,bx,by+head,w,h,g_alpha);
+    const float base = by+head+h;
+    rect(bx,base+foot*.25f,PX(3),foot*.50f,accent2());
+    text(fit(it.label,w-2*pad,.018f),bx+pad,base+foot*.5f,.018f,0xFFF9F2FF,0);
 }

@@ -7,7 +7,7 @@
 
 <p align="center">
   A compact offline story mode menu for GTA VI on Windows.<br>
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.1"><b>Download the Windows beta</b></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.2"><b>Download the Windows beta</b></a> ·
   <a href="INSTALL.md">Installation</a> ·
   <a href="NOTICE.md">Credits</a>
 </p>
@@ -23,7 +23,7 @@
 
 ## Start here
 
-Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.1), download **MangoMenu-1.1.0-beta.1-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
+Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.2), download **MangoMenu-1.1.0-beta.2-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
 
 Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go back with **Backspace**, and toggle flight with **F4**.
 
@@ -35,7 +35,13 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | World | Time, weather, teleportation and free camera |
 | Settings | Appearance, controls and detailed help |
 
-The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 images. No gameplay images are bundled or fetched.
+**Settings → Move & Resize** lets you reposition the menu with the arrow keys, scale it from 75% to 150% with PgUp / PgDn, or press Tab to snap it to the corners and center. Enter saves and Backspace cancels. **Vehicle Preload** starts loading a single model when you pause on a vehicle.
+
+<p align="center">
+  <img src="docs/layout.png" width="370" alt="Mango Move and Resize editor with keyboard controls">
+</p>
+
+The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the two files to replace. No gameplay images are bundled or fetched.
 
 ## Build from source
 

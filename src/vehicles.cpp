@@ -9,6 +9,7 @@
 #include "kerosene.h"
 
 #include <map>
+#include <unordered_set>
 #include <algorithm>
 
 namespace vehicles {
@@ -747,7 +748,7 @@ void captureCurrent() {
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::VEHICLES);
     std::string f = util::lower(filter);
-    std::vector<std::string> seen;
+    std::unordered_set<std::string> seen;
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
@@ -756,8 +757,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             util::lower(models::vehicleName(m)).find(f) == std::string::npos)
             continue;
         const std::string id = util::fmt("%016llX|", (unsigned long long)m.key) + m.setup;
-        if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
-        seen.push_back(id);
+        if (!seen.insert(id).second) continue;
         uint64_t key = m.key;
         std::string pretty = models::vehicleName(m);
         const std::string setup = m.setup;
@@ -772,6 +772,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             }, "Versions");
         menu.items.back().mangoImage = "cars/" + util::lower(m.name);
         menu.items.back().mangoFamily = m.category;
+        menu.items.back().vehiclePreview = m.state > 0 ? key : 0;
         if (m.state < 0) menu.na();
     }
 }
@@ -904,6 +905,7 @@ int buildSpawner() {
                  "paint and trim.", [key, title] { spawn(key, title); });
         m.items.back().mangoImage = "cars/" + util::lower(modelName);
         m.items.back().mangoFamily = mm->category;
+        m.items.back().vehiclePreview = mm->state > 0 ? key : 0;
         const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
         int total = 0;
         for (size_t k = 0; k < kits.size(); ++k) {
@@ -918,6 +920,7 @@ int buildSpawner() {
                          "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
                 m.items.back().mangoImage = "cars/" + util::lower(modelName);
                 m.items.back().mangoFamily = mm->category;
+                m.items.back().vehiclePreview = mm->state > 0 ? key : 0;
                 ++total;
             }
         }

@@ -202,6 +202,7 @@ struct Item {
     Type type = Type::Action;
     std::string label, desc;
     std::string mangoImage, mangoFamily;
+    uint64_t vehiclePreview = 0;  // never infer an engine key from a file name
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
     bool* b = nullptr;
     int* i = nullptr;
@@ -268,6 +269,8 @@ void pop();
 void open();
 void close();
 bool isOpen();
+void editLayout();
+bool editingLayout();
 void refresh();  // re-run the current menu's rebuild()
 int menuCount();          // every page created so far (ids 0 .. menuCount() - 1)
 // NEW tags (0.11.0): what you've seen, kept in settings.ini as "<version>:<ids>" (a new version starts with none seen).
@@ -310,7 +313,9 @@ uint32_t accent();
 uint32_t accent2();
 
 struct Settings {
-    float x = 0.030f, y = 0.070f, width = 0.250f;
+    float x = 0.027f, y = 0.055f, width = 0.258f;
+    int zoom = 100;
+    bool warmVehicles = true, previews = true;
     int accent = 3;             // Christmas (Limited), the holiday default
     bool showLogo = true;
     bool snow = false;          // Christmas (and themes with snow=1): falling snow in the banner (0.11.1: off by default)

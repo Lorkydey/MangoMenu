@@ -336,9 +336,10 @@ std::vector<Frame> g_nav;
 bool g_open = false, g_blockLinger = false;
 float g_fade = 0.f, g_hl = 0.f;
 bool g_snap = true;
+#include "mango_layout.inc"
 
 void clampScroll(Frame& f, int n) {
-    int vis = std::min(n, th::MaxVisible);
+    int vis = std::min(n, visibleLimit());
     if (n <= 0) { f.sel = f.top = 0; return; }
     f.sel = std::max(0, std::min(f.sel, n - 1));
     if (f.sel < f.top) f.top = f.sel;
@@ -637,13 +638,20 @@ void open() {
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
-    reloadThemes();  // pick up theme files added while the menu was closed
+    ensureTheme();  // watchTheme handles edits. Rescan the directory only on request.
     g_snap = true;
 }
 namespace {
 std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter / A on a row picks it instead of running it
 }  // namespace
+void editLayout() {
+    if (!g_open) open();
+    draft = {true,settings.x,settings.y,settings.zoom};
+}
+bool editingLayout() { return draft.active; }
 void close() {
+    draft.active = false;
+    game::focusVehicle(0,0.);
     g_open = false;
     g_blockLinger = true;
     if (g_pick) {
@@ -682,7 +690,7 @@ DWORD g_handlerPressAt[256] = {};   // when ViceHook's keyboard handler counted 
 enum Btn { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_SELECT, B_BACK, B_TOGGLE, B_COUNT };
 struct BtnState { bool down = false, pressed = false, fired = false; double downAt = 0, nextAt = 0; };
 BtnState g_btn[B_COUNT];
-constexpr double kRepeatDelay = 0.32, kRepeatRate = 0.075, kRepeatFast = 0.030, kFastAfter = 1.2;
+constexpr double kRepeatDelay = 0.21, kRepeatRate = 0.055, kRepeatFast = 0.026, kFastAfter = 0.72;
 
 bool isPadKey(int vk) { return vk >= VK_GAMEPAD_A && vk <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT; }
 }  // namespace
@@ -1468,6 +1476,12 @@ bool textInputActive() { return g_text.active; }
 namespace {
 float g_winW = 1920.f, g_winH = 1080.f, g_alpha = 1.f;
 
+// Render the menu in a virtual viewport, including icons and text. Other HUD
+// elements keep their original scale. Keep thin lines at least one pixel.
+float menuScale = 1.f;
+void menuImage(int id,float x,float y,float w,float h,float a) {
+    drawImage(id,x*menuScale,y*menuScale,w*menuScale,h*menuScale,a);
+}
 void updateWindowMetrics() {
     HWND fg = GetForegroundWindow();
     DWORD pid = 0;
@@ -1494,7 +1508,8 @@ float winAspect() { return g_winW / g_winH; }
 void rect(float x, float y, float w, float h, uint32_t c) {
     c = Faded(c);
     if ((c & 0xFFu) == 0) return;
-    float x0 = SnapX(x), y0 = SnapY(y), x1 = SnapX(x + w), y1 = SnapY(y + h);
+    float x0 = SnapX(x * menuScale), y0 = SnapY(y * menuScale);
+    float x1 = SnapX((x+w) * menuScale), y1 = SnapY((y+h) * menuScale);
     if (x1 <= x0) x1 = x0 + PX(1);
     if (y1 <= y0) y1 = y0 + PY(1);
     drawRect(x0, y0, x1 - x0, y1 - y0, c);
@@ -1503,7 +1518,7 @@ void rect(float x, float y, float w, float h, uint32_t c) {
 void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     c = Faded(c);
     if ((c & 0xFFu) == 0 || s.empty()) return;
-    drawText(s.c_str(), x, cy - size * (th::CapCentre - settings.textNudge), size, c, align);
+    drawText(s.c_str(), x*menuScale, (cy - size * (th::CapCentre - settings.textNudge))*menuScale, size*menuScale, c, align);
 }
 
 namespace {
@@ -1762,7 +1777,7 @@ void draw(const std::string& s, float x, float cy, float capH, Set set, float op
         const unsigned char c = (unsigned char)s[i];
         if (c < 32 || c > 126) continue;
         const Glyph& g = g_glyphs[c];
-        if (g.tex[set] >= 0) drawImage(g.tex[set], pen - g_pad * sx, top, g.width * sx, g_height * sy, opacity * g_alpha);
+        if (g.tex[set] >= 0) menuImage(g.tex[set], pen - g_pad * sx, top, g.width * sx, g_height * sy, opacity * g_alpha);
         pen += (g.adv + (i + 1 < s.size() ? kern(c, (unsigned char)s[i + 1]) : 0.f)) * sx;
     }
 }
@@ -1853,6 +1868,8 @@ void activate(Item& it) {
     }
 }
 
+#include "mango_editor.inc"
+
 void navigate() {
     if (g_nav.empty()) return;
     Frame& f = g_nav.back();
@@ -1889,9 +1906,9 @@ void navigate() {
             // One of the two: an adjustment may refresh the page, and `it` is gone after that.
             if (g_btn[B_LEFT].fired) adjust(it, -1);
             else if (g_btn[B_RIGHT].fired) adjust(it, +1);
-        } else if (n > th::MaxVisible) {
+        } else if (n > visibleLimit()) {
             // Long lists: Left / Right jump a page.
-            int page = th::MaxVisible - 1;
+            int page = std::max(1, visibleLimit() - 1);
             if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
             if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
@@ -2202,7 +2219,7 @@ void sprite(int tex, float cx, float cy, float hh, float aspect, float opacity) 
     const float ww = hh * aspect * (g_winH / g_winW);
     const float l = std::clamp(cx - ww * 0.5f, g_bx, std::max(g_bx, g_bx + g_bw - ww));
     const float t = std::clamp(cy - hh * 0.5f, g_by, std::max(g_by, g_by + g_bh - hh));
-    drawImage(tex, l, t, ww, hh, std::min(1.f, opacity) * g_alpha);
+    menuImage(tex, l, t, ww, hh, std::min(1.f, opacity) * g_alpha);
 }
 
 // Behind the logo: bokeh lights drifting slowly, and stars twinkling.
@@ -2296,10 +2313,10 @@ void lights(float x, float y, float w, float bh, float t) {
 // The snow and icicles on the top edge, and the candy cane along the bottom.
 void edges(float x, float y, float w, float bh) {
     const Sprites& s = sprites();
-    drawImage(s.cap, x, y, w, 0.21f * bh, g_alpha);
+    menuImage(s.cap, x, y, w, 0.21f * bh, g_alpha);
     const float sh = std::max(PY(3.f), 0.035f * bh), natural = sh * (512.f / 12.f) * (g_winH / g_winW);
     const int tiles = std::max(1, int(std::lround(w / natural)));  // whole tiles, a touch wider or narrower
-    for (int i = 0; i < tiles; ++i) drawImage(s.stripe, x + w * float(i) / float(tiles), y + bh - sh, w / float(tiles), sh, g_alpha);
+    for (int i = 0; i < tiles; ++i) menuImage(s.stripe, x + w * float(i) / float(tiles), y + bh - sh, w / float(tiles), sh, g_alpha);
 }
 }  // namespace xmas
 
@@ -2313,9 +2330,14 @@ void drawMenu() {
     const uint32_t selc = th::Sel ? th::Sel : acc;
     const float ease = 1.f - (1.f - g_fade) * (1.f - g_fade);
     g_alpha = ease;
-    const float x = settings.x - (1.f - ease) * 0.015f, w = settings.width;
-    float y = settings.y;
     Frame& f = g_nav.back();
+    // A live theme change can increase the number of rows between tick and draw.
+    clampScroll(f,int(get(f.menu).items.size()));
+    const auto box = bounds(f);
+    menuScale = box.scale;
+    g_hl = std::min(g_hl, float(box.rows-1));
+    const float x = std::max(.003f, box.x - (1.f - ease)*.012f) / menuScale, w = settings.width;
+    float y = box.y / menuScale;
     Menu& m = get(f.menu);
     const int n = int(m.items.size());
 
@@ -2337,7 +2359,7 @@ void drawMenu() {
         }
     }
     vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
-    if (g_look.banner >= 0) drawImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
+    if (g_look.banner >= 0) menuImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
     // The holiday banner (0.11.0): its pictures when Kerosene\xmas has them, else the plain snow.
     const bool holiday = builtinXmas && xmas::fancy(), fancySnow = snowOn && xmas::fancy();
     const float xt = xmas::clock(snowOn);
@@ -2358,8 +2380,8 @@ void drawMenu() {
         const float u = lh / winAspect();
         const float cx = x + w * .5f, cy = y + th::BannerH * .495f;
         if (fruit >= 0)
-            drawImage(fruit, SnapX(cx - 2.26f*u), SnapY(cy - .56f*lh), 1.17f*u, 1.07f*lh,g_alpha);
-        drawImage(logo,SnapX(cx - 1.50f*u),SnapY(cy-.51f*lh),3.0f*u,lh,g_alpha);
+            menuImage(fruit, SnapX(cx - 2.26f*u), SnapY(cy - .56f*lh), 1.17f*u, 1.07f*lh,g_alpha);
+        menuImage(logo,SnapX(cx - 1.50f*u),SnapY(cy-.51f*lh),3.0f*u,lh,g_alpha);
         text("M E N U", cx+1.39f*u,cy+.18f*lh,lh*.140f,0xFFF5DFFF,0);
     } else {
         text("MANGO  MENU", x+w*.5f, y+th::BannerH*.5f,.032f,acc,1);
@@ -2370,7 +2392,7 @@ void drawMenu() {
         xmas::edges(x, y, w, th::BannerH);  // icicles on top, the candy cane at the bottom
     }
     else {
-        if (fancySnow) drawImage(xmas::sprites().cap, x, y, w, 0.21f * th::BannerH, g_alpha);
+        if (fancySnow) menuImage(xmas::sprites().cap, x, y, w, 0.21f * th::BannerH, g_alpha);
         else if (snowOn) xmas::snowCap(x, y, w);
         hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
     }
@@ -2389,7 +2411,7 @@ void drawMenu() {
     int tt = g_look.pageTitles ? titleTex(m) : -1;
     if (tt >= 0) {
         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
-        drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
+        menuImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
         std::string title = g_nav.size() == 1 ? std::string("Story Mode") : i18n::heading(m.title);
         if (pd::ready() && !hasNonAscii(title)) {
@@ -2421,16 +2443,16 @@ void drawMenu() {
     }
 
     // 4. Rows
-    const int vis = std::min(n, th::MaxVisible);
+    const int vis = std::min(n, visibleLimit());
     const float listH = float(std::max(vis, 1)) * th::RowH;
-    const bool scroll = n > th::MaxVisible;
+    const bool scroll = n > visibleLimit();
     rect(x, y, w, listH, th::Panel);
-    if (g_look.background >= 0) drawImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
+    if (g_look.background >= 0) menuImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
     if (n == 0) {
         text(i18n::tr(m.filter.empty() ? "(empty)" : "(no matches)"), x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
     } else {
         float hy = y + g_hl * th::RowH;
-        if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
+        if (g_look.selection >= 0) menuImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
         else hgrad(x, hy, w, th::RowH, WithA(selc, 0x64), WithA(acc2, 0x32));
         if (g_look.selBar) {
             rect(x, hy, PX(4), th::RowH, selc);
@@ -2485,7 +2507,7 @@ void drawMenu() {
 
     // 5. Description
     const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
-    if (cur && !g_text.active) mangoPreview(*cur,x,menuTop,w);
+    if (settings.previews && cur && !g_text.active && !draft.active) mangoPreview(*cur,x,menuTop,w);
     std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
     // Compact hints for browsing. Keep the detailed help available in Settings.
     if (!settings.fullHelp && cur) {
@@ -2504,13 +2526,14 @@ void drawMenu() {
     if (cur && cur->badge==Badge::NA && !settings.fullHelp) desc="Unavailable right now.";
     if (jobs::busy()) desc=i18n::tr(jobs::current())+"...";
     if (desc.empty() && cur) desc=cur->label;
+    if (draft.active) desc = util::fmt("Scale %d%%   /   PgUp  PgDn     •     Tab  Snap     •     Home  Reset", draft.zoom);
     static bool detailed=false;
     static std::string s_descKey;
     static float s_descW = -1.f, s_descRoom = -1.f, s_descSize = 0.f;
     static std::vector<std::string> s_lines;
     const float descW = w - th::PadX * 2.f - PX(6);
-    const float footerH = settings.showHints ? th::FooterRowH * 2.f + PY(4) : 0.f;
-    const float room = 1.f - PY(6) - footerH - y;
+    const float footerH = (settings.showHints || draft.active) ? th::FooterRowH * 2.f + PY(4) : 0.f;
+    const float room = .996f / menuScale - footerH - y;
     if (detailed!=settings.fullHelp || desc != s_descKey || descW != s_descW || std::fabs(room - s_descRoom) > 0.002f) {
         detailed=settings.fullHelp;
         for (const float k : {1.f, 0.93f, 0.87f, 0.8f}) {
@@ -2522,13 +2545,18 @@ void drawMenu() {
         s_descW = descW;
         s_descRoom = room;
     }
+    const int lineLimit = std::max(1,int((room - PY(12)) / std::max(.0001f,s_descSize*1.38f) + .001f));
+    if (int(s_lines.size()) > lineLimit) {
+        s_lines.resize(lineLimit);
+        s_lines.back() = fit(s_lines.back() + "…",descW,s_descSize);
+    }
     const std::vector<std::string>& lines = s_lines;
     const float descSize = s_descSize;
     float lineH = descSize * 1.38f;
     if (!creditPage) {
         const float descH=PY(12)+lineH*float(std::max<size_t>(lines.size(),1));
         rect(x,y,w,descH,th::DescBg);
-        if (g_look.description >= 0) drawImage(g_look.description,x,y,w,descH,g_alpha);
+        if (g_look.description >= 0) menuImage(g_look.description,x,y,w,descH,g_alpha);
         hgrad(x,y,w,PY(1),WithA(acc,0xA0),WithA(acc2,0x40));
         rect(x,y+PY(6),PX(2),descH-PY(12),acc2);
         for (size_t i=0;i<lines.size();++i)
@@ -2537,18 +2565,23 @@ void drawMenu() {
     }
 
     // 6. Footer
-    if (settings.showHints) {
+    if (settings.showHints || draft.active) {
         bool adj = cur && cur->adjustable();
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
         const bool alternate = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
-        bool page = !adj && !alternate && n > th::MaxVisible;
+        bool page = !adj && !alternate && n > visibleLimit();
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
-        if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
+        if (g_look.footer >= 0) menuImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
-        if (!g_usingPad) {
+        if (draft.active) {
+            footerCell("↑ ↓ ← →   Move",x,w*.5f,r1,true);
+            footerCell("Shift   Fine",x+w*.5f,w*.5f,r1,true);
+            footerCell(g_usingPad ? "A   Save" : "Enter   Save",x,w*.5f,r2,true);
+            footerCell(g_usingPad ? "B   Cancel" : "Backspace   Cancel",x+w*.5f,w*.5f,r2,true);
+        } else if (!g_usingPad) {
             footerCell("↑ ↓   Browse", x, w * 0.5f, r1, true);
             footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : std::string(page ? "← →   Page" : "← →   Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
@@ -2592,9 +2625,17 @@ void drawMenu() {
         rect(x + w, menuTop, bx, h, bc);
     }
 
+    if (draft.active) {
+        const float span = std::min(w*.08f,PX(24)), stroke = PX(3), sy = PY(3);
+        for (int i=0;i<4;i++) {
+            const bool right = i&1, bottom = i&2;
+            rect(right ? x+w-span : x,bottom ? y-sy : menuTop,span,sy,acc);
+            rect(right ? x+w-stroke : x,bottom ? y-PY(20) : menuTop,stroke,PY(20),acc);
+        }
+    }
     // 7. Text entry box over the list
     if (g_text.active) {
-        float bw = w - PX(24), bh = PY(84), bx = x + PX(12), by = settings.y + th::BannerH + th::TitleH + PY(40);
+        float bw = w - PX(24), bh = PY(84), bx = x + PX(12), by = menuTop + th::BannerH + th::TitleH + PY(40);
         rect(bx - PX(2), by - PY(2), bw + PX(4), bh + PY(4), acc);
         rect(bx, by, bw, bh, 0x0B0814FA);
         text(g_text.prompt, bx + PX(12), by + PY(18), th::TextSmall, th::TextDim, 0);
@@ -2603,7 +2644,7 @@ void drawMenu() {
         text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
         text(i18n::tr("Type, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
-    g_alpha = 1.f;
+    g_alpha = menuScale = 1.f;
 }
 }  // namespace
 
@@ -2661,12 +2702,13 @@ void tick(double now, float dt) {
         pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
+        else if (draft.active) editFrame(now,dt);
         else if (g_open) navigate();
         newTick(now);
         // Every key while a hotkey is being set, and (0.11.0) while the Esc that cleared one is held and half a second
         // after: Esc is the game's pause menu.
         if (g_swallowUp == VK_ESCAPE && g_down[VK_ESCAPE]) g_keepAllUntil = std::max(g_keepAllUntil, now + 0.25);
-        const bool keepAll = g_capturing || now < g_keepAllUntil;
+        const bool keepAll = draft.active || g_capturing || now < g_keepAllUntil;
         if (g_open || keepAll || (g_blockLinger && anyMenuKeyHeld())) {
             // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
             // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
@@ -2677,18 +2719,25 @@ void tick(double now, float dt) {
     }
 
     // Animation
-    float target = g_open ? 1.f : 0.f, step = dt / 0.14f;
+    float target = g_open ? 1.f : 0.f, step = dt / 0.075f;
     g_fade = g_fade < target ? std::min(target, g_fade + step) : std::max(target, g_fade - step);
     if (!g_nav.empty()) {
         Frame& f = g_nav.back();
         clampScroll(f, int(get(f.menu).items.size()));
         float hlT = float(f.sel - f.top);
         if (g_snap) { g_hl = hlT; g_snap = false; }
-        else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * 24.f));
+        else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * 38.f));
         if (std::fabs(hlT - g_hl) < 0.002f) g_hl = hlT;
     }
     static double nextMetrics = 0;
     if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }
+    uint64_t focus = 0;
+    if (g_open && settings.warmVehicles && !draft.active && !g_text.active && !g_nav.empty()) {
+        const Frame& f = g_nav.back();
+        const auto& rows = get(f.menu).items;
+        if (size_t(f.sel) < rows.size()) focus = rows[f.sel].vehiclePreview;
+    }
+    game::focusVehicle(focus,now);
     if (g_fade > 0.001f) drawMenu();
 }
 
