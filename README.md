@@ -7,7 +7,7 @@
 
 <p align="center">
   A compact offline story mode menu for GTA VI on Windows.<br>
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.3"><b>Download the Windows beta</b></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.4"><b>Download the Windows beta</b></a> ·
   <a href="INSTALL.md">Installation</a> ·
   <a href="NOTICE.md">Credits</a>
 </p>
@@ -23,7 +23,7 @@
 
 ## Start here
 
-Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.3), download **MangoMenu-1.1.0-beta.3-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
+Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.4), download **MangoMenu-1.1.0-beta.4-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
 
 Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go back with **Backspace**, and toggle flight with **F4**.
 
@@ -34,6 +34,10 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | Weapons | Inventory, ammo and loadouts |
 | World | Time, weather, teleportation and free camera |
 | Settings | Appearance, controls and detailed help |
+
+**Player → Outfits** has seven presets for both story characters and a session restore button. **Player Care** offers instant cleanup, automatic dirt and sweat removal, dry clothes, facial idle reset and stamina.
+
+**Vehicles → Spawn Vehicle** includes an A–Z search, 23 aircraft and a Special Builds page for 60 additional kit presets. Press **Right** on a model for all of its versions.
 
 **Vehicles → Car Hack** automates access to the car you enter or spawn before Chapter 3. Turn it on with Enter. The [shared switch](INSTALL.md#car-hack) replaces Auto Unlock and No Key Needed. It starts off in the public build.
 

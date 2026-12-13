@@ -17,6 +17,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <set>
 
@@ -405,11 +406,13 @@ std::string itemName(uint32_t id) {
 // Outfit presses (0.11.0): only the newest one is put on. A press while another outfit is still going on used to queue
 // behind it, so several presses put on each outfit in turn, seconds apart ("it applies something else, or takes a while").
 int g_outfitPress = 0;
-void applyList(const std::string& list, std::string what) {
+void applyList(const std::string& list, std::string what, int forLead = -1) {
     keepOff("you changed into an outfit");
     const int press = ++g_outfitPress;
     util::toast(i18n::tr("Changing into %s...").c_str(), what.c_str());
-    jobs::post(util::fmt("Changing into %s", what.c_str()).c_str(), [list, what, press] {
+    jobs::post(util::fmt("Changing into %s", what.c_str()).c_str(), [list, what, press, forLead] {
+        if (forLead >= 0 && (whoMale() != forLead || !game::exists(game::me()) || game::me() != persPed()))
+            return util::notify("Character changed. Pick the outfit again.");
         if (press != g_outfitPress) return util::log("wardrobe: %s skipped: another outfit was picked after it", what.c_str());
         const double jobStart = util::now();
         // 0.11.0: a look from Wear Their Look comes off first, unless the outfit was saved in a look (wear:): then the
@@ -2857,6 +2860,8 @@ void liveTick(double now) {
     }
 }
 }  // namespace
+
+#include "mango_outfits.inc"
 
 int buildMenu() {
     int id = ui::create("Wardrobe", "wardrobe");

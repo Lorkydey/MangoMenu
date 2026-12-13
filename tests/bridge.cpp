@@ -43,10 +43,21 @@ VH_API unsigned testCar(unsigned phase) {
     return doorCalls==startA && startA==startB ? doorCalls : ~0u;
 }
 VH_API uint32_t testTime(int id) {return id==0?clockHour:weatherHash;}
+static unsigned care=0;
+VH_API unsigned testCare(){unsigned mask=care;care=0;return mask;}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
     if(current==0x6471F11FF69D8A77ull)r[0]=42;
+    if(current==0xB7CB1BED799F158Eull)r[0]=1;
+    if(args[0]==42) {
+        if(current==0x597BAD5A9A7A26AAull) care|=1;
+        if(current==0x5A5BA7E8701DD98Aull) care|=2;
+        if(current==0xA69C82E0D84FBFA0ull && args[1]==0) care|=4;
+        if(current==0x255BC181638DF889ull) care|=8;
+        if(current==0xE114E7D08D9DA933ull) care|=16;
+        if(current==0x76405DE098A97F2Full) care|=32;
+    }
     if(current==0xD21824F5CAB09D98ull)r[0]=(args[0]==1234 || args[0]==5678);
     if(current==0x9DB903CF05D701C5ull)++requests;
     if(current==0xD742B065B5269106ull)++releases;
@@ -70,8 +81,8 @@ VH_API uint64_t* nativeCall(){
     if(current==0x04D21127C5AD3A60ull)clockHour=(unsigned)args[0];
     if(current==0x01F6A4A5A6E8B0E5ull && args[1]==1 && args[2]==1)weatherHash=(unsigned)args[0];
     if(current==0x09D5557CAEFDE2C9ull || current==0x4358CD16B414BD51ull)r[0]=weatherHash;
-    if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x29EB8AE0||args[0]==0x362C337E);
-    if(current==0xAE6600DA1235EB35ULL) r[0]=0x18D5FA97;
+    if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x29EB8AE0||args[0]==0x362C337E||args[0]==0x29E48687);
+    if(current==0xAE6600DA1235EB35ULL) r[0]=args[0]==0x29E48687 ? 0xD49321D4 : 0x18D5FA97;
     return r;
 }
 VH_API void testBegin(){overlayBeginFrame();}
@@ -113,7 +124,8 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     rt->BeginDraw(); paintArea(rt,dw,wic,g_building,nullptr,w,h,{0,0,float(w),float(h)});
     HRESULT hr=rt->EndDraw();
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
-    const bool wide=wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire");
+    const bool wide=wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
+                    wcsstr(file,L"Aircraft")||wcsstr(file,L"SpecialBuilds");
     WICRect area={26,33,wide ? 1024 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};

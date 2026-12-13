@@ -50,7 +50,9 @@ void mangoPlayer(int pl, int weapons) {
     mangoRow(q,wanted,"Never Wanted","Never Wanted","Keep your wanted level at zero.");
     q.link("Money",cash,"Add or remove cash.");
     for (const auto& it:ui::get(cash).items) if (it.key=="Cash") q.val(it.value);
-    q.link("More",more,"Profile, outfits, abilities and movement.");
+    q.link("Outfits",wardrobe::buildMangoOutfits(),"Seven looks and your original outfit.");
+    q.link("Player Care",player::buildCare(),"Clean up, relax your face and refill stamina.");
+    q.link("More",more,"Profile, wardrobe, abilities and movement.");
     ui::get(pl).items.swap(q.items);
     mangoHint(cash,"Cash","Current pocket cash.");
     mangoHint(cash,"Cash Amount","Choose an amount. Wallet limit $20,000.");

@@ -3,12 +3,12 @@ struct PreviewImage {
     int id = -1;
     bool hd = false;
 };
-PreviewImage galleryImage(const std::string& path, bool allowHD) {
+PreviewImage galleryImage(const std::string& path) {
     static std::map<std::string,PreviewImage> cache;
     auto found = cache.find(path);
     if (found != cache.end()) return found->second;
     PreviewImage result;
-    if (allowHD) result.id = loadTexture("gallery/hd/" + path + ".png");
+    result.id = loadTexture("gallery/hd/" + path + ".png");
     result.hd = result.id >= 0;
     if (!result.hd) result.id = loadTexture("gallery/" + path + ".png");
     cache.emplace(path,result);
@@ -25,13 +25,17 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     if (last != it.mangoImage) { last = it.mangoImage; changed = now; }
     if ((g_btn[B_UP].down || g_btn[B_DOWN].down) && now - changed < .055) return;
 
-    const bool car = it.mangoImage.rfind("cars/",0)==0;
-    PreviewImage pic = galleryImage(it.mangoImage,true);
-    const bool exact = pic.id >= 0;
-    if (!exact) {
-        std::string family;
-        for (char c : util::lower(it.mangoFamily)) if (c >= 'a' && c <= 'z') family.push_back(c);
-        pic = galleryImage("groups/" + family,false);
+    const bool car = it.galleryVehicle || it.mangoImage.rfind("cars/",0)==0;
+    bool category = it.mangoImage.rfind("groups/",0)==0;
+    PreviewImage pic = galleryImage(it.mangoImage);
+    bool similar = false;
+    if (pic.id < 0 && it.mangoImage.rfind("items/",0)==0) {
+        pic = galleryImage("variants/" + it.mangoImage.substr(6));
+        similar = pic.id >= 0;
+    }
+    if (pic.id < 0 && !category && !it.mangoFamily.empty()) {
+        pic = galleryImage(galleryGroup(it.mangoFamily));
+        category = true;
     }
     if (pic.id < 0) return;
 
@@ -47,8 +51,8 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     rect(bx,by,w,h+head+foot,0x15101EFC);
     hgrad(bx,by,w,PY(2),accent(),accent2());
     const float small = std::min(.013f,w*winAspect()*.06f);
-    text(car ? "GARAGE" : "INVENTORY",bx+pad,by+head*.55f,small,accent(),0);
-    text(!exact ? "CATEGORY" : pic.hd ? "HD" : "MODEL",bx+w-pad,by+head*.55f,small,th::TextDim,2);
+    text(car ? "GARAGE" : "WORKBENCH",bx+pad,by+head*.55f,small,accent(),0);
+    text(category ? "CATEGORY" : similar ? "SIMILAR" : it.galleryBase ? "BASE MODEL" : pic.hd ? "HD" : "MODEL",bx+w-pad,by+head*.55f,small,th::TextDim,2);
     menuImage(pic.id,bx,by+head,w,h,g_alpha);
     const float base = by+head+h;
     rect(bx,base+foot*.25f,PX(3),foot*.50f,accent2());

@@ -10,6 +10,7 @@ extern "C" __declspec(dllimport) uint32_t testTime(int);
 extern "C" __declspec(dllimport) unsigned testStream(unsigned);
 extern "C" __declspec(dllimport) int testInBounds();
 extern "C" __declspec(dllimport) unsigned testCar(unsigned);
+extern "C" __declspec(dllimport) unsigned testCare();
 static double t=0.;
 void step(){ testBegin(); t+=.06; ui::tick(t,.06f); }
 void tap(int key) {
@@ -159,9 +160,9 @@ int main(){
     for (int i=0;i<5;++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
     const int playerPage=home.items[0].target;
     auto& quick=ui::get(playerPage);
-    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Heal","Give Armor","Lose Cops","Never Wanted","Money","More"};
-    assert(quick.items.size()==11);
-    for(int i=0;i<11;++i){
+    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","More"};
+    assert(quick.items.size()==13);
+    for(int i=0;i<13;++i){
         auto& it=quick.items.at(i);
         assert(it.badge!=ui::Badge::NA&&it.label==rows[i]&&it.desc.size()<=52);
         if(i<5) assert(it.type==ui::Type::Toggle && it.b);
@@ -192,6 +193,23 @@ int main(){
     capture(L"Rapide");tap(VK_RETURN);assert(*quick.items[3].b==before);
     int advanced=quick.items.back().target;
     enterRow(playerPage,10);
+    auto& sets=ui::get(ui::currentMenu()).items;
+    assert(sets.size()==8 && sets.back().label=="Restore Outfit");
+    assert(sets[0].label=="Robbery" && sets[1].label=="Suit" && sets[2].label=="Vacation");
+    for(const auto& row:sets) assert(row.badge!=ui::Badge::NA && row.fn);
+    capture(L"Outfits");ui::pop();
+    enterRow(playerPage,11);
+    auto& care=ui::get(ui::currentMenu()).items;
+    assert(care.size()==6 && care[5].b==quick.items[4].b);
+    testCare();care[0].fn();assert(testCare()==63);
+    for(int i=1;i<=5;i++){assert(care[i].b); *care[i].b=true;}
+    player::tick(100.);assert(testCare()==63);
+    player::tick(100.1);assert(testCare()==0);
+    for(int i=1;i<=5;i++) *care[i].b=false;
+    player::tick(101.);assert(testCare()==0);
+    capture(L"PlayerCare");ui::pop();
+    printf("PASS seven pairs of outfits, instant cleanup, care timing, stamina sync\n");
+    enterRow(playerPage,12);
     int movement=mangoTarget(advanced,"Movement");assert(movement>0);
     assert(ui::get(movement).items[0].b==quick.items[0].b);
     ui::push(movement);capture(L"Vol");ui::pop();
@@ -204,6 +222,28 @@ int main(){
     for(int i=0;i<ui::menuCount();i++)if(ui::get(i).image=="vehicle_category")cat=i;
     int groups=0;std::set<std::string> gallery;
     assert(ui::get(sp).items[0].key=="Search All Vehicles");
+    enterRow(sp,0);
+    const int allPage=ui::currentMenu();
+    std::set<std::string> allImages;
+    for(const auto& row:ui::get(allPage).items)if(!row.mangoImage.empty())allImages.insert(row.mangoImage);
+    assert(allImages.size()==327);
+    ui::get(allPage).filter="avion de chasse";ui::refresh();
+    assert(ui::get(allPage).items.back().mangoImage=="cars/lazer");
+    ui::pop();
+    assert(ui::get(sp).items[1].key=="Aircraft");
+    enterRow(sp,1);
+    std::set<std::string> air;
+    for(const auto& row:ui::get(ui::currentMenu()).items) air.insert(row.mangoImage);
+    assert(air.size()==23 && air.count("cars/lazer") && air.count("cars/crake") && air.count("cars/valkyrie"));
+    for (size_t i=0; i<air.size() && ui::get(ui::currentMenu()).items[i].mangoImage!="cars/lazer"; ++i) tap(VK_DOWN);
+    capture(L"Aircraft");ui::pop();
+    assert(ui::get(sp).items[2].key=="Special Builds");
+    enterRow(sp,2);
+    auto& builds=ui::get(ui::currentMenu()).items;
+    printf("gallery %zu extra presets\n",builds.size());
+    assert(builds.size()==60);
+    for(const auto& row:builds)assert(row.galleryBase && row.fn && allImages.count(row.mangoImage));
+    capture(L"SpecialBuilds");ui::pop();
     bool shared=false;
     for(const auto& row:ui::get(sp).items)if(row.key=="Car Hack") shared=row.b==&vnokey::enabled() && !row.remember;
     assert(shared);
@@ -212,6 +252,13 @@ int main(){
         if(it.type==ui::Type::Link&&it.target==cat) {
             enterRow(sp,j);
             if(!groups){tap(VK_DOWN);capture(L"Garage");}
+            if(it.label=="Planes" || it.label=="Helicopters") {
+                assert(it.galleryVehicle && it.mangoImage==ui::galleryGroup(it.label));
+                bool found=false;
+                for(const auto& row:ui::get(cat).items)
+                    if(row.mangoImage==(it.label=="Planes"?"cars/lazer":"cars/polmav")) found=true;
+                assert(found);
+            }
             for(auto& row:ui::get(cat).items)if(row.mangoImage.size())gallery.insert(row.mangoImage);
             ui::pop();++groups;
         }++j;
@@ -224,7 +271,19 @@ int main(){
     for(size_t i=0;i<ui::get(offer).items.size();i++)if(ui::get(offer).items[i].type==ui::Type::Link){enterRow(offer,(int)i);break;}
     assert(ui::currentMenu()!=offer);auto& catitems=ui::get(ui::currentMenu()).items;
     assert(catitems.size()==3);for(const auto& row:catitems)assert(row.mangoImage.size()==14);
-    capture(L"Inventaire");ui::pop();ui::pop();ui::pop();assert(ui::currentMenu()==0);
+    capture(L"Inventaire");ui::pop();
+    int melee=mangoTarget(offer,"Melee");
+    assert(melee>=0);
+    for(size_t i=0;i<ui::get(offer).items.size();i++) {
+        const auto& row=ui::get(offer).items[i];
+        if(row.key=="Melee"){
+            assert(row.mangoImage=="groups/melee");
+            enterRow(offer,int(i));break;
+        }
+    }
+    assert(ui::currentMenu()==melee && ui::get(melee).items.size()==1);
+    assert(ui::get(melee).items[0].mangoImage=="items/29E48687");
+    capture(L"Melee");ui::pop();ui::pop();ui::pop();assert(ui::currentMenu()==0);
     enterRow(0,3);enterRow(ui::currentMenu(),0);capture(L"Meteo");
     auto invoke=[](const char* key){
        for(const auto& row:ui::get(ui::currentMenu()).items) if (row.key==key) {assert(row.fn);row.fn();return;}
@@ -248,6 +307,6 @@ int main(){
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
     assert(!d.confirm(300,100,6,20000));assert(!d.confirm(300,200,7,20000));
     assert(!d.confirm(200,100,8,20000));assert(d.confirm(200,100,9,20000));assert(!d.confirm(200,100,10,20000));
-    printf("PASS F11 open + close, F4, EN, 5 tabs, 11 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    printf("PASS F11 open + close, F4, EN, 5 tabs, 13 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
     return 0;
 }

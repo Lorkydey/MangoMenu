@@ -423,7 +423,7 @@ int buildMenu() {
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return "1.1.0-beta.3";})
+        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return "1.1.0-beta.4";})
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
