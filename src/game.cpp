@@ -83,16 +83,50 @@ bool modelIsVehicle(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_
 bool modelIsBoat(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_BOAT, k)); }
 bool modelValid(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_VALID, k)); }
 
+namespace {
+// Both fibers run on the script thread. A job that claims a request owns its
+// lifetime from that point on, even if the player leaves the menu during WAIT.
+struct VehicleFocus {
+    uint64_t row = 0, held = 0;
+    double since = 0, next = 0;
+    bool tried = false;
+} focus;
+}
+
+void focusVehicle(uint64_t key, double now) {
+    if (key != focus.row) {
+        releaseModel(focus.held);
+        focus.held = 0;
+        focus.row = key;
+        focus.since = now;
+        focus.tried = false;
+    }
+    if (!key || focus.tried || now < focus.since + .18 || now < focus.next || jobs::busy()) return;
+    focus.tried = true;
+    if (!me().valid() || !modelIsVehicle(key)) return;
+    focus.next = now + .40;
+    vh::invoke<void>(id::REQUEST_MODEL, key, FALSE);
+    focus.held = key;
+}
+
 bool loadModel(uint64_t k, int timeoutMs) {
     if (!k) return false;
-    // No IS_MODEL_VALID gate: request it anyway and let HAS_MODEL_LOADED answer.
-    vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
-    for (int waited = 0; waited < timeoutMs; waited += 50) {
+    if (focus.held == k) focus.held = 0;
+    else vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
+    const double start = util::now(), deadline = start + timeoutMs * .001;
+    double retry = start + .05;
+    for (;;) {
         if (bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k))) return true;
-        WAIT(50);
-        vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
+        const double now = util::now();
+        if (now >= deadline) return false;
+        // Observe readiness on the first possible frame. Reissue at most every
+        // 50 ms, independently of frame rate. Never spin on the script thread.
+        if (now >= retry) {
+            vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
+            retry = now + .05;
+        }
+        WAIT(0);
     }
-    return bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k));
 }
 
 void releaseModel(uint64_t k) {

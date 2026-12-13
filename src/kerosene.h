@@ -76,6 +76,7 @@ bool modelIsBoat(uint64_t key);
 bool modelValid(uint64_t key);
 bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);
+void focusVehicle(uint64_t key, double now);  // UI fiber, non-blocking, one speculative request
 bool setPlayerModel(uint64_t key);            // waits: worker fiber only (creates the ped, takes control)
 bool restoreOriginal(std::string* why = nullptr);  // waits: back to your story character, from any state (a restart, a reloaded save)
 bool restorable();                            // there's a way back to try: you're a model or an NPC, or Kerosene can't tell

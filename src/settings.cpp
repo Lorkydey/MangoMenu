@@ -253,9 +253,12 @@ void load() {
     i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
     s.language = i18n::language();
-    s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
-    s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
+    s.x = std::max(0.f, std::min(1.f, ini.getf("menu_x", s.x)));
+    s.y = std::max(0.f, std::min(1.f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
+    s.zoom = std::clamp(ini.geti("mango_zoom",100),75,150);
+    s.warmVehicles = ini.geti("mango_vehicle_preload",1) != 0;
+    s.previews = ini.geti("mango_previews",1) != 0;
     ui::reloadThemes();
     s.accent = std::max(0, std::min(ui::themeCount() - 1, ini.geti("accent", s.accent)));
     if (int t = ui::themeByFile(ini.get("theme_file", "mango.ini")); t >= 0) s.accent = t;  // custom themes are kept by file name
@@ -325,6 +328,9 @@ void save() {
     ini.setf("menu_x", s.x);
     ini.setf("menu_y", s.y);
     ini.setf("menu_width", s.width);
+    ini.seti("mango_zoom",s.zoom);
+    ini.seti("mango_vehicle_preload",s.warmVehicles);
+    ini.seti("mango_previews",s.previews);
     ini.seti("accent", s.accent);
     ini.set("theme_file", ui::themeFile(s.accent));
     ini.seti("holiday_2026", 1);
@@ -382,14 +388,14 @@ int buildMenu() {
     auto persist = [] { save(); };
 
     ui::get(appearanceM)
-        .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
-        .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
+        .integer("Menu Scale", &s.zoom, 75, 150, 5, "%d%%", "Resize text, artwork and controls together.", persist)
+        .toggle("Previews", &s.previews, "Show local gallery images.", persist).noSave()
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. "
               "Christmas (Limited) adds a holiday banner (falling snow, string lights, holly and icicles) and a "
               "candy-cane title bar. Custom themes: drop a .ini file in Kerosene\\themes and it's "
               "listed here (see themes\\README.txt). A theme file you're editing is re-read as soon as you save it.", persist)
-        .action("Reload Themes", "Re-scan Kerosene\\themes for theme files (also done every time the menu opens).", [] {
+        .action("Reload Themes", "Find new themes on disk.", [] {
             int n = ui::reloadThemes();
             util::notify("%d custom theme%s found", n, i18n::plural(n));
         })
@@ -411,11 +417,12 @@ int buildMenu() {
                 ui::settings.pads[i] = keep.pads[i];
             }
             ui::settings.newTags = keep.newTags;
+            ui::settings.warmVehicles = keep.warmVehicles;
             save();
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return "1.1.0-beta.1";})
+        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return "1.1.0-beta.2";})
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
@@ -443,7 +450,9 @@ int buildMenu() {
             util::notify("Kerosene unloaded");
         });
     ui::get(id)
-        .link("Appearance", appearanceM, "Size, colors and position.")
+        .action("Move & Resize", "Arrows to move. PgUp / PgDn to resize.", ui::editLayout)
+        .link("Appearance", appearanceM, "Previews, colors and size.")
+        .toggle("Vehicle Preload", &s.warmVehicles, "Load one vehicle when you pause on its row.", persist).noSave()
         .toggle("Detailed Help", &s.fullHelp, "Show full descriptions.",persist).noSave()
         .list("Language", &g_languageChoice, i18n::languages(), "Restart to apply.", [] {
             ui::settings.language = i18n::languageCode(g_languageChoice);

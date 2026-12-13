@@ -13,7 +13,7 @@ bool g_unloaded = false;
 // read by their "v<version>" string). Kept in the file by the linker's /include below.
 extern "C" {
 extern const char kerosene_version_marker[];
-const char kerosene_version_marker[] = "MANGO-MENU:1.1.0-beta.1/Kerosene:" KEROSENE_VERSION_STRING ":";
+const char kerosene_version_marker[] = "MANGO-MENU:1.1.0-beta.2/Kerosene:" KEROSENE_VERSION_STRING ":";
 }
 #ifdef _MSC_VER
 #pragma comment(linker, "/include:kerosene_version_marker")
