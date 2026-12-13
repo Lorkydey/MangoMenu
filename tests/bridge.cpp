@@ -1,0 +1,67 @@
+// Offline substitute for the game-facing API. Real ViceHook Direct2D overlay.
+#define wmain unused_overlaytest
+#include "../third_party/vicehook/tests/overlaytest.cpp"
+#undef wmain
+VH_API void scriptRegister(HMODULE,void(*)()){}
+VH_API void scriptUnregister(HMODULE){}
+VH_API void scriptWait(DWORD){}
+VH_API void keyboardHandlerRegister(KeyboardHandler){}
+VH_API void keyboardHandlerUnregister(KeyboardHandler){}
+VH_API void blockGameInput(uint32_t){}
+VH_API BOOL getPadState(VhPad* p){*p={};return FALSE;}
+VH_API uint32_t getGameVersion(){return 1794606036;}
+VH_API uint32_t getHookVersion(){return 0x304;}
+VH_API void logLine(const char* line){puts(line);}
+VH_API void* getGameBase(){return nullptr;}
+VH_API BOOL nativeExists(uint64_t){return TRUE;}
+VH_API BOOL spawnObject(uint64_t,Vector3,Object*){return FALSE;}
+VH_API BOOL spawnVehicle(uint64_t,Vector3,float,Vehicle*){return FALSE;}
+VH_API BOOL spawnPed(uint64_t,Vector3,float,Ped*){return FALSE;}
+static uint64_t current=0,args[32]={}; static unsigned argcells=0;
+VH_API void nativeInit(uint64_t id){ current=id; argcells=0; }
+VH_API void nativePush64(uint64_t v){ if(argcells<32)args[argcells++]=v; }
+static unsigned weatherHash=0, clockHour=99;
+VH_API uint32_t testTime(int id) {return id==0?clockHour:weatherHash;}
+VH_API uint64_t* nativeCall(){
+    static uint64_t r[64]={};
+    memset(r,0,sizeof(r));
+    if(current==0x6471F11FF69D8A77ull)r[0]=42;
+    if(current==0xD1F0E9882BD42914ull)r[0]=args[0]==42;
+    if(current==0x158C3F087DC97878ull)r[0]=86;
+    if(current==0x92E8F3C3EA28A89Full)r[0]=100;
+    if(current==0x8A0D044446E8FB87ull){float f=55.f;memcpy(r,&f,sizeof(f));}
+    if(current==0x9B2B5774602469A3ull){float f=100.f;memcpy(r,&f,sizeof(f));}
+    if(current==0xF6740262543ACD06ull)r[0]=2;
+    if(current==0x04D21127C5AD3A60ull)clockHour=(unsigned)args[0];
+    if(current==0x01F6A4A5A6E8B0E5ull && args[1]==1 && args[2]==1)weatherHash=(unsigned)args[0];
+    if(current==0x09D5557CAEFDE2C9ull || current==0x4358CD16B414BD51ull)r[0]=weatherHash;
+    if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x29EB8AE0||args[0]==0x362C337E);
+    if(current==0xAE6600DA1235EB35ULL) r[0]=0x18D5FA97;
+    return r;
+}
+VH_API void testBegin(){overlayBeginFrame();}
+VH_API int testSave(const wchar_t* file, int w, int h){
+    static ID2D1Factory* d2d=nullptr;
+    static IDWriteFactory* dw=nullptr;
+    static IWICImagingFactory* wic=nullptr;
+    static IWICBitmap* target=nullptr;
+    static ID2D1RenderTarget* rt=nullptr;
+    if(!rt && (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,&d2d))||
+       FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(&dw)))||
+       FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic)))||
+       FAILED(wic->CreateBitmap(w,h,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,&target))||
+       FAILED(d2d->CreateWicBitmapRenderTarget(target,D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                                     D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&rt))))return 0;
+    rt->BeginDraw(); paintArea(rt,dw,wic,g_building,nullptr,w,h,{0,0,float(w),float(h)});
+    HRESULT hr=rt->EndDraw();
+    IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
+    const bool wide=wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire");
+    WICRect area={26,33,wide ? 980 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+    bool ok=SUCCEEDED(hr)&&SUCCEEDED(wic->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromFilename(file,GENERIC_WRITE))&&
+        SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&enc))&&SUCCEEDED(enc->Initialize(stream,WICBitmapEncoderNoCache))&&
+        SUCCEEDED(enc->CreateNewFrame(&frame,nullptr))&&SUCCEEDED(frame->Initialize(nullptr))&&SUCCEEDED(frame->SetSize(area.Width,area.Height))&&SUCCEEDED(frame->WriteSource(target,&area))&&
+        SUCCEEDED(frame->Commit())&&SUCCEEDED(enc->Commit());
+    if(frame)frame->Release();if(enc)enc->Release();if(stream)stream->Release();
+
+    return ok;
+}

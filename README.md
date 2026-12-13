@@ -1,0 +1,56 @@
+<p align="center">
+  <img src="resources/mangologo.png" width="78" alt="">
+  <img src="resources/banner.png" width="300" alt="Mango Menu">
+</p>
+
+<h1 align="center">Mango Menu</h1>
+
+<p align="center">
+  A compact offline story mode menu for GTA VI on Windows.<br>
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.1"><b>Download the Windows beta</b></a> ·
+  <a href="INSTALL.md">Installation</a> ·
+  <a href="NOTICE.md">Credits</a>
+</p>
+
+**Compatibility** · GTA VI Xbox Series build **1.0.2.1** running under **VODKA** with native mods enabled. Windows x64 only. You need your own game and runtime. This is an experimental, unofficial menu for single-player use.
+
+<p align="center">
+  <img src="docs/home.png" width="44%" alt="Mango home showing the five sections and live stats">
+  <img src="docs/player.png" width="44%" alt="Player shortcuts with flight, health, stamina and money controls">
+</p>
+
+*Screenshots from the offline test harness. The example stats are simulated.*
+
+## Start here
+
+Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.1), download **MangoMenu-1.1.0-beta.1-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
+
+Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go back with **Backspace**, and toggle flight with **F4**.
+
+| Page | Controls |
+| --- | --- |
+| Player | Health, armor, flight, invincibility, stamina, wanted level, money and character profiles |
+| Vehicles | Model search, spawning, customization, repairs and saved vehicles |
+| Weapons | Inventory, ammo and loadouts |
+| World | Time, weather, teleportation and free camera |
+| Settings | Appearance, controls and detailed help |
+
+The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 images. No gameplay images are bundled or fetched.
+
+## Build from source
+
+On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Open PowerShell in a fresh checkout and run the build script.
+
+```powershell
+.\build.ps1
+```
+
+The script compiles the menu and ViceHook, tests navigation and callbacks against a simulated game, and checks the package contents. It creates a ZIP and SHA-256 checksum under `out/`. The suite runs without game files. It does not validate game physics, frame rate or every in-game effect.
+
+The repository includes the required C++ sources and SDK headers. [Third-party notices and pinned revisions](NOTICE.md) explain the origins of the code. The ZIP is a portable plugin package. It does not include VODKA or any machine-specific launcher.
+
+## Credits
+
+Made by [Lorkydey](https://heythomas.dev) · [GitHub](https://github.com/Lorkydey) · [X](https://x.com/lorkydey)
+
+Adapted from [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit and contributors, with [ViceHook](https://github.com/ACDevkit/vicehook) and [MinHook](https://github.com/TsudaKageyu/minhook). [MIT license](LICENSE) for the code, subject to the included third-party licenses.
