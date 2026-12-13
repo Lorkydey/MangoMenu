@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.2
+# Mango Menu 1.1.0-beta.3
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -20,7 +20,7 @@ mods/
 
 4. Start your game normally with native mods enabled. Once you control your character, press **F11**.
 
-## Upgrading from beta 1
+## Upgrading from an earlier beta
 
 With the game closed, back up your existing mod folder. Replace both `ViceHook.dll` and `MangoMenu.asi` from this ZIP to enable the gallery renderer. Keep your current `MangoMenu/settings.ini` and `MangoMenu/gallery/`. New preferences use defaults until you save them.
 
@@ -37,6 +37,12 @@ With the game closed, back up your existing mod folder. Replace both `ViceHook.d
 | Shift / Alt | Speed up / slow down |
 
 Land before turning flight off. **Settings → Detailed Help** expands hints. **EXP** means experimental. Confirm a cash removal twice within four seconds. Leave at least $1 in your wallet.
+
+## Car Hack
+
+Open **F11 → Vehicles → Car Hack** and press Enter. The same switch appears in Spawn Vehicle. It replaces Auto Unlock and No Key Needed. The public beta defaults to off, including on upgrade. Mango remembers the switch in its own settings.
+
+When enabled, Mango applies access to the car you enter, checks again in the driver’s seat and handles new spawns. It works independently of the Chapter 3 unlock. It leaves the story, inventory and original Key Cloner mini-game alone. Switch it off to cancel pending checks and stop automatic access. Cars already unlocked stay unlocked. **Unlock Current Vehicle** is a one-time manual action.
 
 ## Layout
 

@@ -4,7 +4,6 @@
 #include "kerosene.h"
 
 extern bool g_unloaded;  // main.cpp
-void mangoStopVehicleAccess();
 
 namespace settingsm {
 namespace {
@@ -259,6 +258,7 @@ void load() {
     s.zoom = std::clamp(ini.geti("mango_zoom",100),75,150);
     s.warmVehicles = ini.geti("mango_vehicle_preload",1) != 0;
     s.previews = ini.geti("mango_previews",1) != 0;
+    vnokey::setEnabled(ini.geti("mango_car_hack",0) != 0);
     ui::reloadThemes();
     s.accent = std::max(0, std::min(ui::themeCount() - 1, ini.geti("accent", s.accent)));
     if (int t = ui::themeByFile(ini.get("theme_file", "mango.ini")); t >= 0) s.accent = t;  // custom themes are kept by file name
@@ -331,6 +331,7 @@ void save() {
     ini.seti("mango_zoom",s.zoom);
     ini.seti("mango_vehicle_preload",s.warmVehicles);
     ini.seti("mango_previews",s.previews);
+    ini.seti("mango_car_hack",vnokey::enabled());
     ini.seti("accent", s.accent);
     ini.set("theme_file", ui::themeFile(s.accent));
     ini.seti("holiday_2026", 1);
@@ -422,7 +423,7 @@ int buildMenu() {
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return "1.1.0-beta.2";})
+        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return "1.1.0-beta.3";})
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
@@ -433,7 +434,7 @@ int buildMenu() {
             addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
         .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
-            mangoStopVehicleAccess();
+            vnokey::stop();
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
@@ -496,7 +497,7 @@ int buildMenu() {
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
-            mangoStopVehicleAccess();
+            vnokey::stop();
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();

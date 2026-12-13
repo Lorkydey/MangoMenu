@@ -9,6 +9,7 @@ extern "C" __declspec(dllimport) int testSave(const wchar_t*,int,int);
 extern "C" __declspec(dllimport) uint32_t testTime(int);
 extern "C" __declspec(dllimport) unsigned testStream(unsigned);
 extern "C" __declspec(dllimport) int testInBounds();
+extern "C" __declspec(dllimport) unsigned testCar(unsigned);
 static double t=0.;
 void step(){ testBegin(); t+=.06; ui::tick(t,.06f); }
 void tap(int key) {
@@ -66,6 +67,36 @@ void checkStreaming(){
     game::focusVehicle(0,14.);
     assert(testStream(0)==2 && testStream(1)==2);
     puts("PASS scroll debounce, invalid model, one preload, handoff, first-ready frame and release");
+}
+void checkCarHack(){
+    const auto& row=ui::get(ui::currentMenu()).items.at(1);
+    assert(row.key=="Car Hack" && row.b==&vnokey::enabled() && !*row.b);
+    assert(!row.remember && row.badge==ui::Badge::None);
+    const double start=util::now();
+    testCar(0);testCar(1);
+    vnokey::tick(start);assert(testCar(1)==0);
+    tap(VK_DOWN);tap(VK_RETURN);assert(*row.b);
+    capture(L"CarHack");
+    vnokey::setEnabled(false);settingsm::load();assert(*row.b);
+    vnokey::tick(start+.2);assert(testCar(1)==1);
+    vnokey::tick(start+.4);assert(testCar(2)==1);
+    vnokey::tick(start+.6);assert(testCar(2)==2);
+    vnokey::tick(start+1.7);assert(testCar(2)==3);
+    vnokey::tick(start+4.7);assert(testCar(2)==4);
+    vnokey::tick(start+8);assert(testCar(3)==4);
+    vnokey::tick(start+9);assert(testCar(4)==4);
+    vnokey::tick(start+10);assert(testCar(2)==4);
+    vnokey::tick(start+11);assert(testCar(2)==5);
+    vnokey::watch(Vehicle{101,0});
+    tap(VK_RETURN);assert(!*row.b);
+    vnokey::tick(start+16);assert(testCar(3)==5);
+    vnokey::setEnabled(true);settingsm::load();assert(!*row.b);
+    tap(VK_RETURN);assert(*row.b);
+    vnokey::tick(start+17);assert(testCar(3)==5);
+    vnokey::watch(Vehicle{101,0});
+    vnokey::tick(start+18);assert(testCar(3)==6);
+    tap(VK_RETURN);tap(VK_UP);testCar(0);
+    puts("PASS Car Hack entry, driver, retries, passenger, deleted vehicles, spawns, OFF and reload");
 }
 void checkLayout(){
     auto& prefs=ui::settings;
@@ -168,11 +199,14 @@ int main(){
     enterRow(playerPage,9);capture(L"Argent");ui::pop();
     tap(VK_BACK);assert(ui::currentMenu()==0);
     tap(VK_DOWN);tap(VK_RETURN);assert(ui::currentMenu()==home.items[1].target);
-    capture(L"Vehicles");enterRow(ui::currentMenu(),0);
+    checkCarHack();capture(L"Vehicles");enterRow(ui::currentMenu(),0);
     int sp=ui::currentMenu();int cat=-1;
     for(int i=0;i<ui::menuCount();i++)if(ui::get(i).image=="vehicle_category")cat=i;
     int groups=0;std::set<std::string> gallery;
     assert(ui::get(sp).items[0].key=="Search All Vehicles");
+    bool shared=false;
+    for(const auto& row:ui::get(sp).items)if(row.key=="Car Hack") shared=row.b==&vnokey::enabled() && !row.remember;
+    assert(shared);
     int j=0;
     for(const auto& it:ui::get(sp).items){
         if(it.type==ui::Type::Link&&it.target==cat) {
@@ -203,8 +237,10 @@ int main(){
     invoke("Storm");assert(testTime(1)==util::joaat("am_thunder_storm"));
     printf("PASS noon, midnight and 3 weather callbacks\n");
     ui::pop();ui::pop();enterRow(0,4);
-    mangoAutoKey=true;
-    invoke("Turn Everything Off");assert(!mangoAutoKey);
+    vnokey::setEnabled(true);
+    vnokey::watch(Vehicle{101,0});
+    invoke("Turn Everything Off");assert(!vnokey::enabled());
+    vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
     printf("PASS master switch stops automatic car access\n");
     checkLayout(); checkStudio(); checkStreaming();
     tap(VK_F11);assert(!ui::isOpen());

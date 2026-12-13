@@ -608,7 +608,7 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     // No trackers (0.9.2): many factory presets fit one, and so does every police preset. Taken off over the next
     // frames (vtrackers::tick); a plain spawn may be put on a tracker-free preset, a police / captured version keeps its own.
     if (vtrackers::enabled()) vtrackers::watch(v, !setup.empty(), label);
-    // No Key Needed (0.10.1): unlocked and its immobilizer cleared on the UI fiber (vnokey::tick), so it starts without
+    // Car Hack queues a new spawn on the UI fiber so it starts without
     // the Key Cloner.
     if (vnokey::enabled()) vnokey::watch(v);
     if (then) then(v);  // Saved Vehicles: every part put back (waits frames: this is the worker)
@@ -944,9 +944,7 @@ int buildSpawner() {
                     "tracker-free preset (paint and trim can differ); a police version keeps its look. Vehicle "
                     "Modifications > Remove Tracker does it for the car you're in."))
             .saveAs("No Trackers")
-            .toggle("No Key Needed", &vnokey::enabled(), "Every vehicle you spawn starts without the Key Cloner, at any point "
-                    "in the story: no \"Clone Key\", the engine starts. Kerosene unlocks it and clears its immobilizer as it "
-                    "appears (and again 1 s and 4 s later). Vehicle > Fuel & Keys > Unlock (No Key) does it for the car you're in.")
+            .toggle("Car Hack", &vnokey::enabled(), "Same switch as Vehicles. Works before Chapter 3.", vnokey::changed).noSave()
             .integer("Spawn Limit", &g_limit, 2, 50, 1, "%d", "With Despawn Previous off: the most spawned vehicles kept. "
                      "Spawning one more deletes the oldest (never the one you're in).")
             .action("Delete Last Spawned", "Remove the last vehicle you spawned.", [] { deleteVehicleJob(g_last, g_lastName); })
