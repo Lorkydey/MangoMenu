@@ -1,0 +1,109 @@
+// Mango Menu / story shortcuts. Share each original item's live state and callbacks.
+int mangoTarget(int parent, const char* key) {
+    if (parent < 0 || parent >= ui::menuCount()) return -1;
+    for (const auto& it : ui::get(parent).items)
+        if (it.key == key && it.type == ui::Type::Link) return it.target;
+    util::log("Mango: missing page %s", key);
+    return -1;
+}
+void mangoRow(ui::Menu& out, int page, const char* key, const char* label, const char* help) {
+    if (page >= 0) for (const auto& item : ui::get(page).items) {
+        if (item.key != key) continue;
+        auto slot = item;
+        slot.label = label; slot.desc = help; slot.remember = false;
+        out.items.push_back(std::move(slot));
+        return;
+    }
+    util::log("Mango: missing shortcut %s", key);
+    out.info(label,"Unavailable on this version.").na();
+}
+bool mangoAutoKey = false;
+Vehicle mangoCar;
+void mangoTick(double now) {
+    static double next = 0;
+    if (!mangoAutoKey) { mangoCar = Vehicle{}; return; }
+    if (now < next) return;
+    next = now + .35;
+    Vehicle v = game::vehicle();
+    if (!game::exists(v)) { mangoCar = Vehicle{}; return; }
+    if (mangoCar == v) return;
+    if (vnokey::unlock(v)) mangoCar = v;
+    else { mangoAutoKey = false; util::notify("Auto unlock unavailable."); }
+}
+// Keep the original page IDs and toggle storage, including saved values.
+void mangoHint(int id, const char* key, const char* hint) {
+    for (auto& it:ui::get(id).items) if (it.key==key && it.badge!=ui::Badge::NA) it.desc=hint;
+}
+void mangoPlayer(int pl, int weapons) {
+    const int ability=mangoTarget(pl,"Health & Abilities"), wanted=mangoTarget(pl,"Wanted Level");
+    const int cash=mangoTarget(pl,"Cash & Bank"), move=mangoTarget(pl,"Movement");
+    const int profile=mangoTarget(mangoTarget(pl,"Jason & Lucia"),"Criminal Profile");
+    const int more=ui::create("More Player Options","mango_player_more");
+    auto& advanced=ui::get(more);
+    advanced.link("Criminal Profile",profile,"Set Jason or Lucia's profile.");
+    for (const auto& it:ui::get(pl).items) {
+        if (it.type==ui::Type::Link && it.target!=cash) advanced.items.push_back(it);
+    }
+    mangoHint(more,"Movement","Flight speed, running and jumps.");
+    mangoHint(more,"Health & Abilities","Regeneration, focus and reactions.");
+    mangoHint(more,"Wanted Level","Set stars or clear heat.");
+    mangoHint(more,"Wardrobe","Clothing, hair and accessories.");
+    mangoHint(more,"Model Changer","Change your character.");
+    mangoHint(more,"Jason & Lucia","Profiles and relationship.");
+    ui::Menu q;
+    mangoRow(q,move,"Noclip","Fly","WASD / ZQSD   •   Space up   •   Ctrl down");
+    mangoRow(q,pl,"God Mode","Invincible","Block damage.");
+    q.items.back().remember=true;
+    mangoRow(q,ability,"Invisible","Invisible","Hide your character.");
+    mangoRow(q,mangoTarget(weapons,"Ammo"),"Infinite Ammo","Infinite Ammo","Keep ammo full.");
+    mangoRow(q,ability,"Unlimited Stamina","Infinite Stamina","Sprint without tiring.");
+    mangoRow(q,pl,"Heal & Restore Vitals","Heal","Restore health and vitals.");
+    mangoRow(q,ability,"Armour Vest","Give Armor","Equip or refill your vest.");
+    mangoRow(q,wanted,"Clear Wanted Level","Lose Cops","Clear your wanted stars.");
+    mangoRow(q,wanted,"Never Wanted","Never Wanted","Keep your wanted level at zero.");
+    q.link("Money",cash,"Add or remove cash.");
+    for (const auto& it:ui::get(cash).items) if (it.key=="Cash") q.val(it.value);
+    q.link("More",more,"Profile, outfits, abilities and movement.");
+    ui::get(pl).items.swap(q.items);
+    mangoHint(cash,"Cash","Current pocket cash.");
+    mangoHint(cash,"Cash Amount","Choose an amount. Wallet limit $20,000.");
+    mangoHint(cash,"Add Cash","Add this amount to your wallet.");
+    mangoHint(cash,"Set Cash","Replace your cash balance.");
+    mangoHint(cash,"Lock Cash","Keep your balance fixed.");
+    for(auto& row:ui::get(move).items) {
+        if(row.key=="Noclip") {row.label="Fly";row.desc="Turn off near the ground.";}
+        if(row.key=="Noclip Speed") {row.label="Flight Speed";row.desc="Shift to boost. Alt to slow down.";}
+        if(row.key=="Noclip Transparency") {row.label="Transparency";row.desc="Fade your character in flight.";}
+    }
+}
+void mangoVehicles(int veh, int spawn) {
+    auto& v=ui::get(veh);
+    ui::Menu top;
+    top.link("Spawn Vehicle",spawn,"Browse or search by name.");
+    top.toggle("Auto Unlock", &mangoAutoKey,"Start vehicles without a key.",[]{mangoCar=Vehicle{};}).noSave();
+    top.action("Unlock Current Vehicle","Start the vehicle you're in.",[]{
+        Vehicle car=game::vehicle();
+        if (!game::exists(car)) return util::notify("Enter a vehicle first.");
+        util::notify(vnokey::unlock(car) ? "Vehicle unlocked." : "Unlock unavailable.");
+    });
+    v.items.insert(v.items.begin(),top.items.begin(),top.items.end());
+    v.title="Vehicles";
+    mangoHint(veh,"Instant Repair","Repair and wash your vehicle.");
+    mangoHint(veh,"Mod Shop","Parts, paint and upgrades.");
+    mangoHint(veh,"Wheels & Tires","Style, fit and grip.");
+    mangoHint(veh,"Saved Vehicles","Save or spawn a custom vehicle.");
+}
+void mangoWeapons(int weapons) {
+    auto& menu=ui::get(weapons);
+    const int ammo=mangoTarget(weapons,"Ammo");
+    ui::Menu top;
+    mangoRow(top,weapons,"Give Weapons","Give Weapons","Browse by category.");
+    mangoRow(top,ammo,"Refill All Ammo","Refill Ammo","Top up all ammo.");
+    mangoRow(top,ammo,"Infinite Ammo","Infinite Ammo","Keep ammo full.");
+    mangoRow(top,ammo,"No Reload","No Reload","Skip reloading.");
+    for(const auto& item:menu.items) if(item.key!="Give Weapons") top.items.push_back(item);
+    menu.items.swap(top.items);
+    mangoHint(weapons,"Loadouts","Build or switch your loadout.");
+    mangoHint(weapons,"Ammo","More ammo options.");
+    mangoHint(weapons,"Bullets & Gun Modes","Change effects.");
+}

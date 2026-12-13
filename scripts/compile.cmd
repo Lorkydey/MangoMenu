@@ -1,0 +1,24 @@
+@echo off
+setlocal
+cd /d "%~dp0.." || exit /b 1
+call "%MANGO_VCVARS%" >nul || exit /b 1
+set "TEMP=%CD%\out\obj"
+set "TMP=%TEMP%"
+set "CFLAGS=/nologo /O2 /MT /utf-8 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Ithird_party\minhook\include /MP4 /c /Foout\hook\"
+set "MIN=third_party\minhook\src"
+cl %CFLAGS% %MIN%\buffer.c %MIN%\hook.c %MIN%\trampoline.c %MIN%\hde\hde64.c || exit /b 1
+cl %CFLAGS% /std:c++17 /EHa third_party\vicehook\src\*.cpp || exit /b 1
+link /nologo /DLL out\hook\*.obj psapi.lib user32.lib gdi32.lib ole32.lib advapi32.lib shell32.lib /OUT:out\bin\ViceHook.dll /IMPLIB:out\hook\ViceHook.lib || exit /b 1
+
+set "CXX=/nologo /O2 /MT /std:c++17 /EHsc /utf-8 /bigobj /W3 /D_CRT_SECURE_NO_WARNINGS /Ithird_party\menu-sdk /Isrc"
+cl %CXX% /MP4 /Foout\obj\ /c src\*.cpp || exit /b 1
+link /nologo /DLL out\obj\*.obj out\hook\ViceHook.lib user32.lib gdi32.lib /OUT:out\bin\MangoMenu.asi || exit /b 1
+
+rem The test DLL has no access to the game. Keep it outside the production package.
+cl /nologo /O2 /MT /std:c++17 /utf-8 /EHa /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD /Foout\test\ tests\bridge.cpp /link user32.lib gdi32.lib ole32.lib /OUT:out\test\ViceHook.dll /IMPLIB:out\test\ViceHook.lib || exit /b 1
+cl %CXX% /Foout\test\ /c tests\menu.cpp || exit /b 1
+pushd out\obj
+dir /B *.obj | findstr /V /I /X "main.obj" >..\test\objects.txt
+link /nologo @..\test\objects.txt ..\test\menu.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
+popd
+exit /b 0
