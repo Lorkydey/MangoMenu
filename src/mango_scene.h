@@ -63,67 +63,10 @@ inline float noise(int x,int y){
 }
 inline Color mix(Color a,Color b,float t){t=sat(t);return a*(1-t)+b*t;}
 
-// Skylights, ribs, sliding doors and a painted circular parking bay.
-// Floor coordinates are perspective-correct. The lens stays fixed as the
-// turntable moves, so the floor and its contact patch don't spin together.
-inline float windowLight(int x){return 1.f-std::abs(fract((x+40)/80.f)-.5f);}
-inline Color hangar(int x,int y) {
-    float u=x-399.5f;
-    float side=std::abs(u);
-    float v=y-154.f;
-    float light=fall(u/230);
-    const Color cold{138,202,240}, amber{252,148,48};
-    float edge=side*.035f;
-    float rib=std::abs(fract((u+40)/80.f)-.5f);
-    Color col;
-    if(v<edge) {
-        float s=y-edge;
-        float window=std::abs(fract((u+40)/80.f)-.5f);
-        col=Color{37,49,60}*(.73f+.22f*light+.17f*fract(x/5.f));
-        if(s<38) {
-            float t=(38-s);
-            float cross=std::abs(fract((u+t*1.35f)/92.f)-.5f);
-            col=Color{32,43,56}*(.7f+.3f*light);
-            if(cross<.047f || std::abs(fract((u-t*1.35f)/92.f)-.5f)<.043f || t<4)col=Color{11,20,30};
-            if(t>14 && t<20 && window<.37f)col={221,249,255};
-            col=col+cold*(.32f*fall((t-17)/8));
-        } else {
-            if(s<78 && s>43 && window<.46f) {
-                col=mix({115,169,194},{227,241,247},(s-40)/40);
-                if(int(s)%17==0 || x%20<2)col=col*.43f;
-            }
-            if(s>83 && s<87)col=amber*.9f;
-            if(s>91 && s<95)col=col*.48f;
-            if(rib>.452f || side>355)col=Color{12,23,30}*(1.f+fract(x/6.f)*.55f);
-            if(s>91 && s<154 && side>333 && side<356) {
-                col=std::fmod(s+side,17.f)>8 ? amber*.80f : Color{13,22,32};
-            }
-            if(side<4)col={233,250,255};
-            col=col+cold*(.28f*fall((s-60)/19.f)+.40f*fall(u/16));
-        }
-        // Low service cabinets either side of the bay.
-        if(side>286 && side<339 && v>edge-33 && v<edge) {
-            col=Color{120,55,32}*(.68f+.2f*fract(v/7.f));
-            if(int(v)%7==0 || v<edge-30)col={23,27,32};
-        }
-    } else {
-        const float k=230.f/(y-64.f);
-        float a=u*k,b=290.f*(1-k);
-        float radius=std::sqrt(sq(a)+sq(b*2.15f));
-        col=mix({34,42,49},{100,114,121},.32f+light*.61f-.001f*v);
-        float joints=std::min(fract((a+95)/190),fract((b+55)/110));
-        if(joints<.009f)col=col*.62f;
-        if(std::abs(radius-277)<2.f || std::abs(radius-288)<1.f)col={192,178,132};
-        if(std::abs(std::abs(a)-323)<4.f || (std::abs(a)<2 && radius>285))col=amber*.87f;
-        if(std::abs(std::abs(a)-341)<10 && fract(b/18.f+a/45.f)<.48f)col=amber*.74f;
-        if(std::abs(radius-269)<5 && std::abs(fract(std::atan2(b*2.15f,a)*12.73f)-.5f)<.043f)
-            col={217,212,182};
-        if(radius<274)col=col*.86f;
-        float ripple=noise(x/6,y)*.15f+noise(x,y)*.12f;
-        col=col+cold*((.16f+.15f*light+ripple)*fall(v/140.f)*(.48f+windowLight(x)));
-        col=col+amber*((.15f+ripple*.5f)*fall((side-308)/32));
-    }
-    return col+cold*(.11f*fall((v+45)/70)*light);
+// Only used when a host cannot decode the embedded backdrop.
+inline Color studio(int x,int y) {
+    const float light=fall((x-330.f)/280.f)*fall((y-280.f)/145.f);
+    return Color{29,33,40}+Color{67,70,72}*light;
 }
 // A shop counter with a pegboard back, parts drawers, walnut edge, graduated
 // cutting mat, brass fasteners and warm task lighting.
@@ -168,7 +111,7 @@ inline Color counter(int x,int y) {
 inline std::vector<Pixel> room(bool air) {
     std::vector<Pixel> image(N);
     for(int y=0;y<H;++y)for(int x=0;x<W;++x) {
-        Color c=air?hangar(x,y):counter(x,y);
+        Color c=air?studio(x,y):counter(x,y);
         float vignette=1.f-.26f*(sq((x-400)/400.f)+sq((y-220)/250.f));
         float n=noise(x,y)*(air?7.f:10.f);
         image[y*W+x]=(c*vignette+Color{n,n,n}).pixel();
@@ -185,7 +128,7 @@ inline void soften(std::vector<float>& src,std::vector<float>& tmp,int radius) {
             for(int j=0;j<len+radius;j++){
                 if(j<len)sum+=src[base+j*step];
                 if(j>2*radius)sum-=src[base+(j-2*radius-1)*step];
-                if(j>=radius)tmp[base+(j-radius)*step]=std::max(0.f,sum*inv);
+                if(j>=radius)tmp[base+(j-radius)*step]=sum*inv;
             }
         }
         tmp.swap(src);
@@ -205,12 +148,12 @@ struct Model {
         key=path;
         return true;
     }
-    bool project(int view,std::vector<Pixel>& output) const {
+    bool project(int view,std::vector<Pixel>& output,const std::vector<Pixel>* plate=nullptr) const {
         if(view<0 || view>=angles*zooms || key.empty())return false;
         const bool air=h.room==1;
         const float span=h.span(), floor=-h.y*.5f/span;
         const float yaw=(air?-2.25f:-.18f)+(view%angles)*(6.2831853f/angles);
-        const float tilt=air?.36f:1.13f;
+        const float tilt=air?.297f:1.13f;
         const float c=std::cos(yaw),s=std::sin(yaw),ct=std::cos(tilt),st=std::sin(tilt);
         float minX=2,maxX=-2,minY=2,maxY=-2;
         for(uint32_t i=0;i<h.count;i++) {
@@ -225,12 +168,21 @@ struct Model {
         const float scale=compare ? (air?8.f:200.f)*span : std::min({(air?644.f:596.f)/std::max(.01f,maxX-minX),
               (air?297.f:235.f)/std::max(.01f,maxY-minY),995.f})*zoom[view/angles];
         const float cx=W*.5f-scale*(minX+maxX)*.5f;
-        const float cy=compare && air ? 288.f+floor*scale*ct : (air?241.f:231.f)-scale*(minY+maxY)*.5f;
+        const float cy=compare && air ? 300.f+floor*scale*ct : (air?246.f:231.f)-scale*(minY+maxY)*.5f;
         const int size=std::clamp(int(std::ceil(scale*1.29f/h.density)),2,5);
-        static const auto hangarImage=room(true), shopImage=room(false);
-        output=air?hangarImage:shopImage;
+        if (air && plate && plate->size()==N) output=*plate;
+        else if (air) {
+            static const auto fallback=room(true);
+            output=fallback;
+        } else {
+            static const auto counterImage=room(false);
+            output=counterImage;
+        }
         std::vector<float> z(N,-4.f),shadow(N),contact(N),tmp(N);
         std::vector<uint32_t> visible(N);
+        // Orthographic reflection about the actual floor. Only the points close
+        // to the concrete contribute to its diffuse, low-contrast reflection.
+        std::vector<float> bounce(air?N:0);
         const float k=scale/60000.f;
         for(uint32_t i=0;i<h.count;i++) {
             Sample p{};std::memcpy(&p,data.data()+size_t(i)*stride,stride);
@@ -238,7 +190,15 @@ struct Model {
             float px=cx+right*k,py=cy+(nearZ*st-p.y*ct)*k;
             const float depth=(nearZ*ct+p.y*st)/60000.f;
             float dist=std::max(0.f,p.y*k-floor*scale);
-            int sx=int(px+dist*.43f),sy=int(py+dist*(ct+st*.32f));
+            int sx=int(px+dist*(air?.65f:.43f)),sy=int(py+dist*(ct+st*(air?.24f:.32f)));
+            if(air && dist<100.f) {
+                int rx=int(px),ry=int(py+2.f*dist*ct);
+                if(rx>=0 && rx<W && ry>194 && ry<H) {
+                    const float reflect=fall(dist/33.f)*((p.r+p.g+p.b)/765.f-.49f);
+                    auto& sample=bounce[ry*W+rx];
+                    if(std::abs(reflect)>std::abs(sample))sample=reflect;
+                }
+            }
             int ax=int(px),ay=int(py+dist*ct);
             if(sx>=0 && sx<W-1 && sy>=0 && sy<H-1){
                 int j=sy*W+sx;
@@ -255,13 +215,18 @@ struct Model {
                 if(depth>z[j]){z[j]=depth;visible[j]=i;}
             }
         }
-        soften(shadow,tmp,air?9:5); soften(shadow,tmp,air?7:4);
+        soften(shadow,tmp,air?12:5); soften(shadow,tmp,air?9:4);
         soften(contact,tmp,4);soften(contact,tmp,3);
+        if(air)soften(bounce,tmp,7);
         for(int j=0;j<N;j++) {
             if(z[j]<-3){
                 Pixel p=output[j];
-                output[j]=(Color{float(p.r),float(p.g),float(p.b)}*
-                    std::max(.085f,1.f-.63f*shadow[j]-.8f*contact[j])).pixel();
+                float shade=1.f-.63f*shadow[j]-.8f*contact[j];
+                if(air) {
+                    const float ground=sat((float(j/W)-191.f)/22.f);
+                    shade=1.f-ground*(.44f*shadow[j]+.94f*contact[j]-.42f*bounce[j]);
+                }
+                output[j]=(Color{float(p.r),float(p.g),float(p.b)}*std::max(.085f,shade)).pixel();
                 continue;
             }
             Sample p{};std::memcpy(&p,data.data()+size_t(visible[j])*stride,stride);
@@ -285,6 +250,16 @@ struct Model {
             Color color=base*(.48f+diffuse*.74f+cool*.26f)+
                 Color{238,157,72}*(warm*(.22f+.4f*gloss))+
                 Color{174,222,255}*(sheen+.11f*sq(cool));
+            if (air) {
+                // Soft daylight from the high windows at left, warm glancing
+                // highlights on the upper surfaces, darker undersides.
+                const float sky=sat(-.68f*nx-.69f*ny+.24f*nz);
+                const float top=sat(-.95f*ny+.30f*nz);
+                const float reflection=gloss*(spec*.53f+strip*.27f);
+                color=base*(.40f+sky*.54f+top*.24f+cool*.19f)+
+                    Color{255,201,146}*(.26f*warm+.14f*sq(sky)*gloss)+
+                    Color{203,221,238}*(reflection+.082f*rim+.075f*sq(cool));
+            }
             output[j]=(color*occlusion).pixel();
         }
         // Blend isolated bright samples on edges without smearing panel detail.

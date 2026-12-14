@@ -22,6 +22,6 @@ Copy your gallery directory into mods/MangoMenu. Vehicle names use lowercase, in
 
 ## View and compare
 
-Enable Previews and 3D Previews in Settings → Appearance. PgUp and PgDn rotate in 10° steps. Tab cycles normal view, two closer views and Compare. Compare keeps the same scale while changing rows within a room. A hangar spans 100 m and a counter spans 4 m. The dimension in the corner is the longest side of the model's original bounding box, including protrusions. It is an estimate from the samples.
+Enable Previews and 3D Previews in Settings → Appearance. PgUp and PgDn rotate in 10° steps. Tab cycles normal view, two closer views and Compare. Compare keeps the same scale while changing rows within a room. A hangar spans 100 m and a counter spans 4 m.
 
 Mango projects the surface samples with depth testing, lighting and shadows locally. Only the current model is kept in memory. Previous views share the gallery bitmap budget. A missing or malformed file falls back to the existing PNG lookup. No gallery files are requested from GitHub.

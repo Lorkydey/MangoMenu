@@ -71,7 +71,7 @@ Use **Player → Outfits** with the active story character. The seven looks are 
 
 **Vehicles → Spawn Vehicle → Search All Vehicles** opens an alphabetical list. Search by model or kit name. Aircraft combines planes and helicopters, including the P-996 LAZER. Special Builds lists alternate kit presets. **Right** on any base model opens all of its versions. Counts depend on the models accepted by the game.
 
-**3D Previews** in **Settings → Appearance** looks for compatible local .m3d files in gallery/3d/cars, gallery/3d/items and gallery/3d/groups before looking for PNGs. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset. The largest model dimension is an estimate, including any visible equipment. Gallery files are optional and stay local.
+**3D Previews** in **Settings → Appearance** looks for compatible local .m3d files in gallery/3d/cars, gallery/3d/items and gallery/3d/groups before looking for PNGs. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset. Gallery files are optional and stay local.
 
 Category covers use lowercase letters only, for example `gallery/hd/groups/melee.png` and `gallery/hd/groups/planes.png`. When exact inventory art is missing, Mango checks `gallery/hd/variants/<8-digit-hash>.png` and then the category. Similar, Category and Base Model labels identify representative images.
 

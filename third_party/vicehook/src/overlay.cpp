@@ -32,6 +32,9 @@
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wincodec.h>
+#include <wrl/client.h>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 #include <algorithm>
 #include <cstdio>
@@ -413,6 +416,39 @@ D2D1_COLOR_F colour(uint32_t rgba) {
                         (rgba & 0xFF) / 255.f);
 }
 
+// Embed the environment in the bridge so existing installations and future
+// two-binary updates use the same scene without a loose asset or network I/O.
+std::vector<mango_studio::Pixel> readFlightStudio(IWICImagingFactory* wic) {
+    using Microsoft::WRL::ComPtr;
+    const auto module=reinterpret_cast<HMODULE>(&__ImageBase);
+    const auto resource=FindResourceW(module,MAKEINTRESOURCEW(101),MAKEINTRESOURCEW(10));
+    if(!wic || !resource) return {};
+    auto bytes=static_cast<BYTE*>(LockResource(LoadResource(module,resource)));
+    DWORD count=SizeofResource(module,resource);
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICBitmapScaler> scaler;
+    ComPtr<IWICFormatConverter> convert;
+    if(!bytes || !count || FAILED(wic->CreateStream(&stream)) ||
+       FAILED(stream->InitializeFromMemory(bytes,count)) ||
+       FAILED(wic->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder)) ||
+       FAILED(decoder->GetFrame(0,&frame)) || FAILED(wic->CreateBitmapScaler(&scaler)) ||
+       FAILED(scaler->Initialize(frame.Get(),mango_scene::W,mango_scene::H,WICBitmapInterpolationModeFant)) ||
+       FAILED(wic->CreateFormatConverter(&convert)) ||
+       FAILED(convert->Initialize(scaler.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,
+                                  nullptr,0,WICBitmapPaletteTypeMedianCut))) return {};
+    std::vector<mango_studio::Pixel> plate(mango_scene::N);
+    if(FAILED(convert->CopyPixels(nullptr,mango_scene::W*4,mango_scene::N*4,
+                                  reinterpret_cast<BYTE*>(plate.data())))) return {};
+    return plate;
+}
+
+const std::vector<mango_studio::Pixel>& flightStudio(IWICImagingFactory* wic) {
+    static const auto plate=readFlightStudio(wic);
+    return plate;
+}
+
 ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::wstring& path) {
     if (mango_scene::scenePath(path)) {
         const auto mark=path.find(L'#');
@@ -424,7 +460,9 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
         }
         static mango_scene::Model model;
         std::vector<mango_studio::Pixel> px;
-        if(!model.load(path.substr(mark+1)) || !model.project(view,px))return nullptr;
+        if(!model.load(path.substr(mark+1)))return nullptr;
+        const auto* background=model.h.room==1 ? &flightStudio(wic) : nullptr;
+        if(!model.project(view,px,background)) return nullptr;
         auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
         ID2D1Bitmap* frame=nullptr;

@@ -49,7 +49,7 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 
 **Settings → Updates** checks releases from [Lorkydey/MangoMenu](https://github.com/Lorkydey/MangoMenu/releases). Use **Check Now** for a one-time check. Mango checks at startup and installs verified updates on exit by default. You can turn either option off in Settings → Updates. The updater verifies the release ZIP against GitHub's SHA-256 digest and keeps a backup of both plugins. [Update and recovery instructions](INSTALL.md#github-updates).
 
-**Settings → Appearance → 3D Previews** displays compatible local surface files in a hangar or on a shop counter. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. The measurement is the longest side of the model's bounding box. [Prepare your own 3D gallery](docs/gallery.md).
+**Settings → Appearance → 3D Previews** displays compatible local surface files in a hangar or on a shop counter. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. [Prepare your own 3D gallery](docs/gallery.md).
 
 The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the files to replace. No gameplay images are bundled or fetched.
 

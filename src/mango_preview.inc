@@ -84,24 +84,24 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     const float bx = x+width+gap+w <= screen-.008f ? x+width+gap : x-w-gap;
     if (w < .105f || bx < 0.f) return;
     const float h = w*winAspect()*.55f, pad = .045f*w;
-    const float head = .036f, foot = live?.067f:.046f;
+    const float head=live?0.f:.036f, foot=live?.062f:.046f;
     const float by = std::min(y,screen-.009f-h-head-foot);
     rect(bx,by,w,h+head+foot,0x15101EFC);
-    hgrad(bx,by,w,PY(2),accent(),accent2());
     const float small = std::min(.013f,w*winAspect()*.06f);
-    text(live ? (o.shape.room==1?"HANGAR   /   3D":"WORKBENCH   /   3D") : car ? "GARAGE" : "WORKBENCH",bx+pad,by+head*.55f,small,accent(),0);
-    if(live) {
-        const float span=o.shape.span();
-        auto size=span>=1 ? util::fmt("%.1f m",span) : util::fmt("%.0f cm",span*100);
-        text((category?"CATEGORY   /   ":it.galleryBase?"BASE   /   ":"")+size,bx+w-pad,by+head*.55f,small,th::TextDim,2);
-    } else text(category ? "CATEGORY" : similar ? "SIMILAR" : it.galleryBase ? "BASE MODEL" : pic.hd ? "HD" : "MODEL",bx+w-pad,by+head*.55f,small,th::TextDim,2);
+    if (!live) {
+        text(car ? "GARAGE" : "WORKBENCH",bx+pad,by+head*.55f,small,accent(),0);
+        text(category ? "CATEGORY" : similar ? "SIMILAR" : it.galleryBase ? "BASE MODEL" : pic.hd ? "HD" : "MODEL",
+             bx+w-pad,by+head*.55f,small,th::TextDim,2);
+    }
     menuImage(pic.id,bx,by+head,w,h,g_alpha);
+    hgrad(bx,by,w,PY(2),accent(),accent2());
     const float base = by+head+h;
     rect(bx,base+foot*.25f,PX(3),foot*.50f,accent2());
     if(live) {
-        text(fit(it.label,w-2*pad-PX(36),.018f),bx+pad,base+foot*.34f,.018f,0xFFF9F2FF,0);
+        auto label=it.galleryBase ? it.label+"  (base)" : it.label;
+        text(fit(label,w-2*pad-PX(40),.018f),bx+pad,base+foot*.34f,.018f,0xFFF9F2FF,0);
         const char* keys=zoom==mango_scene::zooms-1 ?
-            (o.shape.room==1?"Compare   /   100 m wide      Tab   Reset":"Compare   /   4 m wide      Tab   Reset") :
+            "Compare     Tab   Reset" :
             "PgUp / PgDn   Rotate     Tab   Zoom / Compare";
         text(fit(keys,w-2*pad,small),bx+pad,base+foot*.73f,small,th::TextDim,0);
         for(int i=0;i<mango_scene::zooms;i++)rect(bx+w-pad-(mango_scene::zooms-i)*PX(10.f),base+foot*.31f,PX(7.f),PY(3.f),zoom==i?accent():0x6C6573FF);
