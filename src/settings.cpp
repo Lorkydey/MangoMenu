@@ -258,6 +258,7 @@ void load() {
     s.zoom = std::clamp(ini.geti("mango_zoom",100),75,150);
     s.warmVehicles = ini.geti("mango_vehicle_preload",1) != 0;
     s.previews = ini.geti("mango_previews",1) != 0;
+    s.orbit = ini.geti("mango_3d",1) != 0;
     vnokey::setEnabled(ini.geti("mango_car_hack",0) != 0);
     ui::reloadThemes();
     s.accent = std::max(0, std::min(ui::themeCount() - 1, ini.geti("accent", s.accent)));
@@ -275,7 +276,8 @@ void load() {
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     s.newTags = ini.geti("new_tags", s.newTags) != 0;
-    updates::enabled() = false;
+    updates::enabled() = ini.geti("update_check",0)!=0;
+    updates::autoInstall() = updates::enabled() && ini.geti("mango_auto_update",0)!=0;
     ui::setSeenNewList(ini.get("new_seen"));
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);
@@ -331,6 +333,7 @@ void save() {
     ini.seti("mango_zoom",s.zoom);
     ini.seti("mango_vehicle_preload",s.warmVehicles);
     ini.seti("mango_previews",s.previews);
+    ini.seti("mango_3d",s.orbit);
     ini.seti("mango_car_hack",vnokey::enabled());
     ini.seti("accent", s.accent);
     ini.set("theme_file", ui::themeFile(s.accent));
@@ -345,6 +348,7 @@ void save() {
     ini.seti("experimental", s.experimental);
     ini.seti("new_tags", s.newTags);
     ini.seti("update_check", updates::enabled());
+    ini.seti("mango_auto_update", updates::autoInstall());
     ini.set("new_seen", ui::seenNewList());
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         if (i != int(ui::Hotkey::ReloadPlugins))  // ViceHook keeps that key (ViceHook.ini [keys] reload_key)
@@ -388,9 +392,27 @@ int buildMenu() {
     g_languageChoice = i18n::languageIndex(s.language);
     auto persist = [] { save(); };
 
+    const int updatePage=ui::create("Updates", "mango_updates");
+    ui::get(updatePage).remember=false;
+    ui::get(updatePage)
+        .info("Installed", "Mango Menu for Windows.", []{return MANGO_VERSION;})
+        .info("GitHub", "Lorkydey/MangoMenu releases.", []{return updates::latestText().empty() ? "-" : updates::latestText();})
+        .action("Check Now", "Check GitHub for a newer build.", updates::checkNow)
+        .val(updates::status)
+        .action("Install on Exit", "Download and verify the update. Close the game to install.", updates::install)
+        .val([]{return updates::state()==updates::State::Ready ? "Queued" : "";})
+        .toggle("Check at Startup", &updates::enabled(), "Contact GitHub once per session.", []{
+            if(!updates::enabled()) updates::autoInstall()=false;
+            save();
+        }).noSave()
+        .toggle("Auto Update", &updates::autoInstall(), "From next launch, install verified releases when you quit.", []{
+            if(updates::autoInstall()) updates::enabled()=true;
+            save();
+        }).noSave();
     ui::get(appearanceM)
         .integer("Menu Scale", &s.zoom, 75, 150, 5, "%d%%", "Resize text, artwork and controls together.", persist)
-        .toggle("Previews", &s.previews, "Show local gallery images.", persist).noSave()
+        .toggle("Previews", &s.previews, "Show the local gallery.", persist).noSave()
+        .toggle("3D Previews", &s.orbit, "PgUp / PgDn rotate. Tab zooms or compares sizes.", persist).noSave()
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. "
               "Christmas (Limited) adds a holiday banner (falling snow, string lights, holly and icicles) and a "
@@ -423,7 +445,7 @@ int buildMenu() {
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return "1.1.0-beta.4";})
+        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return MANGO_VERSION;})
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
@@ -453,6 +475,8 @@ int buildMenu() {
     ui::get(id)
         .action("Move & Resize", "Arrows to move. PgUp / PgDn to resize.", ui::editLayout)
         .link("Appearance", appearanceM, "Previews, colors and size.")
+        .link("Updates", updatePage, "Check GitHub or schedule a verified update.")
+        .val([]{return updates::state()==updates::State::Unknown ? std::string() : updates::status();})
         .toggle("Vehicle Preload", &s.warmVehicles, "Load one vehicle when you pause on its row.", persist).noSave()
         .toggle("Detailed Help", &s.fullHelp, "Show full descriptions.",persist).noSave()
         .list("Language", &g_languageChoice, i18n::languages(), "Restart to apply.", [] {

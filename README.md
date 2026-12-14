@@ -7,7 +7,7 @@
 
 <p align="center">
   A compact offline story mode menu for GTA VI on Windows.<br>
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.4"><b>Download the Windows beta</b></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.5"><b>Download the Windows beta</b></a> ·
   <a href="INSTALL.md">Installation</a> ·
   <a href="NOTICE.md">Credits</a>
 </p>
@@ -23,7 +23,7 @@
 
 ## Start here
 
-Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.4), download **MangoMenu-1.1.0-beta.4-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
+Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.5), download the newest **MangoMenu-…-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
 
 Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go back with **Backspace**, and toggle flight with **F4**.
 
@@ -47,11 +47,15 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
   <img src="docs/layout.png" width="370" alt="Mango Move and Resize editor with keyboard controls">
 </p>
 
-The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the two files to replace. No gameplay images are bundled or fetched.
+**Settings → Updates** checks releases from [Lorkydey/MangoMenu](https://github.com/Lorkydey/MangoMenu/releases). Use **Check Now** for a one-time check. Background checks and installation on exit are opt-in. The updater verifies the release ZIP against GitHub's SHA-256 digest and keeps a backup of both plugins. [Update and recovery instructions](INSTALL.md#github-updates).
+
+**Settings → Appearance → 3D Previews** displays compatible local surface files in a hangar or on a shop counter. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. The measurement is the longest side of the model's bounding box. [Prepare your own 3D gallery](docs/gallery.md).
+
+The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the files to replace. No gameplay images are bundled or fetched.
 
 ## Build from source
 
-On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Open PowerShell in a fresh checkout and run the build script.
+On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. The update helper builds with the Windows .NET Framework 4.8 compiler. Open PowerShell in a fresh checkout and run the build script.
 
 ```powershell
 .\build.ps1

@@ -45,7 +45,7 @@
 
 #include "core.h"
 #include "overlay_dirty.h"
-#include "../../../src/mango_studio.h"
+#include "../../../src/mango_scene.h"
 #include "../sdk/inc/main.h"
 
 #include <dwmapi.h>
@@ -414,6 +414,23 @@ D2D1_COLOR_F colour(uint32_t rgba) {
 }
 
 ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::wstring& path) {
+    if (mango_scene::scenePath(path)) {
+        const auto mark=path.find(L'#');
+        if(mark==path.npos || mark<1 || mark>3) return nullptr;
+        int view=0;
+        for(size_t j=0;j<mark;++j) {
+            if(path[j]<L'0' || path[j]>L'9') return nullptr;
+            view=view*10+int(path[j]-L'0');
+        }
+        static mango_scene::Model model;
+        std::vector<mango_studio::Pixel> px;
+        if(!model.load(path.substr(mark+1)) || !model.project(view,px))return nullptr;
+        auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
+            DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+        ID2D1Bitmap* frame=nullptr;
+        rt->CreateBitmap(D2D1::SizeU(mango_scene::W,mango_scene::H),px.data(),mango_scene::W*4,props,&frame);
+        return frame;
+    }
     IWICBitmapDecoder* dec = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
     IWICFormatConverter* conv = nullptr;
@@ -1004,12 +1021,18 @@ VH_API int createTexture(const char* utf8Path) {
     std::wstring p = wide(utf8Path);
     bool relative = p.size() < 2 || (p[1] != L':' && p[0] != L'\\' && p[0] != L'/');
     if (relative) p = vhDir() + L"\\" + p;
+    std::wstring prefix;
+    auto mark=p.rfind(L'#');
+    if(mark!=p.npos && mango_scene::scenePath(p.substr(0,mark))) {
+        prefix=p.substr(mark+1)+L"#";
+        p.resize(mark);
+    }
     if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) {
         vhLog("createTexture: no file %s", utf8Path);
         return -1;
     }
     std::lock_guard<std::mutex> lock(g_texLock);
-    g_textures.push_back({p});
+    g_textures.push_back({prefix+p});
     return static_cast<int>(g_textures.size() - 1);
 }
 

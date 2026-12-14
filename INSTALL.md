@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.4
+# Mango Menu 1.1.0-beta.5
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -14,6 +14,7 @@ mods/
   MangoMenu.asi
   MangoMenu/
     settings.ini
+    MangoUpdate.exe
     themes/
     ...
 ```
@@ -22,7 +23,17 @@ mods/
 
 ## Upgrading from an earlier beta
 
-With the game closed, back up your existing mod folder. Replace both `ViceHook.dll` and `MangoMenu.asi` from this ZIP to enable the gallery renderer. Keep your current `MangoMenu/settings.ini` and `MangoMenu/gallery/`. New preferences use defaults until you save them.
+With the game closed, back up your existing mod folder. Replace `ViceHook.dll`, `MangoMenu.asi` and `MangoMenu/MangoUpdate.exe` from the same ZIP. Keep your current `MangoMenu/settings.ini` and `MangoMenu/gallery/`. New preferences use defaults until you save them.
+
+## GitHub updates
+
+Open **F11 → Settings → Updates**. **Check Now** contacts GitHub once. The public defaults keep both background options off. **Check at Startup** checks once per session. **Auto Update** also downloads newer builds on future starts and installs them after the game closes. **Install on Exit** queues a single available build. Once queued, an installation completes on exit even if you change the next session's preference.
+
+Beta builds consider newer public betas, release candidates and stable releases. Stable builds consider only stable releases. Checks use the public GitHub Releases API for Lorkydey/MangoMenu. GitHub receives the normal HTTPS request, including your IP address. No save files, game data, account tokens or settings are uploaded. An offline PC, rate limit or missing asset can prevent an update. Try again later.
+
+The updater verifies the exact Windows ZIP name, size, SHA-256 digest from GitHub and the menu version. It replaces only MangoMenu.asi and ViceHook.dll, with backups in MangoMenu/updates/backup-*. It leaves the gallery, settings and saves in place. If you have a customized ViceHook, keep Auto Update off. Install manually to refresh the helper or bundled resources. The helper needs .NET Framework 4.8 and write access to the mods directory.
+
+For recovery, close the game. Back up the current files and copy both binaries from the same backup folder into mods. Restore its installed.txt receipt to MangoMenu/updates if present. If there was no receipt, move the current receipt out of the updates folder.
 
 ## Controls
 
@@ -59,6 +70,8 @@ Use **Player → Outfits** with the active story character. The seven looks are 
 ## Vehicle loading and local previews
 
 **Vehicles → Spawn Vehicle → Search All Vehicles** opens an alphabetical list. Search by model or kit name. Aircraft combines planes and helicopters, including the P-996 LAZER. Special Builds lists alternate kit presets. **Right** on any base model opens all of its versions. Counts depend on the models accepted by the game.
+
+**3D Previews** in **Settings → Appearance** looks for compatible local .m3d files in gallery/3d/cars, gallery/3d/items and gallery/3d/groups before looking for PNGs. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset. The largest model dimension is an estimate, including any visible equipment. Gallery files are optional and stay local.
 
 Category covers use lowercase letters only, for example `gallery/hd/groups/melee.png` and `gallery/hd/groups/planes.png`. When exact inventory art is missing, Mango checks `gallery/hd/variants/<8-digit-hash>.png` and then the category. Similar, Category and Base Model labels identify representative images.
 

@@ -9,6 +9,7 @@
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include "mango_credit.h"
+#include "mango_scene.h"
 #include <cstring>
 #include <iterator>
 #include <sstream>

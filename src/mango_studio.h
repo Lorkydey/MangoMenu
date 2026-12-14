@@ -16,6 +16,7 @@ inline Kind classify(std::wstring path) {
     if (at == path.npos) return Kind::Other;
     const auto leaf = path.substr(at+prefix.size());
     if (leaf.find(L"..") != leaf.npos) return Kind::Other;
+    if (leaf.rfind(L"3d\\",0)==0) return Kind::HD;
     if (leaf.rfind(L"hd\\",0)==0) return Kind::HD;
     if (leaf.rfind(L"cars\\",0)==0) return Kind::Car;
     if (leaf.rfind(L"items\\",0)==0 || leaf.rfind(L"groups\\",0)==0) return Kind::Item;

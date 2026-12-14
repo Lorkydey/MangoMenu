@@ -535,18 +535,17 @@ bool padUsed(int combo, std::string* who);
 }  // namespace keybinds
 // Remember Options (remember.cpp, 0.11.0, from Gamen0ut's #59): the menu's values kept in settings.ini and restored at the
 // next start. UI fiber.
-// The update check (updates.cpp, 0.11.0): the latest release's tag from git.kerosene.gg, else GitHub, once a start on
-// a background thread; the banner's version turns green (up to date) or red (an update is out, with a notification).
+// Optional GitHub release checks. Installation waits for the game to close.
 namespace updates {
-enum class State { Unknown, UpToDate, Outdated };
-bool& enabled();              // Settings > Advanced > Check for Updates (update_check)
-void tick(double now);        // UI fiber: starts the check a few seconds in, reads its answer
-void checkNow();              // check again (the row's action)
+enum class State { Unknown, Checking, UpToDate, Outdated, Ready, Error };
+bool& enabled();
+bool& autoInstall();
+void tick(double now);
+void checkNow();
+void install();
 State state();
-std::string latestText();     // "v0.12.0-alpha", or "" before an answer
-std::string status();         // the row's value: "v0.10.2-alpha (up to date)", "checking...", "couldn't check"
-bool newer(const std::string& a, const std::string& b);  // version a after b (tests)
-bool valid(const std::string& tag);
+std::string latestText();
+std::string status();
 }  // namespace updates
 namespace remember {
 bool& enabled();          // Settings > Remember Options
