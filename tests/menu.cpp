@@ -177,7 +177,7 @@ int main(){
     }
     assert(ui::hotkey(ui::Hotkey::Noclip)==VK_F4);
     assert(i18n::language()=="en-US");
-    assert(!updates::enabled() && !updates::autoInstall());
+    assert(updates::enabled() && updates::autoInstall());
     assert(updates::status()=="Not checked");
     assert(ui::themeFile(ui::settings.accent)=="mango.ini");
     assert(!ui::isOpen());
@@ -344,11 +344,18 @@ int main(){
     printf("PASS noon, midnight and 3 weather callbacks\n");
     ui::pop();ui::pop();enterRow(0,4);
     ui::push(updatePage); capture(L"Updates");ui::pop();
-    *autoUpdate.b=true;autoUpdate.fn();
-    settingsm::load();assert(updates::enabled() && updates::autoInstall());
     auto& check=ui::get(updatePage).items[4];
+    *autoUpdate.b=false;autoUpdate.fn();
+    settingsm::load();assert(updates::enabled() && !updates::autoInstall());
     *check.b=false;check.fn();
     settingsm::load();assert(!updates::enabled() && !updates::autoInstall());
+    *autoUpdate.b=true;autoUpdate.fn();
+    settingsm::load();assert(updates::enabled() && updates::autoInstall());
+    *check.b=false;check.fn();
+    settingsm::load();assert(!updates::enabled() && !updates::autoInstall());
+    *autoUpdate.b=true;autoUpdate.fn();
+    settingsm::load();assert(updates::enabled() && updates::autoInstall());
+    puts("PASS update defaults, saved opt-outs and linked switches");
     vnokey::setEnabled(true);
     vnokey::watch(Vehicle{101,0});
     invoke("Turn Everything Off");assert(!vnokey::enabled());

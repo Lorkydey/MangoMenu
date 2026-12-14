@@ -27,11 +27,11 @@ With the game closed, back up your existing mod folder. Replace `ViceHook.dll`, 
 
 ## GitHub updates
 
-Open **F11 → Settings → Updates**. **Check Now** contacts GitHub once. The public defaults keep both background options off. **Check at Startup** checks once per session. **Auto Update** also downloads newer builds on future starts and installs them after the game closes. **Install on Exit** queues a single available build. Once queued, an installation completes on exit even if you change the next session's preference.
+Open **F11 → Settings → Updates**. **Check Now** contacts GitHub once. Both options start enabled on a fresh install. Mango keeps your saved preferences. Turn off **Auto Update** to get notifications only, or turn off **Check at Startup** to disable both. **Check at Startup** checks once per session. **Auto Update** also downloads newer builds on future starts and installs them after the game closes. **Install on Exit** queues a single available build. Once queued, an installation completes on exit even if you change the next session's preference.
 
 Beta builds consider newer public betas, release candidates and stable releases. Stable builds consider only stable releases. Checks use the public GitHub Releases API for Lorkydey/MangoMenu. GitHub receives the normal HTTPS request, including your IP address. No save files, game data, account tokens or settings are uploaded. An offline PC, rate limit or missing asset can prevent an update. Try again later.
 
-The updater verifies the exact Windows ZIP name, size, SHA-256 digest from GitHub and the menu version. It replaces only MangoMenu.asi and ViceHook.dll, with backups in MangoMenu/updates/backup-*. It leaves the gallery, settings and saves in place. If you have a customized ViceHook, keep Auto Update off. Install manually to refresh the helper or bundled resources. The helper needs .NET Framework 4.8 and write access to the mods directory.
+The updater verifies the exact Windows ZIP name, size, SHA-256 digest from GitHub and the menu version. It replaces only MangoMenu.asi and ViceHook.dll, with backups in MangoMenu/updates/backup-*. It leaves the gallery, settings and saves in place. If you have a customized ViceHook, set `mango_auto_update=0` in MangoMenu/settings.ini before starting the game. Install manually to refresh the helper or bundled resources. The helper needs .NET Framework 4.8 and write access to the mods directory.
 
 For recovery, close the game. Back up the current files and copy both binaries from the same backup folder into mods. Restore its installed.txt receipt to MangoMenu/updates if present. If there was no receipt, move the current receipt out of the updates folder.
 

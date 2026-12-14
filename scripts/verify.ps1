@@ -26,7 +26,7 @@ foreach ($path in 'MangoUpdate.exe','settings.ini','themes\coast.png','themes\ma
     if (!(Test-Path -LiteralPath "$root\mods\MangoMenu\$path" -PathType Leaf)) { throw "Missing $path" }
 }
 $settings = Get-Content -LiteralPath "$root\mods\MangoMenu\settings.ini"
-foreach ($line in 'menu_key=F11','noclip_key=F4','language=en-US','mango_zoom=100','mango_vehicle_preload=1','mango_previews=1','mango_3d=1','mango_car_hack=0','mango_auto_update=0','update_check=0','theme_file=mango.ini') {
+foreach ($line in 'menu_key=F11','noclip_key=F4','language=en-US','mango_zoom=100','mango_vehicle_preload=1','mango_previews=1','mango_3d=1','mango_car_hack=0','mango_auto_update=1','update_check=1','theme_file=mango.ini') {
     if ($line -notin $settings) { throw "Unexpected defaults. Expected $line" }
 }
 Write-Output "PASS package layout and release binaries ($($files.Count) files)"

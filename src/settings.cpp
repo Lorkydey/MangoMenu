@@ -276,8 +276,8 @@ void load() {
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     s.newTags = ini.geti("new_tags", s.newTags) != 0;
-    updates::enabled() = ini.geti("update_check",0)!=0;
-    updates::autoInstall() = updates::enabled() && ini.geti("mango_auto_update",0)!=0;
+    updates::enabled() = ini.geti("update_check",1)!=0;
+    updates::autoInstall() = updates::enabled() && ini.geti("mango_auto_update",1)!=0;
     ui::setSeenNewList(ini.get("new_seen"));
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);

@@ -5,7 +5,7 @@
 namespace updates {
 namespace {
 State phase=State::Unknown;
-bool startup=false, automatic=false, attempted=false;
+bool startup=true, automatic=true, attempted=false;
 double nextPoll=0, nextRequest=0;
 std::string latest;
 HANDLE child=nullptr;

@@ -47,7 +47,7 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
   <img src="docs/layout.png" width="370" alt="Mango Move and Resize editor with keyboard controls">
 </p>
 
-**Settings → Updates** checks releases from [Lorkydey/MangoMenu](https://github.com/Lorkydey/MangoMenu/releases). Use **Check Now** for a one-time check. Background checks and installation on exit are opt-in. The updater verifies the release ZIP against GitHub's SHA-256 digest and keeps a backup of both plugins. [Update and recovery instructions](INSTALL.md#github-updates).
+**Settings → Updates** checks releases from [Lorkydey/MangoMenu](https://github.com/Lorkydey/MangoMenu/releases). Use **Check Now** for a one-time check. Mango checks at startup and installs verified updates on exit by default. You can turn either option off in Settings → Updates. The updater verifies the release ZIP against GitHub's SHA-256 digest and keeps a backup of both plugins. [Update and recovery instructions](INSTALL.md#github-updates).
 
 **Settings → Appearance → 3D Previews** displays compatible local surface files in a hangar or on a shop counter. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. The measurement is the longest side of the model's bounding box. [Prepare your own 3D gallery](docs/gallery.md).
 
