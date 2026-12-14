@@ -1017,6 +1017,10 @@ int buildSpawner() {
                     "model and its version (a police car's police preset: lightbar, sirens, livery) are saved under Captured "
                     "(vehicles_captured.txt) with a name you give it, so you can "
                     "spawn it the same way any time."), [] { captureCurrent(); });
+        for(auto& row:m.items) if(row.target==g_aircraft && row.type==ui::Type::Link) {
+            row.mangoImage="groups/planes";
+            row.galleryVehicle=true;
+        }
         auto& cats = models::categories(models::VEHICLES);
         for (size_t c = 0; c < cats.size(); ++c) {
             int n = visibleCount(cats[c]);

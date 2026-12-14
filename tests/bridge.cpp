@@ -98,6 +98,12 @@ VH_API int testSave(const wchar_t* file, int w, int h){
        FAILED(wic->CreateBitmap(w,h,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,&target))||
        FAILED(d2d->CreateWicBitmapRenderTarget(target,D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                                      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&rt))))return 0;
+    if (wcsstr(file,L"Aircraft")) {
+        const auto& compactBay=flightStudio(wic,false);
+        const auto& commercialBay=flightStudio(wic,true);
+        if(compactBay.size()!=mango_scene::N || commercialBay.size()!=mango_scene::N ||
+           !std::memcmp(compactBay.data(),commercialBay.data(),mango_scene::N*sizeof(mango_studio::Pixel)))return 0;
+    }
     if (wcsstr(file,L"Layout")) {
         // Decode the same local fixture with distinct IDs to exercise the real
         // overlay eviction path. No game files or downloaded pictures needed.
@@ -125,8 +131,9 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     HRESULT hr=rt->EndDraw();
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
     const bool wide=wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
-                    wcsstr(file,L"Aircraft")||wcsstr(file,L"SpecialBuilds");
-    WICRect area={26,33,wide ? 1024 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+                    wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
+    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+    if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};
     bool ok=SUCCEEDED(hr)&&SUCCEEDED(wic->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromFilename(file,GENERIC_WRITE))&&

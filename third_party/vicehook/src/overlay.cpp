@@ -32,6 +32,9 @@
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wincodec.h>
+#include <wrl/client.h>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 #include <algorithm>
 #include <cstdio>
@@ -45,7 +48,7 @@
 
 #include "core.h"
 #include "overlay_dirty.h"
-#include "../../../src/mango_studio.h"
+#include "../../../src/mango_scene.h"
 #include "../sdk/inc/main.h"
 
 #include <dwmapi.h>
@@ -413,7 +416,63 @@ D2D1_COLOR_F colour(uint32_t rgba) {
                         (rgba & 0xFF) / 255.f);
 }
 
+// Embed the environment in the bridge so existing installations and future
+// two-binary updates use the same scene without a loose asset or network I/O.
+std::vector<mango_studio::Pixel> readFlightStudio(IWICImagingFactory* wic,int resourceId) {
+    using Microsoft::WRL::ComPtr;
+    const auto module=reinterpret_cast<HMODULE>(&__ImageBase);
+    const auto resource=FindResourceW(module,MAKEINTRESOURCEW(resourceId),MAKEINTRESOURCEW(10));
+    if(!wic || !resource) return {};
+    auto bytes=static_cast<BYTE*>(LockResource(LoadResource(module,resource)));
+    DWORD count=SizeofResource(module,resource);
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICBitmapScaler> scaler;
+    ComPtr<IWICFormatConverter> convert;
+    if(!bytes || !count || FAILED(wic->CreateStream(&stream)) ||
+       FAILED(stream->InitializeFromMemory(bytes,count)) ||
+       FAILED(wic->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder)) ||
+       FAILED(decoder->GetFrame(0,&frame)) || FAILED(wic->CreateBitmapScaler(&scaler)) ||
+       FAILED(scaler->Initialize(frame.Get(),mango_scene::W,mango_scene::H,WICBitmapInterpolationModeFant)) ||
+       FAILED(wic->CreateFormatConverter(&convert)) ||
+       FAILED(convert->Initialize(scaler.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,
+                                  nullptr,0,WICBitmapPaletteTypeMedianCut))) return {};
+    std::vector<mango_studio::Pixel> plate(mango_scene::N);
+    if(FAILED(convert->CopyPixels(nullptr,mango_scene::W*4,mango_scene::N*4,
+                                  reinterpret_cast<BYTE*>(plate.data())))) return {};
+    return plate;
+}
+
+const std::vector<mango_studio::Pixel>& flightStudio(IWICImagingFactory* wic,bool wide) {
+    if(wide) {
+        static const auto large=readFlightStudio(wic,102);
+        return large;
+    }
+    static const auto plate=readFlightStudio(wic,101);
+    return plate;
+}
+
 ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::wstring& path) {
+    if (mango_scene::scenePath(path)) {
+        const auto mark=path.find(L'#');
+        if(mark==path.npos || mark<1 || mark>3) return nullptr;
+        int view=0;
+        for(size_t j=0;j<mark;++j) {
+            if(path[j]<L'0' || path[j]>L'9') return nullptr;
+            view=view*10+int(path[j]-L'0');
+        }
+        static mango_scene::Model model;
+        std::vector<mango_studio::Pixel> px;
+        if(!model.load(path.substr(mark+1)))return nullptr;
+        const auto* background=model.h.room==1 ? &flightStudio(wic,mango_scene::wideBay(model.h,view)) : nullptr;
+        if(!model.project(view,px,background)) return nullptr;
+        auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
+            DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+        ID2D1Bitmap* frame=nullptr;
+        rt->CreateBitmap(D2D1::SizeU(mango_scene::W,mango_scene::H),px.data(),mango_scene::W*4,props,&frame);
+        return frame;
+    }
     IWICBitmapDecoder* dec = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
     IWICFormatConverter* conv = nullptr;
@@ -1004,12 +1063,18 @@ VH_API int createTexture(const char* utf8Path) {
     std::wstring p = wide(utf8Path);
     bool relative = p.size() < 2 || (p[1] != L':' && p[0] != L'\\' && p[0] != L'/');
     if (relative) p = vhDir() + L"\\" + p;
+    std::wstring prefix;
+    auto mark=p.rfind(L'#');
+    if(mark!=p.npos && mango_scene::scenePath(p.substr(0,mark))) {
+        prefix=p.substr(mark+1)+L"#";
+        p.resize(mark);
+    }
     if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) {
         vhLog("createTexture: no file %s", utf8Path);
         return -1;
     }
     std::lock_guard<std::mutex> lock(g_texLock);
-    g_textures.push_back({p});
+    g_textures.push_back({prefix+p});
     return static_cast<int>(g_textures.size() - 1);
 }
 

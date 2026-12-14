@@ -1,7 +1,7 @@
 #include "../src/main.cpp"
 #include "../src/mango_wallet.h"
 #include <cassert>
-#include "../src/mango_studio.h"
+#include "../src/mango_scene.h"
 #include <objbase.h>
 #include <set>
 extern "C" __declspec(dllimport) void testBegin();
@@ -27,6 +27,55 @@ void enterRow(int page,int row) {
     assert(item.type==ui::Type::Link && item.target>=0);
     if(item.fn) item.fn();
     ui::push(item.target);
+}
+void checkOrbit(){
+    using namespace mango_scene;
+    assert(scenePath(L"C:/mods/MangoMenu/gallery/3d/cars/fixture.m3d"));
+    assert(!scenePath(L"C:/mods/MangoMenu/gallery/3d/../wrong.m3d"));
+    const std::wstring name=L"surface-fixture.m3d";
+    Header h={{'M','N','G','3'},1,4,1,2,500,0};
+    std::vector<Sample> points;
+    for(int y=0;y<35;y++)for(int x=0;x<72;x++)
+        points.push_back({int16_t(x*400-17000),int16_t(y*200-3500),int16_t(x*x),0,125,20,255,140,0,180});
+    auto write=[&]{
+        std::ofstream out(name,std::ios::binary);
+        out.write(reinterpret_cast<char*>(&h),sizeof h);
+        for(auto& pt:points)out.write(reinterpret_cast<char*>(&pt),stride);
+    };
+    Header read{};
+    write();assert(!inspect(name,read));
+    h.count=uint32_t(points.size()+1);write();assert(!inspect(name,read));
+    --h.count;h.y=std::numeric_limits<float>::quiet_NaN();write();assert(!inspect(name,read));
+    h.y=1;write();assert(inspect(name,read) && read.span()==4.f);
+    Model m;assert(m.load(name));
+    const auto nearWing=m.fitted.project(.1f,0,.3f), farWing=m.fitted.project(.1f,0,-.3f);
+    assert(nearWing.x>farWing.x && nearWing.scale>farWing.scale && nearWing.y>farWing.y);
+    Header big=h;big.x=72.f;big.y=18.f;
+    assert(!wideBay(h,0) && wideBay(big,0) && wideBay(h,(zooms-1)*angles));
+    const auto large=FlightCamera::fit(big,m.data);
+    assert(large.focal/large.eye>m.fitted.focal/m.fitted.eye);
+    const auto smallView=FlightCamera::compare(h),bigView=FlightCamera::compare(big);
+    auto groundPoint=[](FlightCamera cam,float span){return cam.project(1.f/span,cam.focus,1.f/span);};
+    const auto a1=groundPoint(smallView,h.span()),b1=groundPoint(bigView,big.span());
+    assert(std::abs(a1.x-b1.x)<.001f && std::abs(a1.y-b1.y)<.001f);
+    for(int step=0;step<angles;step++) {
+        const float yaw=step*(6.2831853f/angles);
+        const float c=std::cos(yaw),s=std::sin(yaw);
+        for(auto p:points) {
+            const auto v=m.fitted.project((p.x*c-p.z*s)/60000.f,p.y/60000.f,(p.x*s+p.z*c)/60000.f);
+            assert(v.x>=20 && v.x<W-20 && v.y>=20 && v.y<H-20);
+        }
+    }
+    puts("PASS perspective, orbit bounds, bay and ground scale");
+    std::vector<Pixel> a,b;
+    assert(!m.project(angles*zooms,a));
+    assert(m.project(0,a) && m.project(3,b) && a.size()==N);
+    assert(memcmp(a.data(),b.data(),N*sizeof(Pixel)));
+    assert(m.project(angles,b) && memcmp(a.data(),b.data(),N*sizeof(Pixel)));
+    assert(m.project(3*angles,b) && memcmp(a.data(),b.data(),N*sizeof(Pixel)));
+    m.h.room=2;
+    assert(m.project(0,b) && memcmp(a.data(),b.data(),N*sizeof(Pixel)));
+    puts("PASS 3D rooms, angle, zoom, malformed and truncated samples");
 }
 void checkStudio(){
     using namespace mango_studio;
@@ -147,10 +196,15 @@ int main(){
     }
     assert(ui::hotkey(ui::Hotkey::Noclip)==VK_F4);
     assert(i18n::language()=="en-US");
-    assert(!updates::enabled());
+    assert(updates::enabled() && updates::autoInstall());
+    assert(updates::status()=="Not checked");
     assert(ui::themeFile(ui::settings.accent)=="mango.ini");
     assert(!ui::isOpen());
     tap(VK_F11);assert(ui::isOpen());assert(ui::currentMenu()==0);
+    const int updatePage=mangoTarget(mangoTarget(0,"Settings"),"Updates");
+    assert(updatePage>=0 && ui::get(updatePage).items.size()==6);
+    auto& autoUpdate=ui::get(updatePage).items[5];
+    assert(autoUpdate.b==&updates::autoInstall() && !autoUpdate.remember);
     auto& home=ui::get(0);
     assert(home.items.size()==6);
     assert(home.items.back().type==ui::Type::Link && home.items.back().label=="Made by Lorkydey");
@@ -236,7 +290,17 @@ int main(){
     for(const auto& row:ui::get(ui::currentMenu()).items) air.insert(row.mangoImage);
     assert(air.size()==23 && air.count("cars/lazer") && air.count("cars/crake") && air.count("cars/valkyrie"));
     for (size_t i=0; i<air.size() && ui::get(ui::currentMenu()).items[i].mangoImage!="cars/lazer"; ++i) tap(VK_DOWN);
-    capture(L"Aircraft");ui::pop();
+    capture(L"Aircraft");
+    tap(VK_NEXT);tap(VK_NEXT);tap(VK_NEXT);capture(L"AircraftOrbit");
+    tap(VK_TAB);capture(L"AircraftZoom");
+    tap(VK_TAB);tap(VK_TAB);capture(L"AircraftCompare");tap(VK_TAB);
+    for(size_t i=0;i+2<=air.size();++i) {
+        auto& menu=ui::get(ui::currentMenu());
+        tap(VK_UP);
+        if(menu.items[air.size()-2-i].mangoImage=="cars/valkyrie") { capture(L"Helicopter");break; }
+        if(i+2>=air.size()) break;
+    }
+    ui::pop();
     assert(ui::get(sp).items[2].key=="Special Builds");
     enterRow(sp,2);
     auto& builds=ui::get(ui::currentMenu()).items;
@@ -271,7 +335,9 @@ int main(){
     for(size_t i=0;i<ui::get(offer).items.size();i++)if(ui::get(offer).items[i].type==ui::Type::Link){enterRow(offer,(int)i);break;}
     assert(ui::currentMenu()!=offer);auto& catitems=ui::get(ui::currentMenu()).items;
     assert(catitems.size()==3);for(const auto& row:catitems)assert(row.mangoImage.size()==14);
-    capture(L"Inventaire");ui::pop();
+    capture(L"Inventaire");
+    tap(VK_PRIOR);tap(VK_PRIOR);tap(VK_PRIOR);capture(L"CounterOrbit");
+    ui::pop();
     int melee=mangoTarget(offer,"Melee");
     assert(melee>=0);
     for(size_t i=0;i<ui::get(offer).items.size();i++) {
@@ -296,12 +362,25 @@ int main(){
     invoke("Storm");assert(testTime(1)==util::joaat("am_thunder_storm"));
     printf("PASS noon, midnight and 3 weather callbacks\n");
     ui::pop();ui::pop();enterRow(0,4);
+    ui::push(updatePage); capture(L"Updates");ui::pop();
+    auto& check=ui::get(updatePage).items[4];
+    *autoUpdate.b=false;autoUpdate.fn();
+    settingsm::load();assert(updates::enabled() && !updates::autoInstall());
+    *check.b=false;check.fn();
+    settingsm::load();assert(!updates::enabled() && !updates::autoInstall());
+    *autoUpdate.b=true;autoUpdate.fn();
+    settingsm::load();assert(updates::enabled() && updates::autoInstall());
+    *check.b=false;check.fn();
+    settingsm::load();assert(!updates::enabled() && !updates::autoInstall());
+    *autoUpdate.b=true;autoUpdate.fn();
+    settingsm::load();assert(updates::enabled() && updates::autoInstall());
+    puts("PASS update defaults, saved opt-outs and linked switches");
     vnokey::setEnabled(true);
     vnokey::watch(Vehicle{101,0});
     invoke("Turn Everything Off");assert(!vnokey::enabled());
     vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
     printf("PASS master switch stops automatic car access\n");
-    checkLayout(); checkStudio(); checkStreaming();
+    checkLayout(); checkStudio(); checkOrbit(); checkStreaming();
     tap(VK_F11);assert(!ui::isOpen());
     mango::Debit d;
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));

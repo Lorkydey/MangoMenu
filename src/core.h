@@ -323,7 +323,7 @@ uint32_t accent2();
 struct Settings {
     float x = 0.027f, y = 0.055f, width = 0.258f;
     int zoom = 100;
-    bool warmVehicles = true, previews = true;
+    bool warmVehicles = true, previews = true, orbit = true;
     int accent = 3;             // Christmas (Limited), the holiday default
     bool showLogo = true;
     bool snow = false;          // Christmas (and themes with snow=1): falling snow in the banner (0.11.1: off by default)
