@@ -48,6 +48,25 @@ void checkOrbit(){
     --h.count;h.y=std::numeric_limits<float>::quiet_NaN();write();assert(!inspect(name,read));
     h.y=1;write();assert(inspect(name,read) && read.span()==4.f);
     Model m;assert(m.load(name));
+    const auto nearWing=m.fitted.project(.1f,0,.3f), farWing=m.fitted.project(.1f,0,-.3f);
+    assert(nearWing.x>farWing.x && nearWing.scale>farWing.scale && nearWing.y>farWing.y);
+    Header big=h;big.x=72.f;big.y=18.f;
+    assert(!wideBay(h,0) && wideBay(big,0) && wideBay(h,(zooms-1)*angles));
+    const auto large=FlightCamera::fit(big,m.data);
+    assert(large.focal/large.eye>m.fitted.focal/m.fitted.eye);
+    const auto smallView=FlightCamera::compare(h),bigView=FlightCamera::compare(big);
+    auto groundPoint=[](FlightCamera cam,float span){return cam.project(1.f/span,cam.focus,1.f/span);};
+    const auto a1=groundPoint(smallView,h.span()),b1=groundPoint(bigView,big.span());
+    assert(std::abs(a1.x-b1.x)<.001f && std::abs(a1.y-b1.y)<.001f);
+    for(int step=0;step<angles;step++) {
+        const float yaw=step*(6.2831853f/angles);
+        const float c=std::cos(yaw),s=std::sin(yaw);
+        for(auto p:points) {
+            const auto v=m.fitted.project((p.x*c-p.z*s)/60000.f,p.y/60000.f,(p.x*s+p.z*c)/60000.f);
+            assert(v.x>=20 && v.x<W-20 && v.y>=20 && v.y<H-20);
+        }
+    }
+    puts("PASS perspective, orbit bounds, bay and ground scale");
     std::vector<Pixel> a,b;
     assert(!m.project(angles*zooms,a));
     assert(m.project(0,a) && m.project(3,b) && a.size()==N);

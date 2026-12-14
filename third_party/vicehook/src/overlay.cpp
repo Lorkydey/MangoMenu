@@ -418,10 +418,10 @@ D2D1_COLOR_F colour(uint32_t rgba) {
 
 // Embed the environment in the bridge so existing installations and future
 // two-binary updates use the same scene without a loose asset or network I/O.
-std::vector<mango_studio::Pixel> readFlightStudio(IWICImagingFactory* wic) {
+std::vector<mango_studio::Pixel> readFlightStudio(IWICImagingFactory* wic,int resourceId) {
     using Microsoft::WRL::ComPtr;
     const auto module=reinterpret_cast<HMODULE>(&__ImageBase);
-    const auto resource=FindResourceW(module,MAKEINTRESOURCEW(101),MAKEINTRESOURCEW(10));
+    const auto resource=FindResourceW(module,MAKEINTRESOURCEW(resourceId),MAKEINTRESOURCEW(10));
     if(!wic || !resource) return {};
     auto bytes=static_cast<BYTE*>(LockResource(LoadResource(module,resource)));
     DWORD count=SizeofResource(module,resource);
@@ -444,8 +444,12 @@ std::vector<mango_studio::Pixel> readFlightStudio(IWICImagingFactory* wic) {
     return plate;
 }
 
-const std::vector<mango_studio::Pixel>& flightStudio(IWICImagingFactory* wic) {
-    static const auto plate=readFlightStudio(wic);
+const std::vector<mango_studio::Pixel>& flightStudio(IWICImagingFactory* wic,bool wide) {
+    if(wide) {
+        static const auto large=readFlightStudio(wic,102);
+        return large;
+    }
+    static const auto plate=readFlightStudio(wic,101);
     return plate;
 }
 
@@ -461,7 +465,7 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
         static mango_scene::Model model;
         std::vector<mango_studio::Pixel> px;
         if(!model.load(path.substr(mark+1)))return nullptr;
-        const auto* background=model.h.room==1 ? &flightStudio(wic) : nullptr;
+        const auto* background=model.h.room==1 ? &flightStudio(wic,mango_scene::wideBay(model.h,view)) : nullptr;
         if(!model.project(view,px,background)) return nullptr;
         auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
