@@ -131,10 +131,28 @@ static void closetCall(uint64_t* r){
     else return;
     r[0]=1;
 }
+// The story ability accepts only capped charges. Capacity changes by rank.
+static int focusCap=13, focusValue=4, focusCalls=0;
+VH_API int testFocus(int cap,int value){
+    if(cap>=0){focusCap=cap;focusValue=value;focusCalls=0;}
+    return cap==-2?focusCalls:focusValue;
+}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
     closetCall(r);
+    if(args[0]==42 && args[2]==0){
+        if(current==0xA062B76B21937A68ull)r[0]=focusCap>0;
+        if(current==0xCB46515410D66217ull){
+            float value=float(focusValue);memcpy(r,&value,sizeof(value));
+        }
+        if(current==0x8C63A2329E25363Cull){
+            ++focusCalls;
+            float amount=0;memcpy(&amount,&args[3],sizeof(amount));
+            if(focusCap>0 && amount==100.f && args[4]==1 && !args[5] && focusValue>=0)
+                focusValue=std::min(focusCap,focusValue+7);
+        }
+    }
     if(current==0x6471F11FF69D8A77ull)r[0]=42;
     if(story>=0 && story<=1 && args[0]==42 && args[2]<=20) {
         if(current==0xD6FBF21F5B371DC1ull)r[0]=ranks[story][args[2]];

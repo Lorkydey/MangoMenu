@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.9
+# Mango Menu 1.1.0-beta.10
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -62,6 +62,8 @@ Open **Settings → Move & Resize**. Move with the arrows or D-pad. Hold Shift t
 **Settings → Appearance** also has Menu Scale, Menu Width, Previews and Reload Themes. Active theme edits reload automatically. Use Reload Themes after adding a new file.
 
 ## Player shortcuts
+
+**Player → Focus Max** shows the current Focus meter in game units. Press **Enter** or **A** to refill it once. **Right** or **D-pad Right** toggles the same **Unlimited Focus** setting as **More → Health & Abilities**. The **Auto** label appears while it is on. The shortcut leaves the character's rank and story unlocks alone.
 
 Use **Player → Outfits** with the active story character. The seven looks are Robbery, Suit, Vacation, Night Ride, Track Day, Ocean Drive and After Hours. Restore Outfit recalls the clothes from before the first preset for that character in this session. Keep a separate save before changing clothes. The story wardrobe may retain items.
 

@@ -44,6 +44,7 @@ void mangoPlayer(int pl, int weapons) {
     mangoRow(q,ability,"Invisible","Invisible","Hide your character.");
     mangoRow(q,mangoTarget(weapons,"Ammo"),"Infinite Ammo","Infinite Ammo","Keep ammo full.");
     mangoRow(q,ability,"Unlimited Stamina","Infinite Stamina","Sprint without tiring.");
+    player::focusMaxRow(q);
     mangoRow(q,pl,"Heal & Restore Vitals","Heal","Restore health and vitals.");
     mangoRow(q,ability,"Armour Vest","Give Armor","Equip or refill your vest.");
     mangoRow(q,wanted,"Clear Wanted Level","Lose Cops","Clear your wanted stars.");

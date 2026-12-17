@@ -157,6 +157,7 @@ State& state();
 void applyOffs(const State& before);  // switch off, once, what was on in `before` but is off now
 bool walletRecord(uint64_t guid[2], uint32_t* qty);  // story wallet (read only): its GUID and the cash it holds
 int buildCare();
+void focusMaxRow(ui::Menu& menu);
 int buildMenu(int wardrobeM, int modelChangerM, int animsM);  // the Player page; the other three are built first and linked from it
 void tick(double now);
 void reset();

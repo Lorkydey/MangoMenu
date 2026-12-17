@@ -16,7 +16,7 @@
 
 <p align="center">
   <img src="docs/home.png" width="44%" alt="Mango home showing the five sections and live stats">
-  <img src="docs/player.png" width="44%" alt="Player shortcuts with flight, health, stamina and money controls">
+  <img src="docs/player.png" width="44%" alt="Player shortcuts with flight, health, Focus Max and money controls">
 </p>
 
 *Screenshots from the offline test harness. The example stats are simulated.*
@@ -34,6 +34,8 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | Weapons | Inventory, ammo, loadouts, presets and Mod All Weapons |
 | World | Time, weather, teleportation and free camera |
 | Settings | Appearance, controls and detailed help |
+
+**Player → Focus Max** refills the current meter. Press **Right** to toggle automatic refills.
 
 **Player → Physique** edits the active story character. Change strength, muscle and body fat independently. Try five builds or fine-tune six areas. [How to restore your original settings](INSTALL.md#physique).
 

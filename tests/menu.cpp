@@ -516,6 +516,34 @@ static void checkStore(int garage,int weapons) {
     puts("PASS favorite vehicle capture, confirmed edits, duplicate, other car, refusal and removal");
 }
 extern "C" __declspec(dllimport) int testRank(int player,int attr,int value);
+extern "C" __declspec(dllimport) int testFocus(int cap,int value);
+static void checkFocusMax(int advanced){
+    const auto row=byName("Focus Max");
+    assert(row.fn && row.onRight && row.value && !row.remember);
+    auto& abilities=ui::get(mangoTarget(advanced,"Health & Abilities"));
+    bool* shared=nullptr;
+    for(const auto& item:abilities.items)if(item.key=="Unlimited Focus")shared=item.b;
+    assert(shared==&player::state().focus && !*shared);
+    testFocus(13,0);
+    tap(VK_RETURN);
+    assert(testFocus(-1,0)==13 && testFocus(-2,0)==3 && !*shared);
+    assert(row.value()=="13.0");
+    tap(VK_RETURN);assert(testFocus(-2,0)==4);
+    testFocus(35,3);
+    tap(VK_RIGHT);
+    assert(*shared && testFocus(-1,0)==35 && row.value()=="35.0  /  Auto");
+    capture(L"FocusMax");assert(testInBounds());
+    testFocus(35,30);player::tick(t);
+    assert(testFocus(-1,0)==35 && testFocus(-2,0)==1);
+    player::tick(t+.1);assert(testFocus(-2,0)==1);
+    testFocus(0,0);player::tick(t+.3);
+    assert(!testFocus(-2,0));tap(VK_RIGHT);assert(!*shared);
+    tap(VK_RETURN);tap(VK_RIGHT);
+    assert(!*shared && !testFocus(-2,0) && row.value()=="Unavailable");
+    testFocus(13,-1);tap(VK_RETURN);assert(!testFocus(-2,0));
+    testFocus(13,1);player::tick(t+.5);assert(!testFocus(-2,0));
+    puts("PASS Focus Max keyboard, variable capacity, shared Unlimited Focus, timer, locked and invalid meters");
+}
 static void checkPhysique(int player) {
     auto select=[](int who){bodyshape::simSet(true,who);testRank(who,-1,0);};
     auto rank=[](int who,int id){return testRank(who,id,-1);};
@@ -607,7 +635,7 @@ int main(){
     for (int i=0;i<5;++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
     const int playerPage=home.items[0].target;
     auto& quick=ui::get(playerPage);
-    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","Physique","More"};
+    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Focus Max","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","Physique","More"};
     assert(quick.items.size()==std::size(rows));
     for(size_t i=0;i<std::size(rows);++i){
         auto& it=quick.items.at(i);
@@ -641,13 +669,14 @@ int main(){
     tap(VK_RETURN);assert(*quick.items[3].b!=before);
     capture(L"Rapide");tap(VK_RETURN);assert(*quick.items[3].b==before);
     int advanced=quick.items.back().target;
-    enterRow(playerPage,10);
+    tap(VK_DOWN);tap(VK_DOWN);checkFocusMax(advanced);
+    ui::push(mangoTarget(playerPage,"Outfits"));
     auto& sets=ui::get(ui::currentMenu()).items;
     assert(sets.size()==9 && sets.front().key=="Unlock All" && sets.back().label=="Restore Outfit");
     assert(sets[1].label=="Robbery" && sets[2].label=="Suit" && sets[3].label=="Vacation");
     for(const auto& row:sets) assert(row.badge!=ui::Badge::NA && row.fn);
     capture(L"Outfits");checkUnlocks();ui::pop();
-    enterRow(playerPage,11);
+    ui::push(mangoTarget(playerPage,"Player Care"));
     auto& care=ui::get(ui::currentMenu()).items;
     assert(care.size()==6 && care[5].b==quick.items[4].b);
     testCare();care[0].fn();assert(testCare()==63);
@@ -659,12 +688,12 @@ int main(){
     capture(L"PlayerCare");ui::pop();
     printf("PASS seven pairs of outfits, instant cleanup, care timing, stamina sync\n");
     checkPhysique(playerPage);
-    enterRow(playerPage,13);
+    ui::push(advanced);
     int movement=mangoTarget(advanced,"Movement");assert(movement>0);
     assert(ui::get(movement).items[0].b==quick.items[0].b);
     ui::push(movement);capture(L"Vol");ui::pop();
     enterRow(advanced,0);capture(L"Profil");ui::pop();ui::pop();
-    enterRow(playerPage,9);capture(L"Argent");ui::pop();
+    ui::push(mangoTarget(playerPage,"Money"));capture(L"Argent");ui::pop();
     tap(VK_BACK);assert(ui::currentMenu()==0);
     tap(VK_DOWN);tap(VK_RETURN);assert(ui::currentMenu()==home.items[1].target);
     checkCarHack();capture(L"Vehicles");enterRow(ui::currentMenu(),0);
@@ -782,6 +811,6 @@ int main(){
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
     assert(!d.confirm(300,100,6,20000));assert(!d.confirm(300,200,7,20000));
     assert(!d.confirm(200,100,8,20000));assert(d.confirm(200,100,9,20000));assert(!d.confirm(200,100,10,20000));
-    printf("PASS F11 open + close, F4, EN, 5 tabs, 14 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    printf("PASS F11 open + close, F4, EN, 5 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
     return 0;
 }
