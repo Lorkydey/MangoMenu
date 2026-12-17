@@ -1,5 +1,6 @@
 #include "../src/main.cpp"
 #include "../src/mango_wallet.h"
+#include "../src/mango_unlocks.h"
 #include <cassert>
 #include "../src/mango_models.h"
 #include <objbase.h>
@@ -206,6 +207,89 @@ extern "C" __declspec(dllimport) uint32_t testStore(unsigned op,uint64_t value);
 static ui::Item byName(const std::string& key) {
     for(const auto& row:ui::get(ui::currentMenu()).items)if(row.key==key)return row;
     puts(key.c_str());assert(false);return {};
+}
+extern "C" __declspec(dllimport) unsigned testCloset(int);
+static void checkUnlocks(){
+    using Queue=wardrobe::closet::Queue;
+    using Result=Queue::Result;
+    Queue q;
+    std::set<uint32_t> stored={10};
+    std::vector<uint32_t> pending={10,0,20,20};
+    for(uint32_t i=21;i<65;++i)pending.push_back(i);
+    q.start(pending,stored);
+    assert(q.pending.size()==45 && q.running);
+    auto persist=[&](uint32_t id){
+        if(id!=22)assert(stored.insert(id).second); // reports done, never arrives
+        return true;
+    };
+    auto same=[]{return true;};
+    assert(q.step(same,persist)==Result::Next && q.cursor==16 && !q.confirmed);
+    q.verify(stored);assert(q.confirmed==15);
+    q.cancel=true;
+    assert(q.step(same,persist)==Result::Cancelled && q.cursor==16);
+    q.start(pending,stored);
+    assert(q.pending.size()==30);
+    assert(q.step([]{return false;},persist)==Result::Changed && !q.cursor);
+    assert(q.step(same,[](uint32_t){return false;})==Result::Unavailable && !q.cursor);
+    while(q.step(same,persist)==Result::Next)q.verify(stored);
+    q.verify(stored);
+    assert(q.confirmed==29 && !stored.count(22));
+    q.start(pending,stored);
+    assert(q.pending.size()==1 && q.pending.front()==22);
+    puts("PASS wardrobe batching, duplicates, cancellation, ownership readback and retry");
+
+    const auto path=util::dataDir()+L"wardrobe_unlocks.ini";
+    assert(util::writeFile(path,"# offline fixture\n"));
+    auto open=[]{
+        auto link=byName("Unlock All");
+        assert(link.target>=0 && link.fn);
+        link.fn();ui::push(link.target);
+    };
+    auto flags=[&](const char* key){
+        util::Ini file;assert(file.load(path));return file.geti(key,0);
+    };
+    testCloset(2);open();
+    assert(byName("Wardrobe unavailable").type==ui::Type::Info);
+    ui::pop();
+    testCloset(1);open();
+    assert(ui::get(ui::currentMenu()).title=="Unlock All / Jason");
+    assert(byName("Clothing").value().find("1 / ")==0);
+    assert(byName("Tattoos").value().find("0 / ")==0);
+    assert(byName("Mango Only").value()=="0");
+    assert(std::stoi(byName("Unlock All").value())>2500);
+    capture(L"UnlockAll");assert(testInBounds());
+    auto old=byName("Unlock All").fn;
+    testCloset(0);old();assert(!flags("lucia") && !flags("jason"));
+    ui::pop();open();
+    assert(ui::get(ui::currentMenu()).title=="Unlock All / Lucia");
+    tap(VK_DOWN);tap(VK_RIGHT);tap(VK_RIGHT);tap(VK_RIGHT);
+    assert(*byName("Scope").i==3);
+    tap(VK_DOWN);tap(VK_RIGHT);
+    assert(*byName("Unlock In").i==1);
+    const auto count=std::stoi(byName("Unlock Selection").value());
+    assert(count>=380 && count<390);
+    tap(VK_UP);tap(VK_UP);tap(VK_RETURN);
+    assert(flags("lucia")==4 && !flags("jason") && !jobs::busy());
+    assert(std::stoi(byName("Mango Only").value())==count);
+    assert(byName("Tattoos").value().find("0 / ")==0);
+    auto tattoos=byName("Tattoos");tattoos.fn();ui::push(tattoos.target);
+    size_t listed=0;
+    for(auto& row:ui::get(ui::currentMenu()).items)if(row.value && row.value()=="Mango")++listed;
+    assert(listed==size_t(count));
+    ui::pop();ui::pop();open();
+    assert(std::stoi(byName("Mango Only").value())==count);
+    ui::pop();
+    testCloset(1);open();assert(byName("Mango Only").value()=="0");
+    tap(VK_RETURN);
+    assert(flags("jason")==15 && flags("lucia")==4);
+    assert(byName("Confirmed").value()=="0" && byName("Stop").fn);
+    byName("Stop").fn();wardrobe::tick(t);
+    assert(!jobs::busy() && testCloset(-2)==0);
+    assert(std::stoi(byName("Mango Only").value())>2500);
+    byName("Reset Mango Access").fn();assert(!flags("jason") && flags("lucia")==4);
+    ui::pop();testCloset(-1);
+    assert(util::writeFile(path,"# offline fixture\n"));
+    puts("PASS Unlock All UI, missing wardrobe, character isolation, tattoo access, persistence and stop without equipping");
 }
 static void checkModAll(int weaponsPage){
     const auto ini=util::dataDir()+L"weapon_presets.ini";
@@ -559,10 +643,10 @@ int main(){
     int advanced=quick.items.back().target;
     enterRow(playerPage,10);
     auto& sets=ui::get(ui::currentMenu()).items;
-    assert(sets.size()==8 && sets.back().label=="Restore Outfit");
-    assert(sets[0].label=="Robbery" && sets[1].label=="Suit" && sets[2].label=="Vacation");
+    assert(sets.size()==9 && sets.front().key=="Unlock All" && sets.back().label=="Restore Outfit");
+    assert(sets[1].label=="Robbery" && sets[2].label=="Suit" && sets[3].label=="Vacation");
     for(const auto& row:sets) assert(row.badge!=ui::Badge::NA && row.fn);
-    capture(L"Outfits");ui::pop();
+    capture(L"Outfits");checkUnlocks();ui::pop();
     enterRow(playerPage,11);
     auto& care=ui::get(ui::currentMenu()).items;
     assert(care.size()==6 && care[5].b==quick.items[4].b);

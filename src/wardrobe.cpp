@@ -15,6 +15,7 @@
 // Translations (0.10.0): item, category and notification text in the selected language, by xuanwoa
 // (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "mango_unlocks.h"
 
 #include <algorithm>
 #include <array>
@@ -74,6 +75,8 @@ bool child(int inv, const uint64_t* guid, int i, Rec* r) {
     return vh::invoke<BOOL>(kGetChild, inv, guid, i, r->b) != FALSE;
 }
 }  // namespace
+
+namespace closet { bool local(const CatItem& c); }
 
 int inventoryOf(const Ped& p) { return game::exists(p) ? vh::invoke<int>(kGetInventoryId, p) : -1; }
 
@@ -446,9 +449,11 @@ void applyList(const std::string& list, std::string what, int forLead = -1) {
         // one build (0.11.0) it goes on as a live piece straight away, the way it went on when it was first worn.
         const bool oneBuild = lookIdx < 0 && !wearModel && metaped::canDress(nullptr);
         for (uint32_t id : want) {
-            if (isBody(id) || owned(id) || !catalog(id)) continue;
-            if (oneBuild || g_giveRefused.count(id) || !ensureOwned(id)) {
-                if (!oneBuild) g_giveRefused.insert(id);
+            const auto* item=catalog(id);
+            if (isBody(id) || owned(id) || !item) continue;
+            const bool mango=closet::local(*item);
+            if (oneBuild || mango || g_giveRefused.count(id) || !ensureOwned(id)) {
+                if (!oneBuild && !mango) g_giveRefused.insert(id);
                 live.push_back(id);
             }
         }
@@ -899,9 +904,10 @@ void setPiece(uint32_t id, std::string name, bool on) {
                         const bool replaced = std::find(itsParts.begin(), itsParts.end(), q.cat) != itsParts.end();
                         if (!replaced) { rebuildable = false; break; }
                     }
+            const bool mango=nc && !owned(id) && closet::local(*nc);
             if (rebuildable) {
-                const bool isLive = g_giveRefused.count(id) || !ensureOwned(id);
-                if (isLive) {
+                const bool isLive = mango || (!owned(id) && (g_giveRefused.count(id) || !ensureOwned(id)));
+                if (isLive && !mango) {
                     g_giveRefused.insert(id);
                     util::log("wardrobe: the game wouldn't add %08X to %s's wardrobe: it goes on as a live piece", id, whoName());
                 }
@@ -939,8 +945,8 @@ void setPiece(uint32_t id, std::string name, bool on) {
                     return ui::refresh();
                 }
                 if (isLive) return storyLiveWear(id, name);
-            } else if (g_giveRefused.count(id) || !ensureOwned(id)) {
-                g_giveRefused.insert(id);
+            } else if (mango || (!owned(id) && (g_giveRefused.count(id) || !ensureOwned(id)))) {
+                if (!mango) g_giveRefused.insert(id);
                 return storyLiveWear(id, name);
             }
             cameOff = unequipReplaced(id);  // the pieces it replaces
@@ -1135,7 +1141,7 @@ void addCategories(ui::Menu& m, int group) {
             if (!(o && o->worn) && std::find(live.begin(), live.end(), it.id) == live.end()) continue;
         }
         ++count[it.cat];
-        have[it.cat] += owned(it.id) ? 1 : 0;
+        have[it.cat] += (owned(it.id) || closet::local(it)) ? 1 : 0;
     }
     for (int c = 0; c < kCatCount; ++c) {
         if (kCats[c].group != group) continue;
@@ -1148,7 +1154,7 @@ void addCategories(ui::Menu& m, int group) {
         const int ci = c;
         std::string worn = wornIn(c);
         m.link(catTitle(c, g_male == 1), g_catMenu,
-               util::fmt("%d items, %d in the wardrobe. Wearing: %s", n, own, worn.empty() ? i18n::tr("nothing").c_str() : worn.c_str()),
+               util::fmt("%d items, %d available. Wearing: %s", n, own, worn.empty() ? i18n::tr("nothing").c_str() : worn.c_str()),
                [ci] { g_cat = ci; ui::get(g_catMenu).filter.clear(); })
             .val([n, own] { return g_ownedOnly ? util::fmt("%d", own) : util::fmt("%d", n); });
     }
@@ -2861,6 +2867,7 @@ void liveTick(double now) {
 }
 }  // namespace
 
+#include "mango_unlocks.inc"
 #include "mango_outfits.inc"
 
 int buildMenu() {
@@ -2873,6 +2880,7 @@ int buildMenu() {
     g_storySave = ui::create("Save Current As", "wardrobe_outfits_save");
     g_storyDelete = ui::create("Delete an Outfit", "wardrobe_outfits_delete");
     buildLiveMenus();
+    closet::setup();
     const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
 
     ui::get(id).rebuild = [clothing, body, shape](ui::Menu& m) {
@@ -2893,6 +2901,7 @@ int buildMenu() {
                [] { ui::refresh(); })
             .val([] { return whoLabel(); })
             .noSave();
+        if(persPed()==me)closet::shortcut(m);
         m.link("Wearing Now", g_wearingMenu, i18n::tr("Everything the character has on in the wardrobe. Select an item to take it off."))
             .val([] { int n = 0; for (auto& o : g_c.items) n += o.worn && !isBody(o.item); return util::fmt("%d", n); });
         m.action(i18n::tr("Take Off Everything"), i18n::tr("Takes every piece of clothing and every accessory off "
@@ -2927,7 +2936,7 @@ int buildMenu() {
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
-        m.toggle("Wardrobe Items Only", &g_ownedOnly, "On: list what the character owns. Off: the whole catalog. Selecting a piece adds it if needed, then puts it on or takes it off.",
+        m.toggle("Wardrobe Items Only", &g_ownedOnly, "Show owned items and local Mango unlocks. Turn off to browse the full catalog.",
                  [] {});
         m.toggle("Both Genders", &g_allGenders, "Also list men's and women's pieces for the other character (they may not fit). While it's on, "
                  "every tagged piece says (Men's) or (Women's) after its name.", [] { ui::refresh(); });
@@ -2981,18 +2990,19 @@ int buildMenu() {
                     .val([] { return i18n::tr("Wearing"); });
                 continue;
             }
-            if (g_ownedOnly && !o) continue;
+            const bool mango=!o && closet::local(c);
+            if (g_ownedOnly && !o && !mango) continue;
             std::string l = label(c) + genderTag(c, g_allGenders || !fits(c));
             if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
             const uint32_t idv = c.id;
             const bool worn = o && o->worn;
             const bool has = o != nullptr;
             m.action(l,
-                     util::fmt("%s. Item 0x%08X.%s", i18n::tr(worn ? "Wearing it now (select to take it off)" : has ? "Select to put it on"
+                     util::fmt("%s. Item 0x%08X.%s", i18n::tr(worn ? "Wearing it now (select to take it off)" : has ? "Select to put it on" : mango ? "Wear through Mango. Not stored in the game."
                                                                                                                     : "Not in the wardrobe yet: select to add it and put it on").c_str(),
                                idv, i18n::tr(c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : "").c_str()) + flagNote(c),
                      [idv, l, worn] { setPiece(idv, l, !worn); })
-                .val([worn, has] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : "Add"); });
+                .val([worn, has, mango] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : mango ? "Mango" : "Add"); });
         }
     };
 
@@ -3116,6 +3126,7 @@ int buildMenu() {
 // Stay Undressed: UI fiber, no waiting. A look is a few pointer reads under SEH; a removal is only made when clothes are
 // really on the character, and never while a wardrobe job is running.
 void tick(double now) {
+    closet::tick();
     liveTick(now);
     if (!g_keep || now < g_keepNext) return;
     g_keepNext = now + kKeepEvery;

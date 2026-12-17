@@ -91,9 +91,50 @@ VH_API int testRank(int player,int attr,int value) {
     if(value>=0)ranks[player][attr]=value;
     return ranks[player][attr];
 }
+// An isolated story inventory with one shirt and a body item. Reuse the
+// player handle on a character switch, as in the other story fixtures.
+static int closetSex=-1;
+static unsigned wardrobeWrites=0;
+VH_API unsigned testCloset(int sex){
+    if(sex!=-2)closetSex=sex;
+    return wardrobeWrites;
+}
+static void closetCall(uint64_t* r){
+    if(closetSex<0)return;
+    const bool male=closetSex!=0;
+    uint32_t owner=male?0x072B3FF4u:0xD058819Fu;
+    if(current==0xCFF4391AEED220A9ull && args[0]==owner)r[0]=61;
+    if(current==0x9351E011CE38F58Eull && args[0]==61)r[0]=42;
+    if(current==0xE14D40F7F7B2B95Dull && args[0]==42)r[0]=owner;
+    if(current==0x8B7745B99260A055ull && args[0]==42)r[0]=male;
+    if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=21;
+    if(current==0x7AD89F2F8CBCEE1Dull || current==0xF6B90B9A3B4F8493ull)++wardrobeWrites;
+    if(args[0]!=21)return;
+    if(current==0xE7A37576779202C1ull && args[2]==0x350BCC77){
+        *reinterpret_cast<uint64_t*>(args[4])=13;r[0]=1;
+    }
+    const bool child=current==0xD4C7C4BB3265B7A0ull;
+    if(!child && current!=0x3B546F7668FF1710ull)return;
+    uint64_t id=*reinterpret_cast<const uint64_t*>(args[1]);
+    if(child){
+        if(id==13 && closetSex==2 && args[2]==1)return;
+        id+=1+args[2];
+    }
+    auto* out=reinterpret_cast<uint32_t*>(args[child?3:2]);
+    out[0]=uint32_t(id);
+    if(id>11)out[5]=uint32_t(id-1);
+    if(id==11)out[14]=1;
+    else if(id==12){out[4]=0x4F31C2D3;out[14]=1;}
+    else if(id==13){out[4]=0x350BCC77;out[9]=0x3DABBFA7;out[14]=2;}
+    else if(id==14)out[4]=male?0x28B9713F:0xF31883A7;
+    else if(id==15){out[4]=male?0x5A25A67E:0xEE8FED89;out[10]=1;}
+    else return;
+    r[0]=1;
+}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
+    closetCall(r);
     if(current==0x6471F11FF69D8A77ull)r[0]=42;
     if(story>=0 && story<=1 && args[0]==42 && args[2]<=20) {
         if(current==0xD6FBF21F5B371DC1ull)r[0]=ranks[story][args[2]];
@@ -234,6 +275,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     if(wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
     if(wcsstr(file,L"ModAll"))area={26,33,1214,637};
     if(wcsstr(file,L"ModAllParts"))area={26,33,1214,588};
+    if (wcsstr(file,L"UnlockAll"))area={26,33,550,709};
     if (wcsstr(file,L"Physique")) area={26,33,550,748};
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};

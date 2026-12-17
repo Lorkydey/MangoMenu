@@ -41,6 +41,12 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
   <img src="docs/physique.png" width="370" alt="Player physique editor in the offline simulator with separate strength, muscle and body fat controls">
 </p>
 
+**Player → Outfits → Unlock All** opens clothing, accessories, tattoos and beauty options for your active character. Choose a category or everything. [See how game ownership and local Mango access work](INSTALL.md#unlock-all).
+
+<p align="center">
+  <img src="docs/unlock-all.png" width="370" alt="Jason's wardrobe unlock options and category counts in the offline simulator">
+</p>
+
 **Player → Outfits** has seven presets for both story characters and a session restore button. **Player Care** offers instant cleanup, automatic dirt and sweat removal, dry clothes, facial idle reset and stamina.
 
 **Vehicles → Spawn Vehicle** includes an A–Z search, 23 aircraft and a Special Builds page for 60 additional kit presets. Press **Right** on a model for all of its versions.

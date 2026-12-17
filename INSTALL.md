@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.8
+# Mango Menu 1.1.0-beta.9
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -66,6 +66,17 @@ Open **Settings → Move & Resize**. Move with the arrows or D-pad. Hold Shift t
 Use **Player → Outfits** with the active story character. The seven looks are Robbery, Suit, Vacation, Night Ride, Track Day, Ocean Drive and After Hours. Restore Outfit recalls the clothes from before the first preset for that character in this session. Keep a separate save before changing clothes. The story wardrobe may retain items.
 
 **Player → Player Care** has a one-time Freshen Up action. No Dirt clears dirt and blood. No Sweat and Stay Dry clear moisture. No Tired Face clears idle expression overrides while the gameplay camera is active. No Fatigue shares Infinite Stamina. These options leave story sleep and odor stats alone.
+
+### Unlock All
+
+Open **Player → Outfits → Unlock All** while playing Jason or Lucia. The same shortcut appears in the active character's **Wardrobe**. Check the name in the title. Choose **Everything** or a single category under **Scope**, then press the first row to start.
+
+* **Game + Mango** requests storage of missing compatible catalog items in batches. Back up your save first. The game can keep these additions. **Stop** cancels remaining requests. You can reopen this page to see progress or retry missing pieces.
+* **Mango Only** provides immediate access in the menu without sending any inventory requests. This option is also the fallback for pieces the game does not store. Applying an individual piece still changes your look.
+* The four category counts show actual game ownership. Browse a category for **Owned**, **Wearing** and **Mango** labels. The last label means Mango can try the item directly on your character. The game may still reject a look.
+* Run the action separately for each protagonist. Keep the local access file **MangoMenu/wardrobe_unlocks.ini** when upgrading. It applies across saves on that installation. **Reset Mango Access** clears that character's local access and keeps the game's inventory intact.
+
+Changing characters interrupts the batch. The menu excludes base bodies and pieces marked as never unlockable. Story-only pieces and unverified shared variants stay local. The action does not complete missions, set awards or alter shop progression.
 
 ### Physique
 
