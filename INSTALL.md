@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.5
+# Mango Menu 1.1.0-beta.6
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -67,9 +67,29 @@ Use **Player → Outfits** with the active story character. The seven looks are 
 
 **Player → Player Care** has a one-time Freshen Up action. No Dirt clears dirt and blood. No Sweat and Stay Dry clear moisture. No Tired Face clears idle expression overrides while the gameplay camera is active. No Fatigue shares Infinite Stamina. These options leave story sleep and odor stats alone.
 
+## Modify in Store
+
+### Weapons
+
+* In **Weapons → Modify in Store** choose **Equipped Weapon** or a model. You can also press **Right** on a weapon under **Give Weapons**.
+* Mango asks the game for compatible parts. Select a row to toggle a part in your draft. If only a part ID is available, press **Right** on it to set a local name. A named optic, suppressor, magazine or light can change the illustrated model. The real appearance depends on the equipped weapon.
+* **Apply & Inspect** equips the weapon and checks the fitted parts. Equipping can replace a carried weapon. Turn on **Live Inspect** for immediate changes to that equipped weapon. It starts off each time you open the workbench. **Read Equipped** replaces the draft with the currently fitted parts. **Clear Selection** removes them immediately only in live mode.
+* **Save As...** creates a named preset. **Add to Favorites** saves the current selection and stars it. From **Accessory Presets** or **Favorite Presets**, press **Enter** to equip or **Right** to edit, update, unstar or delete. A preset controls one weapon. **Loadouts** still controls your inventory.
+* Unsupported weapons show **No accessories**. An incompatible combination may be rejected. Mango checks the result and tries to put the previous parts back if application fails.
+
+### Vehicles
+
+* Use **Vehicles → Favorite Vehicles → Favorite Current Vehicle** while seated. You can also press **Right** on a spawner model to see versions, then **Right** on a version to bookmark its factory setup.
+* Press **Enter** on a favorite to spawn it or **Right** to remove it. Select **Vehicles → Modify in Store** while seated to browse available parts. Highlight a paint, rim, tint or spoiler for a representative view. Press **Enter** on a part to fit it to the actual vehicle. Performance changes have no visual effect on the illustration.
+* Mango saves confirmed shop edits to the favorite you just created or spawned. A different car of the same model stays separate. If the game cannot report the full setup, check the notification. **Saved Vehicles** still maintains independent snapshots.
+
+Keep `mods/MangoMenu/weapon_presets.ini` and `mods/MangoMenu/vehicle_favorites.ini` when upgrading. Mango creates them on the first write. Each list holds up to 200 entries. Personal files stay local.
+
 ## Vehicle loading and local previews
 
 **Vehicles → Spawn Vehicle → Search All Vehicles** opens an alphabetical list. Search by model or kit name. Aircraft combines planes and helicopters, including the P-996 LAZER. Special Builds lists alternate kit presets. **Right** on any base model opens all of its versions. Counts depend on the models accepted by the game.
+
+The plugins include original models for the showroom and workbench. **Concept** identifies an illustration by family, with approximate proportions and accessories. Both **Previews** and **3D Previews** default to on. Existing preferences survive upgrades. Disabling 3D keeps a static image. Turn off Previews to hide the whole panel.
 
 **3D Previews** in **Settings → Appearance** looks for compatible local .m3d files in gallery/3d/cars, gallery/3d/items and gallery/3d/groups before looking for PNGs. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset. Gallery files are optional and stay local.
 
@@ -78,7 +98,7 @@ Category covers use lowercase letters only, for example `gallery/hd/groups/melee
 
 Vehicle Preload is on by default. It requests one validated vehicle after 180 ms on a row. Changing rows releases unused requests. Toggle it in Settings if background streaming competes with the game. Vehicle creation still depends on the game and available space.
 
-Use your own PNGs in `MangoMenu/gallery/cars/<model>.png` or `MangoMenu/gallery/items/<8-digit-hash>.png`. Use lowercase model names, uppercase hex hashes and a 20:11 aspect ratio. Transparent cutouts at 480 × 264 or 960 × 528 get a studio background, soft shadows and surface detail. Opaque artwork keeps its own colors. For finished previews, put a matching file in `gallery/hd/cars/` or `gallery/hd/items/` up to 1920 × 1056. HD takes precedence and skips the lighting pass. Restart the game after replacing images. No gallery is bundled.
+Use your own PNGs in `MangoMenu/gallery/cars/<model>.png` or `MangoMenu/gallery/items/<8-digit-hash>.png`. Use lowercase model names, uppercase hex hashes and a 20:11 aspect ratio. Transparent cutouts at 480 × 264 or 960 × 528 get a studio background, soft shadows and surface detail. Opaque artwork keeps its own colors. For finished previews, put a matching file in `gallery/hd/cars/` or `gallery/hd/items/` up to 1920 × 1056. HD takes precedence and skips the lighting pass. Restart the game after replacing images. The built-in illustrations appear automatically when the gallery has no matching artwork.
 
 ## Troubleshooting and removal
 

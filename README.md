@@ -7,7 +7,7 @@
 
 <p align="center">
   A compact offline story mode menu for GTA VI on Windows.<br>
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.5"><b>Download the Windows beta</b></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases"><b>Download the Windows beta</b></a> ·
   <a href="INSTALL.md">Installation</a> ·
   <a href="NOTICE.md">Credits</a>
 </p>
@@ -23,21 +23,32 @@
 
 ## Start here
 
-Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.5), download the newest **MangoMenu-…-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
+Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases), download the newest **MangoMenu-…-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
 
 Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go back with **Backspace**, and toggle flight with **F4**.
 
 | Page | Controls |
 | --- | --- |
 | Player | Health, armor, flight, invincibility, stamina, wanted level, money and character profiles |
-| Vehicles | Model search, spawning, customization, repairs and saved vehicles |
-| Weapons | Inventory, ammo and loadouts |
+| Vehicles | Model search, spawning, part previews, repairs and favorites |
+| Weapons | Inventory, ammo, loadouts and favorite accessory presets |
 | World | Time, weather, teleportation and free camera |
 | Settings | Appearance, controls and detailed help |
 
 **Player → Outfits** has seven presets for both story characters and a session restore button. **Player Care** offers instant cleanup, automatic dirt and sweat removal, dry clothes, facial idle reset and stamina.
 
 **Vehicles → Spawn Vehicle** includes an A–Z search, 23 aircraft and a Special Builds page for 60 additional kit presets. Press **Right** on a model for all of its versions.
+
+**Vehicles → Favorite Vehicles** saves your current build. Choose **Modify in Store** to preview and fit parts. Mango remembers confirmed shop changes on that exact vehicle. Press **Right** on a version in the spawner to bookmark it before spawning.
+
+**Weapons → Modify in Store** opens the workbench. Select parts, use **Apply & Inspect** to equip the result, then **Save As...** or **Add to Favorites**. Use **Right** on a saved preset to edit it. [Store controls and persistence](INSTALL.md#modify-in-store).
+
+<p align="center">
+  <img src="docs/garage.png" width="48%" alt="Modify in Store showing a painted vehicle and favorite controls">
+  <img src="docs/workbench.png" width="48%" alt="The accessory workbench with two parts selected">
+</p>
+
+*Offline shop previews with simulated parts. Concept models illustrate a family. Inspect your actual build in game.*
 
 **Vehicles → Car Hack** automates access to the car you enter or spawn before Chapter 3. Turn it on with Enter. The [shared switch](INSTALL.md#car-hack) replaces Auto Unlock and No Key Needed. It starts off in the public build.
 
@@ -49,7 +60,7 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 
 **Settings → Updates** checks releases from [Lorkydey/MangoMenu](https://github.com/Lorkydey/MangoMenu/releases). Use **Check Now** for a one-time check. Mango checks at startup and installs verified updates on exit by default. You can turn either option off in Settings → Updates. The updater verifies the release ZIP against GitHub's SHA-256 digest and keeps a backup of both plugins. [Update and recovery instructions](INSTALL.md#github-updates).
 
-**Settings → Appearance → 3D Previews** displays compatible local surface files in a hangar or on a shop counter. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. [Prepare your own 3D gallery](docs/gallery.md).
+**Previews** and **3D Previews** are on by default in **Settings → Appearance**. Mango includes original 3D illustrations in the plugins. A **Concept** label identifies a representative design. Your local gallery takes priority when browsing. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. [Prepare your own 3D gallery](docs/gallery.md).
 
 The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the files to replace. No gameplay images are bundled or fetched.
 

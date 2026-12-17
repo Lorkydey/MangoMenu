@@ -770,6 +770,8 @@ int addPresets(ui::Menu& m, const models::Model& mm, const std::string& title, b
             const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());
             m.action(label, util::fmt(i18n::tr("Preset %d of %d on this version's kit (%08X): the game's own paint, trim, livery and "
                      "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
+            m.right([key,label,preset=kit.presets[p]]{vsaved::favoriteModel(key,label,preset);},"Favorite");
+            m.items.back().storeRow=true;
             m.items.back().mangoImage = "cars/" + util::lower(modelName);
             m.items.back().mangoFamily = mm.category;
             m.items.back().galleryBase = true;
@@ -858,9 +860,18 @@ void cycleVersion(int dir) {
     const int n = int(list.size());
     idx = idx < 0 ? (dir > 0 ? 0 : n - 1) : (idx + dir + n) % n;
     const uint32_t p = list[size_t(idx)];
-    if (vpresets::bodyless(p)) jobs::post("Applying a preset", [v, p] { vpresets::applyKeepingBody(v, p); });  // waits frames
-    else vpresets::apply(v, p);
-    rememberPreset(v, p);
+    auto finish=[v,p]{
+        rememberPreset(v,p);
+        for(int i=0;i<8 && game::exists(v);++i)WAIT(0);
+        if(game::exists(v) && presetOf(v)==p){vshop::forgetCar();vsaved::shopChanged(v);}
+    };
+    if (vpresets::bodyless(p)) jobs::post("Applying a preset", [v,p,finish] {
+        if(vpresets::applyKeepingBody(v,p))finish();
+    });
+    else if(vpresets::apply(v,p)) {
+        rememberPreset(v,p);
+        jobs::post("Checking vehicle preset",[v,p,finish]{if(game::exists(v) && presetOf(v)==p)finish();});
+    }
     if (vtrackers::enabled() && vtrackers::presetHasTracker(list[size_t(idx)])) vtrackers::watch(v, true, name);  // keep the look, lose the tracker
     g_versionText = util::fmt("%d of %d", idx + 1, n);
     util::log("presets: %s preset 0x%08X (%d of %d)", name.c_str(), list[size_t(idx)], idx + 1, n);
@@ -967,6 +978,8 @@ int buildSpawner() {
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
                  "paint and trim.", [key, title] { spawn(key, title); });
         m.items.back().mangoImage = "cars/" + util::lower(modelName);
+        m.right([key,title]{vsaved::favoriteModel(key,title,0);},"Favorite");
+        m.items.back().storeRow=true;
         m.items.back().mangoFamily = mm->category;
         m.items.back().vehiclePreview = mm->state > 0 ? key : 0;
         const int total = addPresets(m, *mm, title, false);

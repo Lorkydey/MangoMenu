@@ -255,6 +255,7 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
                 if (cur == int64_t(g_original.items[i])) continue;
                 if (cur > 0) remove(v, uint32_t(cur));
                 if (g_original.items[i]) fit(v, g_original.items[i]);
+                g_check = {v,kPaintSlots[i],g_original.items[i],util::now()+0.4,"original paint"};
             }
             util::notify("Original paint back on");
         })
@@ -310,6 +311,7 @@ void tick(double now) {
         g_check = Check{};
         if (game::exists(c.v)) {
             const int64_t got = readSlot(c.v, c.slot);
+            if (got == int64_t(c.item)) vsaved::shopChanged(c.v);
             if (got >= 0 && got != int64_t(c.item)) {
                 util::log("vehicle mods: %s: item %08X didn't show in slot %08X (it holds %08llX): this vehicle may have "
                           "no mod component", c.what, c.item, c.slot, (unsigned long long)got);

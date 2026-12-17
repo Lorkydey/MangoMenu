@@ -235,7 +235,8 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool remember = true);
+void studio(ui::Item& row,uint64_t key,const std::vector<std::pair<uint32_t,uint32_t>>& parts);
 void beginBatch(const std::string& what);
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
@@ -243,6 +244,10 @@ void forgetCar();  // read the car's mod component again (after a preset changed
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
 namespace vsaved {
+int favoriteMenu();
+void favoriteRow(ui::Menu& menu);
+void favoriteModel(uint64_t key,const std::string& name,uint32_t preset);
+void shopChanged(const Vehicle& car);
 int buildMenu();
 std::string usedText();  // "3 / 10"
 }  // namespace vsaved

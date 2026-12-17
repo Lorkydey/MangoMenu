@@ -45,6 +45,15 @@ VH_API unsigned testCar(unsigned phase) {
 VH_API uint32_t testTime(int id) {return id==0?clockHour:weatherHash;}
 static unsigned care=0;
 VH_API unsigned testCare(){unsigned mask=care;care=0;return mask;}
+// Model inventory and two independent copies of one vehicle for store tests.
+// Exercise the same cell layout used by the public ViceHook API.
+static uint32_t equipped=0, fitted=0, carPaint=0x100;
+static uint64_t testModel=0;
+VH_API uint32_t testStore(unsigned op,uint64_t value){
+    if(op==1){equipped=uint32_t(value);fitted=0;}
+    if(op==2){testModel=value;carPaint=0x100;}
+    return fitted;
+}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
@@ -65,6 +74,39 @@ VH_API uint64_t* nativeCall(){
     if(current==0xD1F0E9882BD42914ull)
         r[0]=args[0]==42 || (args[0]==100 && carPhase && carPhase!=4) || args[0]==101;
     if(current==0xA8DDB87144F9D4D4ull)r[0]=(carPhase==1);
+    if(testModel && (args[0]==100 || args[0]==101)){
+        if(current==0x6DEF2C9A2589560Cull)r[0]=testModel;
+        if(current==0x5F92584040AFFA8Bull)r[0]=args[2]==0xFDB508CB?carPaint:0;
+        if(current==0xF8D9720AB9633C40ull && args[2]!=0xBAD)carPaint=uint32_t(args[2]);
+    }
+    if(current==0xCC9674C536710C5Cull && args[0]==0x100){
+        *reinterpret_cast<int*>(args[1])=230;
+        *reinterpret_cast<int*>(args[2])=73;
+        *reinterpret_cast<int*>(args[3])=26;r[0]=1;
+    }
+    if(equipped){
+        if(current==0x465FE2ABC5781BB4ull && args[0]==42){*reinterpret_cast<uint64_t*>(args[2])=equipped;r[0]=1;}
+        if(current==0x650F4A03C4C6F56Cull && args[0]==42)r[0]=333;
+        if(current==0xD1F0E9882BD42914ull && args[0]==333)r[0]=1;
+        if(current==0xEA6BBD45D8A1E164ull && args[0]==equipped){
+            auto list=*reinterpret_cast<uint64_t**>(args[1]);
+            if(!list || list[1]>>32<3 || list[2]!=8) return r;
+            list[1]|=3;list[5]=1;list[6]=2;list[7]=4;r[0]=1;
+        }
+        if(args[0]==333){
+            if(current==0x0BBE7D0D80981DB3ull)r[0]=(fitted&args[2])!=0;
+            if(current==0x097C22FBD51D88D4ull){fitted&=~uint32_t(args[2]);r[0]=1;}
+            if(current==0x7EB4D8252084C7E1ull){
+                auto list=reinterpret_cast<uint64_t*>(args[2]);
+                if(!list || uint32_t(list[1])>40 || list[2]!=8)return r;
+                for(uint32_t i=0;i<uint32_t(list[1]);i++){
+                    if(list[i+5]==4)return r; // Deliberate partial rejection
+                    fitted|=uint32_t(list[i+5]);
+                }
+                r[0]=1;
+            }
+        }
+    }
     if(current==0x27C85A0306D96E51ull && carPhase==1)r[0]=100;
     if(current==0xE5D157829F6B52FEull && carPhase>=2 && carPhase<=4)r[0]=100;
     if(current==0x8F49AC9944BF22DDull && args[0]==100)r[0]=carPhase==2 ? 42 : 43;
@@ -130,9 +172,10 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     rt->BeginDraw(); paintArea(rt,dw,wic,g_building,nullptr,w,h,{0,0,float(w),float(h)});
     HRESULT hr=rt->EndDraw();
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
-    const bool wide=wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
+    const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
     WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+    if(wcsstr(file,L"Workbench") || wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};

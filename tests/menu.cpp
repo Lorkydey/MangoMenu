@@ -1,7 +1,7 @@
 #include "../src/main.cpp"
 #include "../src/mango_wallet.h"
 #include <cassert>
-#include "../src/mango_scene.h"
+#include "../src/mango_models.h"
 #include <objbase.h>
 #include <set>
 extern "C" __declspec(dllimport) void testBegin();
@@ -67,6 +67,25 @@ void checkOrbit(){
         }
     }
     puts("PASS perspective, orbit bounds, bay and ground scale");
+    const auto sample=[](unsigned kind,unsigned flags){
+        return std::wstring(L"C:\\mods\\MangoMenu\\gallery\\3d\\@studio\\")+
+            util::toWide(util::fmt("%02u_373737_BDDDEE_%02X_1.m3d",kind,flags));
+    };
+    Model illustrated;
+    assert(!mango_models::load(illustrated,sample(mango_models::Limit,0)));
+    for(unsigned i=0;i<mango_models::Limit;++i){
+        assert(mango_models::load(illustrated,sample(i,0)));
+        assert(illustrated.h.count>1000 && illustrated.h.count<1900000);
+        assert(illustrated.h.count*stride==illustrated.data.size());
+        assert(illustrated.h.room==(i<mango_models::Sidearm?1:2));
+    }
+    std::vector<Pixel> stock,changed;
+    for(unsigned i:{unsigned(mango_models::Sport),unsigned(mango_models::Sidearm)}) {
+        assert(mango_models::load(illustrated,sample(i,0)) && illustrated.project(0,stock));
+        assert(mango_models::load(illustrated,sample(i,7)) && illustrated.project(0,changed));
+        assert(memcmp(stock.data(),changed.data(),N*sizeof(Pixel)));
+    }
+    puts("PASS built-in gallery, studios and real pixel changes without any gallery files");
     std::vector<Pixel> a,b;
     assert(!m.project(angles*zooms,a));
     assert(m.project(0,a) && m.project(3,b) && a.size()==N);
@@ -183,6 +202,98 @@ void checkLayout(){
     settingsm::save();
     puts("PASS layout move, zoom, cancel, save/reload, docks, edge scrolling, reset, F11");
 }
+extern "C" __declspec(dllimport) uint32_t testStore(unsigned op,uint64_t value);
+static ui::Item byName(const std::string& key) {
+    for(const auto& row:ui::get(ui::currentMenu()).items)if(row.key==key)return row;
+    puts(key.c_str());assert(false);return {};
+}
+static void checkStore(int garage,int weapons) {
+    assert(ui::settings.previews && ui::settings.orbit);
+    const auto ini=util::dataDir()+L"weapon_presets.ini";
+    const auto fav=util::dataDir()+L"vehicle_favorites.ini";
+    assert(util::writeFile(fav,"# offline fixture\n"));
+    assert(util::writeFile(ini,"alias.00000001=Suppressor\nalias.00000002=Optic\nalias.00000004=Laser\n"
+         "preset.7=63701876|0|Test refusal|00000002,00000004\npreset.8=63701876|0|Incompatible|ABCD1234\n"
+         "preset.9=63701876|1|Duplicate|00000001,00000001\n"));
+    testStore(1,0x63701876);
+    ui::push(mangoTarget(weapons,"Modify in Store"));
+    byName("Equipped Weapon").fn();
+    byName("Suppressor").fn();
+    byName("Optic").fn();
+    assert(byName("Apply & Inspect").studioFlags==3 && !testStore(0,0));
+    capture(L"Workbench");
+    assert(byName("Suppressor").onRight);
+    byName("Suppressor").onRight();assert(ui::textInputActive());
+    tap(VK_RETURN);assert(!ui::textInputActive());
+    byName("Apply & Inspect").fn();
+    assert(testStore(0,0)==3);
+    auto inspect=byName("Live Inspect");assert(inspect.b && !*inspect.b);
+    *inspect.b=true;inspect.fn();assert(*inspect.b);
+    byName("Optic").fn();assert(testStore(0,0)==1);
+    byName("Laser").fn();assert(testStore(0,0)==1 && byName("Laser").value()=="Off");
+    byName("Optic").fn();assert(testStore(0,0)==3);
+    *inspect.b=false;inspect.fn();
+    byName("Add to Favorites").fn();assert(ui::textInputActive());
+    tap(VK_RETURN);assert(!ui::textInputActive());
+    byName("Clear Selection").fn();byName("Apply & Inspect").fn();
+    assert(testStore(0,0)==0);
+    ui::pop();ui::pop();
+    ui::push(mangoTarget(weapons,"Favorite Presets"));
+    assert(ui::get(ui::currentMenu()).items.size()==1);
+    auto star=ui::get(ui::currentMenu()).items.front();
+    assert(star.onRight && star.fn);star.fn();assert(testStore(0,0)==3);
+    star.onRight();byName("Optic").fn();byName("Update Preset").fn();
+    byName("Remove from Favorites").fn();ui::pop();
+    assert(ui::get(ui::currentMenu()).items.front().key=="No presets yet");
+    ui::pop();ui::push(mangoTarget(weapons,"Accessory Presets"));
+    byName(star.key).fn();assert(testStore(0,0)==1);
+    byName("Test refusal").fn();assert(testStore(0,0)==1);
+    byName("Incompatible").fn();assert(testStore(0,0)==1);
+    byName(star.key).onRight();byName("Delete Preset").fn();
+    assert(ui::get(ui::currentMenu()).items.size()==2);ui::pop();
+    testStore(1,0);
+    puts("PASS accessory readback, presets, favorite, renameable parts, deletion, rejection and rollback");
+    auto key=util::modelKey("emerus");
+    testStore(2,key);testCar(2);
+    ui::push(mangoTarget(garage,"Favorite Vehicles"));
+    byName("Favorite Current Vehicle").fn();
+    auto builds=[]{
+        const auto& rows=ui::get(ui::currentMenu()).items;
+        return std::count_if(rows.begin(),rows.end(),[](auto& row){
+            return row.mangoImage=="cars/emerus" && row.fn && row.onRight;
+        });
+    };
+    assert(builds()==1);
+    auto persisted=[&]{
+        util::Ini file;assert(file.load(fav));return file.get("favorite.1");
+    };
+    assert(persisted().find("FDB508CB:100")!=std::string::npos);
+    ui::pop();
+    ui::push(mangoTarget(garage,"Modify in Store"));
+    capture(L"VehicleShop");
+    assert(ui::get(ui::currentMenu()).items.front().studioPaint==0xE6491A);
+    ui::Item view;
+    vshop::studio(view,key,{{0x8CB81681,1},{0x75139CD6,1},{0x975AC445,1}});
+    assert(view.studioFlags==7 && view.studioDemo && view.mangoImage=="cars/emerus");
+    ui::pop();
+    ui::push(mangoTarget(garage,"Favorite Vehicles"));
+    vshop::fit(Vehicle{100,0},0xFDB508CB,0x200,false);
+    vshop::tick(util::now()+2);
+    auto changed=persisted();
+    assert(changed.find("FDB508CB:200")!=std::string::npos);
+    vshop::fit(Vehicle{101,0},0xFDB508CB,0x300,false);
+    vshop::tick(util::now()+2);assert(persisted()==changed);
+    vshop::fit(Vehicle{100,0},0xFDB508CB,0xBAD,false);
+    vshop::tick(util::now()+3);vshop::tick(util::now()+4);assert(persisted()==changed);
+    auto remove=ui::get(ui::currentMenu()).items.back().onRight;assert(remove);remove();
+    assert(persisted().empty());
+    vsaved::favoriteModel(key,"Emerus",0);vsaved::favoriteModel(key,"Emerus",0);
+    ui::refresh();assert(builds()==1);
+    remove=ui::get(ui::currentMenu()).items.back().onRight;remove();
+    assert(persisted().empty());
+    ui::pop();testCar(0);testStore(2,0);
+    puts("PASS favorite vehicle capture, confirmed edits, duplicate, other car, refusal and removal");
+}
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     g_module=GetModuleHandleW(nullptr);
@@ -225,6 +336,7 @@ int main(){
     const int inventory=home.items.at(2).target;
     assert(quick.items[3].b==ui::get(inventory).items[2].b);
     assert(quick.items[1].b==&player::state().god);
+    checkStore(home.items.at(1).target,inventory);
     capture(L"Accueil");
     tap(VK_UP);assert(ui::currentMenu()==0);capture(L"Signature");
     tap(VK_RETURN);assert(ui::currentMenu()==home.items.back().target);

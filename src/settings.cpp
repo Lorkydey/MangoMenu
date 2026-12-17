@@ -411,7 +411,7 @@ int buildMenu() {
         }).noSave();
     ui::get(appearanceM)
         .integer("Menu Scale", &s.zoom, 75, 150, 5, "%d%%", "Resize text, artwork and controls together.", persist)
-        .toggle("Previews", &s.previews, "Show the local gallery.", persist).noSave()
+        .toggle("Previews", &s.previews, "Show built-in previews and your local gallery.", persist).noSave()
         .toggle("3D Previews", &s.orbit, "PgUp / PgDn rotate. Tab zooms or compares sizes.", persist).noSave()
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. "

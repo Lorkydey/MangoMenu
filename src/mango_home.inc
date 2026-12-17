@@ -75,10 +75,12 @@ void mangoVehicles(int veh, int spawn) {
         if (!game::exists(car)) return util::notify("Enter a vehicle first.");
         util::notify(vnokey::unlock(car) ? "Vehicle unlocked." : "Unlock unavailable.");
     });
+    top.link("Favorite Vehicles",vsaved::favoriteMenu(),"Save, spawn or remove a favorite.");
+    top.link("Modify in Store",vshop::buildMenu(),"Preview parts and customize your current ride.");
+    v.items.erase(std::remove_if(v.items.begin(),v.items.end(),[](auto& row){return row.key=="Mod Shop";}),v.items.end());
     v.items.insert(v.items.begin(),top.items.begin(),top.items.end());
     v.title="Vehicles";
     mangoHint(veh,"Instant Repair","Repair and wash your vehicle.");
-    mangoHint(veh,"Mod Shop","Parts, paint and upgrades.");
     mangoHint(veh,"Wheels & Tires","Style, fit and grip.");
     mangoHint(veh,"Saved Vehicles","Save or spawn a custom vehicle.");
 }

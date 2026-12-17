@@ -48,7 +48,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 #include "core.h"
 #include "overlay_dirty.h"
-#include "../../../src/mango_scene.h"
+#include "../../../src/mango_models.h"
 #include "../sdk/inc/main.h"
 
 #include <dwmapi.h>
@@ -464,7 +464,7 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
         }
         static mango_scene::Model model;
         std::vector<mango_studio::Pixel> px;
-        if(!model.load(path.substr(mark+1)))return nullptr;
+        if(!mango_models::load(model,path.substr(mark+1)))return nullptr;
         const auto* background=model.h.room==1 ? &flightStudio(wic,mango_scene::wideBay(model.h,view)) : nullptr;
         if(!model.project(view,px,background)) return nullptr;
         auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
@@ -1069,7 +1069,7 @@ VH_API int createTexture(const char* utf8Path) {
         prefix=p.substr(mark+1)+L"#";
         p.resize(mark);
     }
-    if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (!mango_models::local(p) && GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) {
         vhLog("createTexture: no file %s", utf8Path);
         return -1;
     }

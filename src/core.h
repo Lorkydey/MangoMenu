@@ -207,7 +207,12 @@ inline std::string galleryGroup(const std::string& name) {
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
-    std::string mangoImage, mangoFamily;
+    std::string mangoImage, mangoFamily, studioTitle;
+    int studioPaint = -1, studioTrim = -1;
+    unsigned studioFlags = 0;
+    uint32_t partSlot=0, partChoice=0;
+    bool studioDemo = false;
+    bool storeRow = false;
     bool galleryBase = false;  // alternate trim using the base model artwork
     bool galleryVehicle = false;  // category cover, never a streaming request
     uint64_t vehiclePreview = 0;  // never infer an engine key from a file name

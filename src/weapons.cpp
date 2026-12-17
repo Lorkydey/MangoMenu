@@ -732,15 +732,21 @@ std::string inventory(const Ped& p) {
     return util::fmt("%d: ", n) + out;
 }
 
+#include "mango_workbench.inc"
+
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
     buildLoadoutMenus();
+    workbench::setup();
     int giveM = ui::create("Give Weapons", "give_weapons");
     g_catMenu = ui::create("Category", "weapon_category");
     int ammo = ui::create("Ammo", "ammo");
     int gun = ui::create("Bullets & Gun Modes", "gun_modes");
 
     ui::get(id)
+        .link("Modify in Store",workbench::choose,"Choose a weapon and preview accessories.")
+        .link("Favorite Presets",workbench::stars,"Equip a favorite or edit with Right.")
+        .link("Accessory Presets",workbench::saved,"All your saved builds.")
         .link("Loadouts", g_loadoutsMenu,
               "What you carry: 2 long guns, 2 handguns, a melee weapon and a throwable. Presets, your own loadouts, and a builder. "
               "Swaps without dropping anything.")
@@ -786,6 +792,7 @@ int buildMenu() {
                     else util::notify("The game didn't take the %s (the log says why)", nm.c_str());
                 });
             });
+            m.right([h]{workbench::open(h);},"Modify in Store");
             m.items.back().mangoImage = util::fmt("items/%08X", h);
             m.items.back().mangoFamily = cat;
         }
