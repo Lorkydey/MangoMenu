@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.6
+# Mango Menu 1.1.0-beta.7
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -66,6 +66,15 @@ Open **Settings → Move & Resize**. Move with the arrows or D-pad. Hold Shift t
 Use **Player → Outfits** with the active story character. The seven looks are Robbery, Suit, Vacation, Night Ride, Track Day, Ocean Drive and After Hours. Restore Outfit recalls the clothes from before the first preset for that character in this session. Keep a separate save before changing clothes. The story wardrobe may retain items.
 
 **Player → Player Care** has a one-time Freshen Up action. No Dirt clears dirt and blood. No Sweat and Stay Dry clear moisture. No Tired Face clears idle expression overrides while the gameplay camera is active. No Fatigue shares Infinite Stamina. These options leave story sleep and odor stats alone.
+
+### Physique
+
+Open **Player → Physique** as Jason or Lucia. Check the character name in the page title. Switching protagonists switches profiles.
+
+* **Muscle** and **Body Fat** adjust appearance relative to the original shape. Zero restores the original value. These percentages are slider offsets.
+* **Apply Build** lets you browse Lean, Athletic, Muscular, Powerhouse and Heavy with the arrows. Press Enter to apply. These presets change only muscle and fat.
+* **Fine Tune** adjusts chest, arms, core, back, hips and legs separately. A global slider replaces the corresponding regional values. **Reset Physique** restores muscle and fat while keeping your face, clothing and other settings. Keep **MangoMenu/bodyshape.ini** when upgrading.
+* **Strength**, **Stamina**, **Melee Stamina** and **Grit** edit game ranks for the active character. The menu reads each change back. Keep a separate save because the game may retain these changes. **Restore Ranks** undoes this session’s changes on the same character while leaving ranks that have since changed in game alone. It cannot restore a previous session or a different character instance.
 
 ## Modify in Store
 

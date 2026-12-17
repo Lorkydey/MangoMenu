@@ -29,11 +29,17 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 
 | Page | Controls |
 | --- | --- |
-| Player | Health, armor, flight, invincibility, stamina, wanted level, money and character profiles |
+| Player | Health, armor, flight, physique, strength, stamina, wanted level, money and character profiles |
 | Vehicles | Model search, spawning, part previews, repairs and favorites |
 | Weapons | Inventory, ammo, loadouts and favorite accessory presets |
 | World | Time, weather, teleportation and free camera |
 | Settings | Appearance, controls and detailed help |
+
+**Player → Physique** edits the active story character. Change strength, muscle and body fat independently. Try five builds or fine-tune six areas. [How to restore your original settings](INSTALL.md#physique).
+
+<p align="center">
+  <img src="docs/physique.png" width="370" alt="Player physique editor in the offline simulator with separate strength, muscle and body fat controls">
+</p>
 
 **Player → Outfits** has seven presets for both story characters and a session restore button. **Player Care** offers instant cleanup, automatic dirt and sweat removal, dry clothes, facial idle reset and stamina.
 

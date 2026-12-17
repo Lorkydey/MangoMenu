@@ -303,7 +303,7 @@ void save() {
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
     }
-    if (!ini.save(iniPath(), "# Kerosene Body Shape (Wardrobe > Body Shape): what you set for Jason and Lucia.\n"
+    if (!ini.save(iniPath(), "# Mango Menu | Player > Physique | Jason and Lucia\n"
                              "# base.* are the character's own body values, read before anything was changed: delete this file to start over.\n"))
         util::log("bodyshape: could not write bodyshape.ini");
 }
@@ -1648,12 +1648,18 @@ bool supported(std::string* why) {
 #endif
 }
 void simSet(bool on, int who) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    g_simOn = on && !getGameBase(); // Only the offline test bridge has no game image.
+#else
     g_simOn = on;
-    g_simWho = who == JASON ? JASON : LUCIA;
+#endif
+    g_simWho = who == JASON || who == LUCIA ? who : -1;
 }
 
+namespace {void watchPhysique(double now);}
 void tick(double now) {
     load();
+    watchPhysique(now);
     if (g_dirtySave && now >= g_saveAt) {
         g_dirtySave = false;
         save();
@@ -2011,5 +2017,7 @@ int buildMenu() {
     for (int id = firstPage; id < ui::menuCount(); ++id) ui::get(id).remember = false;
     return g_root;
 }
+
+#include "mango_physique.inc"
 
 }  // namespace bodyshape

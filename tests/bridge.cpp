@@ -54,10 +54,28 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==2){testModel=value;carPaint=0x100;}
     return fitted;
 }
+// Distinct protagonist ranks behind one shared handle. The game can reuse
+// that handle, so tests must catch callbacks that still point at an old row.
+static int story=-1, ranks[2][21]{};
+static unsigned rankWrites=0;
+VH_API int testRank(int player,int attr,int value) {
+    if(attr==-1){story=player;return 0;}
+    if(attr==-2)return int(rankWrites);
+    if(player<0 || player>1 || attr<0 || attr>20)return -1;
+    if(value>=0)ranks[player][attr]=value;
+    return ranks[player][attr];
+}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
     if(current==0x6471F11FF69D8A77ull)r[0]=42;
+    if(story>=0 && story<=1 && args[0]==42 && args[2]<=20) {
+        if(current==0xD6FBF21F5B371DC1ull)r[0]=ranks[story][args[2]];
+        if(current==0xA2B82B1AA25ED1FDull) {
+            ++rankWrites;
+            if(args[3]<=10 && args[2]!=2)ranks[story][args[2]]=int(args[3]);
+        }
+    }
     if(current==0xB7CB1BED799F158Eull)r[0]=1;
     if(args[0]==42) {
         if(current==0x597BAD5A9A7A26AAull) care|=1;
@@ -176,6 +194,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
     WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
     if(wcsstr(file,L"Workbench") || wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
+    if (wcsstr(file,L"Physique")) area={26,33,550,748};
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};

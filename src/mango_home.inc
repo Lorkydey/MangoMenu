@@ -52,6 +52,7 @@ void mangoPlayer(int pl, int weapons) {
     for (const auto& it:ui::get(cash).items) if (it.key=="Cash") q.val(it.value);
     q.link("Outfits",wardrobe::buildMangoOutfits(),"Seven looks and your original outfit.");
     q.link("Player Care",player::buildCare(),"Clean up, relax your face and refill stamina.");
+    q.link("Physique",bodyshape::buildPhysique(),"Strength, muscle, body fat and conditioning.");
     q.link("More",more,"Profile, wardrobe, abilities and movement.");
     ui::get(pl).items.swap(q.items);
     mangoHint(cash,"Cash","Current pocket cash.");

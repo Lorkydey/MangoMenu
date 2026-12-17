@@ -703,6 +703,7 @@ std::string list(const std::vector<uint32_t>& categories);
 // fit and bounce. From the Modmee Character Editor by Modmee (with its author's permission), built on the research of
 // KLVS and Z-ROX; the body controls' names from SixNG by holdmysocks. Build 1.0.2.1 only, every call guarded.
 namespace bodyshape {
+int buildPhysique();                  // Mango > Player > Physique
 int buildMenu();                       // the Body Shape page (linked from the Wardrobe)
 bool supported(std::string* why = nullptr);
 void tick(double now);                 // UI fiber, every frame: holds what is set (nothing when nothing is)

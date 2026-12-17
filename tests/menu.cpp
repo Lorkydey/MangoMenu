@@ -294,6 +294,67 @@ static void checkStore(int garage,int weapons) {
     ui::pop();testCar(0);testStore(2,0);
     puts("PASS favorite vehicle capture, confirmed edits, duplicate, other car, refusal and removal");
 }
+extern "C" __declspec(dllimport) int testRank(int player,int attr,int value);
+static void checkPhysique(int player) {
+    auto select=[](int who){bodyshape::simSet(true,who);testRank(who,-1,0);};
+    auto rank=[](int who,int id){return testRank(who,id,-1);};
+    auto real=[](const char* title,float value){
+        auto row=byName(title);assert(row.f && row.fn && !row.remember);
+        *row.f=value;row.fn();
+    };
+    auto integer=[](const char* title,int value){
+        auto row=byName(title);assert(row.i && row.fn && !row.remember);
+        *row.i=value;row.fn();
+    };
+    const int page=mangoTarget(player,"Physique");
+    assert(page>=0 && !ui::get(page).remember);
+    testRank(0,19,4);testRank(1,19,6);testRank(0,2,2);testRank(0,1,3);
+    select(0);ui::push(page);
+    assert(ui::get(page).title=="Physique / Jason");
+    assert(*byName("Strength").i==4 && rank(0,-2)==0);
+    tap(VK_RIGHT);assert(rank(0,19)==5 && rank(1,19)==6);
+    integer("Melee Stamina",9);assert(*byName("Melee Stamina").i==2);
+    integer("Stamina",7);assert(rank(0,1)==7);
+    integer("Grit",7);assert(rank(0,20)==7);
+    const int before=rank(0,-2);
+    auto pick=byName("Apply Build");
+    assert(pick.enter && pick.opts.size()==5);
+    *pick.i=2;pick.enter();
+    assert(*byName("Muscle").f==70 && *byName("Body Fat").f==-10);
+    assert(rank(0,-2)==before);
+    capture(L"Physique");
+    ui::push(mangoTarget(page,"Fine Tune"));
+    assert(ui::get(ui::currentMenu()).items.size()==12);
+    real("Arms Muscle",90);real("Core Fat",5);
+    assert(*byName("Legs Muscle").f==70 && *byName("Back Fat").f==-10);
+    bodyshape::tick(util::now()+2);
+    util::Ini file;const auto path=util::dataDir()+L"bodyshape.ini";
+    assert(file.load(path) && file.getf("jason.body.biceps",0)==90);
+    assert(file.getf("jason.body.belly_fat",0)==5 && file.getf("jason.body.calf_muscle",0)==70);
+    select(1);bodyshape::tick(util::now()+3);
+    assert(ui::get(ui::currentMenu()).title=="Fine Tune / Lucia");
+    real("Chest Muscle",20);ui::pop();
+    assert(*byName("Strength").i==6);
+    integer("Strength",8);assert(rank(1,19)==8 && rank(0,19)==5);
+    real("Body Fat",-25);bodyshape::tick(util::now()+4);
+    assert(file.load(path) && file.getf("lucia.body.back_fat",0)==-25);
+    assert(file.getf("lucia.body.chest_muscle",0)==20 && file.getf("jason.body.biceps",0)==90);
+    auto stale=byName("Strength");select(0);*stale.i=10;stale.fn();
+    assert(rank(0,19)==5 && rank(1,19)==8 && *byName("Strength").i==5);
+    testRank(0,1,9); // progress since the edit must not be reverted
+    byName("Restore Ranks").fn();
+    assert(rank(0,19)==4 && rank(0,1)==9 && rank(0,20)==0 && rank(1,19)==8);
+    byName("Reset Physique").fn();bodyshape::tick(util::now()+5);
+    assert(file.load(path) && file.get("jason.body.biceps").empty() && file.getf("lucia.body.back_fat",0)==-25);
+    select(1);bodyshape::tick(util::now()+6);
+    byName("Restore Ranks").fn();byName("Reset Physique").fn();
+    assert(rank(1,19)==6);
+    select(-1);bodyshape::tick(util::now()+7);
+    assert(ui::get(page).items.size()==1 && byName("Story character required").type==ui::Type::Info);
+    assert(file.load(path) && file.get("lucia.body.back_fat").empty());
+    ui::pop();bodyshape::simSet(false,0);
+    puts("PASS Physique, independent story characters, build, regions, rank readback, rollback and stale controls");
+}
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     g_module=GetModuleHandleW(nullptr);
@@ -325,9 +386,9 @@ int main(){
     for (int i=0;i<5;++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
     const int playerPage=home.items[0].target;
     auto& quick=ui::get(playerPage);
-    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","More"};
-    assert(quick.items.size()==13);
-    for(int i=0;i<13;++i){
+    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","Physique","More"};
+    assert(quick.items.size()==std::size(rows));
+    for(size_t i=0;i<std::size(rows);++i){
         auto& it=quick.items.at(i);
         assert(it.badge!=ui::Badge::NA&&it.label==rows[i]&&it.desc.size()<=52);
         if(i<5) assert(it.type==ui::Type::Toggle && it.b);
@@ -375,7 +436,8 @@ int main(){
     player::tick(101.);assert(testCare()==0);
     capture(L"PlayerCare");ui::pop();
     printf("PASS seven pairs of outfits, instant cleanup, care timing, stamina sync\n");
-    enterRow(playerPage,12);
+    checkPhysique(playerPage);
+    enterRow(playerPage,13);
     int movement=mangoTarget(advanced,"Movement");assert(movement>0);
     assert(ui::get(movement).items[0].b==quick.items[0].b);
     ui::push(movement);capture(L"Vol");ui::pop();
@@ -498,6 +560,6 @@ int main(){
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
     assert(!d.confirm(300,100,6,20000));assert(!d.confirm(300,200,7,20000));
     assert(!d.confirm(200,100,8,20000));assert(d.confirm(200,100,9,20000));assert(!d.confirm(200,100,10,20000));
-    printf("PASS F11 open + close, F4, EN, 5 tabs, 13 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    printf("PASS F11 open + close, F4, EN, 5 tabs, 14 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
     return 0;
 }
