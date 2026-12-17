@@ -136,6 +136,36 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     hgrad(bx,by,w,PY(2),accent(),accent2());
     const float base = by+head+h;
     rect(bx,base+foot*.25f,PX(3),foot*.50f,accent2());
+    // Keep the summary attached to the preview, including on right-docked
+    // menus. At high zoom drop rows before letting the card leave the screen.
+    if(!it.studioParts.empty()){
+        const float row=.032f, gapY=.007f;
+        const float start=base+foot+gapY;
+        const int room=int((screen-start-.01f)/row)-1;
+        const int count=int(it.studioParts.size());
+        const int lines=std::min({room,5,count});
+        if(lines>=1){
+            auto labelSize=std::min(.0155f,w*winAspect()*.063f);
+            rect(bx,start,w,row*(1+lines),0x15101EF8);
+            text(it.studioSummary,bx+pad,start+row*.54f,small,accent(),0);
+            const int n=int(std::count_if(it.studioParts.begin(),it.studioParts.end(),
+                [](auto& part){return part.second!="No match";}));
+            text(util::fmt("%d / %d",n,count),bx+w-pad,start+row*.54f,small,th::TextDim,2);
+            for(int i=0;i<lines;i++){
+                const float cy=start+row*(1.5f+i);
+                if(i%2==0)rect(bx,cy-row*.5f,w,row,0xFFFFFF0B);
+                if(i==lines-1 && count>lines){
+                    text(util::fmt("+ %d more",count-i),bx+pad,cy,small,th::TextDim,0);
+                    break;
+                }
+                const auto& part=it.studioParts[i];
+                auto color=part.second=="No match"?0xFCB885FFu:0x81E1BDFFu;
+                rect(bx+pad,cy-.005f,PX(3.f),.01f,color);
+                text(fit(part.first,.61f*w,labelSize),bx+pad+PX(11.f),cy,labelSize,0xFFF9F2FF,0);
+                text(part.second,bx+w-pad,cy,small,color,2);
+            }
+        }
+    }
     if(live) {
         auto label=title+(demo ? "  /  Concept" : it.galleryBase ? "  (base)" : "");
         text(fit(label,w-2*pad-PX(40),.018f),bx+pad,base+foot*.34f,.018f,0xFFF9F2FF,0);

@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.7
+# Mango Menu 1.1.0-beta.8
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -83,8 +83,20 @@ Open **Player → Physique** as Jason or Lucia. Check the character name in the 
 * In **Weapons → Modify in Store** choose **Equipped Weapon** or a model. You can also press **Right** on a weapon under **Give Weapons**.
 * Mango asks the game for compatible parts. Select a row to toggle a part in your draft. If only a part ID is available, press **Right** on it to set a local name. A named optic, suppressor, magazine or light can change the illustrated model. The real appearance depends on the equipped weapon.
 * **Apply & Inspect** equips the weapon and checks the fitted parts. Equipping can replace a carried weapon. Turn on **Live Inspect** for immediate changes to that equipped weapon. It starts off each time you open the workbench. **Read Equipped** replaces the draft with the currently fitted parts. **Clear Selection** removes them immediately only in live mode.
-* **Save As...** creates a named preset. **Add to Favorites** saves the current selection and stars it. From **Accessory Presets** or **Favorite Presets**, press **Enter** to equip or **Right** to edit, update, unstar or delete. A preset controls one weapon. **Loadouts** still controls your inventory.
+* **Save As...** creates a named preset. **Add to Favorites** saves the current selection and stars it. From **Accessory Presets** or **Favorite Presets**, press **Enter** to equip or **Right** to edit, update, unstar or delete. Use **Mod All Weapons** to reuse a setup across models. **Loadouts** controls your inventory.
 * Unsupported weapons show **No accessories**. An incompatible combination may be rejected. Mango checks the result and tries to put the previous parts back if application fails.
+
+### Mod All Weapons
+
+1. Open **Weapons → Mod All Weapons**. Use **Copy From** to select the equipped weapon, a favorite or a saved preset. To use unsaved parts, choose **Copy to All** at the workbench.
+2. Keep **Add Only** to preserve existing parts and add compatible ones. **Match Setup** removes other parts and skips guns that cannot take the whole setup.
+3. Choose **Carried** for the current wheel or **Carried + Future** to also fit compatible weapons drawn later this session.
+4. Highlight a weapon to see which parts fit. **Enter** excludes or includes that model. **Right** opens **Match Parts** to pick an equivalent, skip a part or reset to automatic matching. These choices affect this setup only.
+5. Press **Apply Mods** and let Mango cycle through your weapons. It tries to return to the original weapon. A game rejection or an interrupted draw can leave a weapon unchanged. Check each result.
+
+Automatic matching uses identical component IDs first. If two IDs differ, name the equivalent parts identically in the workbench. A name must be unique on the target. An ambiguous name, a duplicate or an unsupported part will not be added twice or guessed. **Refresh Weapons** reads the wheel again and discards the current review.
+
+**Stop Auto-Fit** stops future applications. **Undo Last Batch** stops Auto-Fit and tries to restore the previous parts on weapons you still carry with the same character. Later manual changes are preserved. Starting another batch replaces that undo point. These controls are session-only. Keep a separate save, since the game can save changes to weapons.
 
 ### Vehicles
 

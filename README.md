@@ -31,7 +31,7 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | --- | --- |
 | Player | Health, armor, flight, physique, strength, stamina, wanted level, money and character profiles |
 | Vehicles | Model search, spawning, part previews, repairs and favorites |
-| Weapons | Inventory, ammo, loadouts and favorite accessory presets |
+| Weapons | Inventory, ammo, loadouts, presets and Mod All Weapons |
 | World | Time, weather, teleportation and free camera |
 | Settings | Appearance, controls and detailed help |
 
@@ -55,6 +55,12 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 </p>
 
 *Offline shop previews with simulated parts. Concept models illustrate a family. Inspect your actual build in game.*
+
+**Weapons → Mod All Weapons** copies a setup to compatible guns. Choose a favorite or use **Copy to All** at the workbench. Highlight each gun to check compatibility. Press **Enter** to include or exclude it, or **Right** to select equivalent parts. [Fit modes, Auto-Fit and undo](INSTALL.md#mod-all-weapons).
+
+<p align="center">
+  <img src="docs/mod-all.png" width="92%" alt="Mod All Weapons preview showing one compatible part and one unmatched optic in the offline simulator">
+</p>
 
 **Vehicles → Car Hack** automates access to the car you enter or spawn before Chapter 3. Turn it on with Enter. The [shared switch](INSTALL.md#car-hack) replaces Auto Unlock and No Key Needed. It starts off in the public build.
 

@@ -48,10 +48,36 @@ VH_API unsigned testCare(){unsigned mask=care;care=0;return mask;}
 // Model inventory and two independent copies of one vehicle for store tests.
 // Exercise the same cell layout used by the public ViceHook API.
 static uint32_t equipped=0, fitted=0, carPaint=0x100;
+// Different catalogs, two local IDs for a suppressor, one partial match.
+// A carried slot can become unavailable between preview and application.
+static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687};
+static unsigned slot(uint32_t hash){
+    for(unsigned i=0;i<4;i++)if(wheel[i]==hash)return i;
+    return 4;
+}
+static uint32_t arms[5]={}, carriedMask=0, draws=0, writes=0, character=12;
+static bool blockDraw=false;
+static void drawItem(uint32_t hash){
+    arms[slot(equipped)]=fitted;
+    equipped=hash;fitted=arms[slot(hash)];
+}
 static uint64_t testModel=0;
 VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==1){equipped=uint32_t(value);fitted=0;}
     if(op==2){testModel=value;carPaint=0x100;}
+    if(op==3){
+        carriedMask=uint32_t(value);draws=writes=0;blockDraw=false;character=12;
+        arms[0]=3;arms[1]=16;arms[2]=arms[3]=0;equipped=wheel[0];fitted=arms[0];
+    }
+    if(op==4 && value<4)return equipped==wheel[value]?fitted:arms[value];
+    if(op==5 && value<4)drawItem(wheel[value]);
+    if(op==6)return equipped;
+    if(op==7)return draws;
+    if(op==8)carriedMask=uint32_t(value);
+    if(op==9)fitted=uint32_t(value);
+    if(op==10)character=uint32_t(value);
+    if(op==11)return writes;
+    if(op==12)blockDraw=value!=0;
     return fitted;
 }
 // Distinct protagonist ranks behind one shared handle. The game can reuse
@@ -102,24 +128,35 @@ VH_API uint64_t* nativeCall(){
         *reinterpret_cast<int*>(args[2])=73;
         *reinterpret_cast<int*>(args[3])=26;r[0]=1;
     }
+    if(carriedMask && args[0]==42){
+        if(current==0x6DEF2C9A2589560Cull)r[0]=character;
+        if(current==0x2BD74AAD0D65E791ull)r[0]=(carriedMask>>slot(uint32_t(args[2])))&1;
+        if(current==0xAB6883F352096D4Dull){
+            ++draws;
+            if(!blockDraw && (carriedMask&(1u<<slot(uint32_t(args[2])))))drawItem(uint32_t(args[2]));
+        }
+    }
     if(equipped){
         if(current==0x465FE2ABC5781BB4ull && args[0]==42){*reinterpret_cast<uint64_t*>(args[2])=equipped;r[0]=1;}
         if(current==0x650F4A03C4C6F56Cull && args[0]==42)r[0]=333;
         if(current==0xD1F0E9882BD42914ull && args[0]==333)r[0]=1;
-        if(current==0xEA6BBD45D8A1E164ull && args[0]==equipped){
+        if(current==0xEA6BBD45D8A1E164ull && (args[0]==equipped || (carriedMask && slot(uint32_t(args[0]))<3))){
             auto list=*reinterpret_cast<uint64_t**>(args[1]);
             if(!list || list[1]>>32<3 || list[2]!=8) return r;
-            list[1]|=3;list[5]=1;list[6]=2;list[7]=4;r[0]=1;
+            if(carriedMask && args[0]==wheel[1]){list[1]|=3;list[5]=8;list[6]=2;list[7]=16;}
+            else if(carriedMask && args[0]==wheel[2]){list[1]|=1;list[5]=1;}
+            else {list[1]|=3;list[5]=1;list[6]=2;list[7]=4;}
+            r[0]=1;
         }
         if(args[0]==333){
             if(current==0x0BBE7D0D80981DB3ull)r[0]=(fitted&args[2])!=0;
-            if(current==0x097C22FBD51D88D4ull){fitted&=~uint32_t(args[2]);r[0]=1;}
+            if(current==0x097C22FBD51D88D4ull){++writes;fitted&=~uint32_t(args[2]);r[0]=1;}
             if(current==0x7EB4D8252084C7E1ull){
                 auto list=reinterpret_cast<uint64_t*>(args[2]);
                 if(!list || uint32_t(list[1])>40 || list[2]!=8)return r;
                 for(uint32_t i=0;i<uint32_t(list[1]);i++){
                     if(list[i+5]==4)return r; // Deliberate partial rejection
-                    fitted|=uint32_t(list[i+5]);
+                    ++writes;fitted|=uint32_t(list[i+5]);
                 }
                 r[0]=1;
             }
@@ -193,7 +230,10 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
     WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
-    if(wcsstr(file,L"Workbench") || wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
+    if(wcsstr(file,L"Workbench"))area={26,33,1214,751};
+    if(wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
+    if(wcsstr(file,L"ModAll"))area={26,33,1214,637};
+    if(wcsstr(file,L"ModAllParts"))area={26,33,1214,588};
     if (wcsstr(file,L"Physique")) area={26,33,550,748};
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};

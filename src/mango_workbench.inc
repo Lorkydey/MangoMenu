@@ -87,8 +87,11 @@ int bench=-1,saved=-1,stars=-1,choose=-1,editId=0;
 Preset draft;
 bool live=false;
 Parts available;
+namespace multi { bool locked(); void manualEdit(uint32_t hash); }
 void apply(Preset p) {
+    if(multi::locked())return;
     auto run=[p]{
+        multi::manualEdit(p.weapon);
         util::notify(fit(p)?"Attachments fitted":"Setup refused. Check the equipped weapon.");
     };
     if(held(p.weapon).valid()){run();return;}
@@ -183,13 +186,16 @@ void art(ui::Item& row,const Preset& p) {
         auto n=util::lower(label(id));
         auto has=[&](const char* q){return n.find(q)!=n.npos;};
         if(has("suppress")||has("silenc")||has("muzzle"))row.studioFlags|=1;
-        if(has("scope")||has("sight")||has("optic"))row.studioFlags|=2;
+        if(has("scope")||has("sight")||has("optic")||has("reflex"))row.studioFlags|=2;
         if(has("mag")||has("clip")||has("chargeur"))row.studioFlags|=4;
         if(has("light")||has("laser")||has("grip")||has("lampe"))row.studioFlags|=8;
     }
     row.studioDemo=row.studioFlags!=0;
 }
+#include "mango_weapon_batch.inc"
+
 void open(uint32_t hash,int id=0) {
+    if(multi::locked())return;
     validate();reload();
     if(!find(hash))return util::notify("Equip a weapon first");
     available=catalog(hash);editId=id;live=false;
@@ -209,6 +215,10 @@ void deletePreset() {
     if(commit()){editId=0;draft.favorite=false;ui::pop();}
 }
 void buildBench(ui::Menu& m) {
+    if(multi::batch.running){
+        m.info("Fitting weapons","Finish the batch before changing a part.");
+        m.link("View Progress",multi::page,"View or cancel the current batch.");return;
+    }
     m.title=shownName(draft.weapon);
     if(available.empty()){
         m.info("No accessories","No supported parts reported for this weapon.");
@@ -218,6 +228,7 @@ void buildBench(ui::Menu& m) {
     }
     m.action("Apply & Inspect","Equip this build. May replace a carried weapon.",[]{apply(draft);})
         .val([]{return util::fmt("%zu selected",draft.parts.size());});
+    m.link("Copy to All",multi::page,"Preview this setup across your weapons.",[]{multi::resetReview(true);});
     m.toggle("Live Inspect",&live,"Try each selection immediately on the equipped weapon.",[]{
         if(live && (!held(draft.weapon).valid() || !fit(draft))){
             live=false;
@@ -285,7 +296,11 @@ void setup() {
     choose=ui::create("Modify in Store","weapon_store");
     saved=ui::create("Accessory Presets","weapon_presets");
     stars=ui::create("Favorite Presets","weapon_favorites");
-    for(auto id:{bench,choose,saved,stars})ui::get(id).remember=false;
+    multi::page=ui::create("Mod All Weapons","weapon_all");
+    ui::get(multi::page).rebuild=multi::build;
+    multi::matchPage=ui::create("Match Parts","weapon_matches");
+    ui::get(multi::matchPage).rebuild=multi::buildMatches;
+    for(auto id:{bench,choose,saved,stars,multi::page,multi::matchPage})ui::get(id).remember=false;
     ui::get(bench).rebuild=buildBench;
     ui::get(saved).rebuild=[](ui::Menu& m){buildList(m,false);};
     ui::get(stars).rebuild=[](ui::Menu& m){buildList(m,true);};

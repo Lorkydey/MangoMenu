@@ -207,6 +207,143 @@ static ui::Item byName(const std::string& key) {
     for(const auto& row:ui::get(ui::currentMenu()).items)if(row.key==key)return row;
     puts(key.c_str());assert(false);return {};
 }
+static void checkModAll(int weaponsPage){
+    const auto ini=util::dataDir()+L"weapon_presets.ini";
+    auto library=[](bool duplicate){
+        return std::string("alias.00000001=Suppressor\nalias.00000002=Optic\nalias.00000004=Laser\n"
+                           "alias.00000008=Suppressor\npreset.1=63701876|0|Invalid|ABCD1234\n"
+                           "preset.2=63701876|1|Silent|00000001,00000002\n")+
+               (duplicate?"alias.00000010=Suppressor\n":"alias.00000010=Reflex\n");
+    };
+    assert(util::writeFile(ini,library(false)));
+    auto advance=[](int n=40){for(int i=0;i<n;++i){t+=.1;weapons::tick(t);}};
+    auto fitted=[](unsigned i){return testStore(4,i);};
+    auto open=[&]{
+        ui::push(weaponsPage);
+        auto link=byName("Mod All Weapons");assert(link.fn);link.fn();ui::push(link.target);
+    };
+    auto back=[]{ui::pop();ui::pop();};
+    testStore(3,15);
+    open();
+    assert(byName("Copy From").opts[1]=="Fav / Silent");
+    assert(byName("Apply Mods").value()=="3 ready");
+    assert(byName("Duke 1922").value()=="2 / 2 fit");
+    assert(byName("Fairview Kalinga .50").value()=="2 / 2 fit");
+    assert(byName("Girardi ES9").value()=="1 / 2 fit");
+    assert(byName("Girardi ES9").studioParts[1].second=="No match");
+    tap(VK_RIGHT);tap(VK_RIGHT);
+    assert(byName("Setup unavailable").type==ui::Type::Info);
+    tap(VK_LEFT);tap(VK_DOWN);tap(VK_RIGHT);
+    assert(byName("Apply Mods").value()=="2 ready");
+    assert(byName("Girardi ES9").value()=="Partial only");
+    tap(VK_LEFT);tap(VK_DOWN);tap(VK_DOWN);
+    capture(L"ModAll");assert(testInBounds());
+    tap(VK_DOWN);tap(VK_DOWN);tap(VK_DOWN);
+    capture(L"ModAllMatch");assert(testInBounds());
+    tap(VK_RETURN);assert(byName("Girardi ES9").value()=="Excluded");
+    assert(byName("Apply Mods").value()=="2 ready");
+    tap(VK_RETURN);assert(byName("Apply Mods").value()=="3 ready");
+    tap(VK_UP);tap(VK_UP);tap(VK_UP);
+    assert(!testStore(7,0) && !testStore(11,0));
+    tap(VK_RETURN);advance();
+    assert(fitted(0)==3 && fitted(1)==26 && fitted(2)==1 && !fitted(3));
+    assert(testStore(6,0)==0x63701876 && testStore(7,0)==3);
+    auto writes=testStore(11,0);advance();assert(testStore(11,0)==writes);
+    assert(byName("Undo Last Batch").value()=="2 saved");
+    testStore(5,2);testStore(9,0);
+    byName("Undo Last Batch").fn();advance();
+    assert(fitted(1)==16 && !fitted(2) && testStore(6,0)==0x362C337E);
+    assert(byName("Girardi ES9").value()=="Unchanged");
+    back();
+    puts("PASS Mod All review, keyboard, exact vs partial, exclusions, alias matching, initial draw and guarded undo");
+
+    // Workbench path. Applying a strict match removes extra parts only on
+    // complete targets. A newly carried gun must be drawn before Auto-Fit.
+    testStore(3,15);
+    ui::push(mangoTarget(weaponsPage,"Modify in Store"));
+    byName("Equipped Weapon").fn();
+    auto copy=byName("Copy to All");copy.fn();ui::push(copy.target);
+    assert(byName("Copy From").opts.front()=="Workbench");
+    tap(VK_DOWN);tap(VK_RIGHT);byName("Apply Mods").fn();advance();
+    assert(fitted(1)==10 && !fitted(2));
+    byName("Undo Last Batch").fn();advance();
+    assert(fitted(1)==16);
+    ui::pop();ui::pop();ui::pop();
+    testStore(3,3);open();
+    tap(VK_DOWN);tap(VK_DOWN);tap(VK_RIGHT);
+    assert(*byName("Apply To").i==1);
+    capture(L"ModAllFuture");assert(testInBounds());
+    byName("Apply Mods").fn();advance();
+    assert(byName("Stop Auto-Fit").fn && fitted(1)==26);
+    testStore(8,15);testStore(5,2);advance(10);
+    assert(fitted(2)==1);
+    testStore(9,0);advance();assert(fitted(2)==0);
+    byName("Stop Auto-Fit").fn();testStore(5,0);advance();testStore(5,2);advance();
+    assert(!fitted(2));
+    back();
+    puts("PASS Mod All workbench, strict replacement, auto-fit on draw only, stop and no continuous writes");
+
+    testStore(3,15);open();
+    for(int row=0;row<5;++row)tap(VK_DOWN);
+    tap(VK_RIGHT);
+    assert(ui::get(ui::currentMenu()).title=="Match Parts");
+    tap(VK_DOWN);tap(VK_LEFT); // Replace Optic with the last supported part.
+    assert(*byName("Optic").i==4);
+    assert(byName("Optic").studioParts[1].second=="Custom");
+    capture(L"ModAllParts");assert(testInBounds());
+    tap(VK_RETURN);
+    assert(byName("Fairview Kalinga .50").studioParts[1].second=="Custom");
+    assert(!testStore(11,0));
+    byName("Apply Mods").fn();advance();
+    assert(fitted(1)==24 && fitted(2)==1);
+    byName("Fairview Kalinga .50").onRight();
+    byName("Reset Matches").fn();
+    assert(*byName("Optic").i==0);
+    tap(VK_RIGHT);tap(VK_BACK);
+    assert(byName("Fairview Kalinga .50").value()=="1 / 2 fit");
+    byName("Apply Mods").fn();advance();
+    assert(fitted(1)==26);
+    back();
+    puts("PASS Mod All manual equivalents, preview without writes, reset and skip");
+
+    assert(util::writeFile(ini,library(true)));
+    testStore(3,15);open();
+    assert(byName("Fairview Kalinga .50").value()=="1 / 2 fit");
+    byName("Apply Mods").fn();advance(4);
+    byName("Cancel").fn();advance();
+    assert(testStore(6,0)==0x63701876 && !testStore(11,0));
+    byName("Apply Mods").fn();advance();
+    assert(fitted(1)==18); // ambiguous local aliases must never be guessed
+    back();
+    testStore(3,15);open();
+    testStore(8,11);testStore(12,1);
+    byName("Apply Mods").fn();advance();
+    assert(!testStore(11,0) && byName("Fairview Kalinga .50").value()=="Skipped");
+    back();
+    testStore(3,15);open();
+    byName("Apply Mods").fn();advance(4);
+    testStore(10,13);advance();
+    assert(!testStore(11,0));
+    back();
+    // A native can partially apply an invalid combination before rejecting it.
+    assert(util::writeFile(ini,"preset.1=63701876|0|Rejected|00000002,00000004\n"));
+    testStore(3,15);testStore(9,1);open();tap(VK_RIGHT);
+    tap(VK_DOWN);tap(VK_RIGHT);
+    assert(byName("Apply Mods").value()=="1 ready");
+    byName("Apply Mods").fn();advance();
+    assert(fitted(0)==1 && fitted(1)==16 && !fitted(2) && testStore(11,0)>0);
+    assert(byName("Duke 1922").value()=="Refused");
+    back();
+    assert(util::writeFile(ini,"# no presets\n"));
+    testStore(3,15);testStore(9,0);open();
+    assert(byName("No parts selected").type==ui::Type::Info);
+    assert(byName("Choose a Weapon").type==ui::Type::Link && !testStore(11,0));
+    back();
+    puts("PASS Mod All post-write rejection, rollback, empty setup and store shortcut");
+    testStore(8,0);testStore(1,0);
+    assert(util::writeFile(ini,"# offline fixture\n"));
+    puts("PASS Mod All cancellation, ambiguous names, disappeared target, timeout and character change");
+}
 static void checkStore(int garage,int weapons) {
     assert(ui::settings.previews && ui::settings.orbit);
     const auto ini=util::dataDir()+L"weapon_presets.ini";
@@ -398,6 +535,7 @@ int main(){
     assert(quick.items[3].b==ui::get(inventory).items[2].b);
     assert(quick.items[1].b==&player::state().god);
     checkStore(home.items.at(1).target,inventory);
+    checkModAll(inventory);
     capture(L"Accueil");
     tap(VK_UP);assert(ui::currentMenu()==0);capture(L"Signature");
     tap(VK_RETURN);assert(ui::currentMenu()==home.items.back().target);

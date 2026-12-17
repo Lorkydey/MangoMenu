@@ -210,6 +210,8 @@ struct Item {
     std::string mangoImage, mangoFamily, studioTitle;
     int studioPaint = -1, studioTrim = -1;
     unsigned studioFlags = 0;
+    std::string studioSummary;
+    std::vector<std::pair<std::string,std::string>> studioParts;
     uint32_t partSlot=0, partChoice=0;
     bool studioDemo = false;
     bool storeRow = false;

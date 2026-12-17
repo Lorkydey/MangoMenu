@@ -745,6 +745,11 @@ int buildMenu() {
 
     ui::get(id)
         .link("Modify in Store",workbench::choose,"Choose a weapon and preview accessories.")
+        .link("Mod All Weapons",workbench::multi::page,"Use one setup across your weapons.",[]{
+            if(!workbench::multi::batch.running)workbench::multi::resetReview(false);
+        }).val([]()->std::string{
+            return workbench::multi::batch.running?"Fitting":workbench::multi::future.enabled?"Auto-Fit":"";
+        })
         .link("Favorite Presets",workbench::stars,"Equip a favorite or edit with Right.")
         .link("Accessory Presets",workbench::saved,"All your saved builds.")
         .link("Loadouts", g_loadoutsMenu,
@@ -816,6 +821,7 @@ int buildMenu() {
 }
 
 void tick(double now) {
+    workbench::multi::tick(now);
     Ped p = game::me();
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
