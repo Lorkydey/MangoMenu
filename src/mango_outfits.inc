@@ -75,6 +75,7 @@ void wearSet(const MangoLook* look) {
 int buildMangoOutfits() {
     const int page = ui::create("Outfits", "mango_outfits");
     auto& m = ui::get(page);
+    closet::shortcut(m);
     for (const auto& look : mangoLooks) {
         m.action(look.name, look.description, [set = &look] { wearSet(set); });
         if (!validLook(look, 1) || !validLook(look, 0)) m.na();

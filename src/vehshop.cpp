@@ -140,7 +140,7 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 }
 
 // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
-struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; };
+struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; bool remember = true; };
 struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; };
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
@@ -447,12 +447,54 @@ bool g_bulletproof = false;
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
+using Look=std::vector<std::pair<uint32_t,uint32_t>>;
+void lookPart(ui::Item& row,uint32_t slot,uint32_t item) {
+    auto flag=[&](unsigned mask){if(item)row.studioFlags|=mask;else row.studioFlags&=~mask;};
+    switch(slot) {
+        case 0xFDB508CB: case 0x6111A819: case 0x45080836:
+            row.studioPaint=item?colourOf(item):-1;break;
+        case 0xE3BFB1AC: case 0x96853611: case 0x0EE0D415:
+            row.studioTrim=item?colourOf(item):-1;break;
+        case 0x75139CD6:case 0x1466F110:case 0x312AAB15:case 0x40C38113:
+        case 0xA008B82C:case 0x8ECA95B0:case 0xA6C3459D:flag(1);break;
+        case 0x975AC445:case 0x70CC453C:case 0x39D5E253:flag(2);break;
+        case 0x8CB81681:flag(4);break;
+    }
+}
+void decorateShop(ui::Menu& m) {
+    const auto& c=car(false);
+    if(!game::exists(c.v))return;
+    Look look;
+    for(uint32_t slot:{0xFDB508CBu,0xE3BFB1ACu,0x75139CD6u,0x8CB81681u}) {
+        if(c.readable && !hasSlot(slot))continue;
+        int64_t part=readSlot(c.v,slot);
+        if(part>0)look.emplace_back(slot,uint32_t(part));
+    }
+    ui::Item base;
+    studio(base,c.model,look);
+    for(auto& row:m.items) {
+        row.mangoImage=base.mangoImage;row.mangoFamily=base.mangoFamily;
+        row.studioTitle=base.studioTitle;
+        if(row.partSlot && row.label!=base.studioTitle)row.studioTitle+="  /  "+row.label;
+        row.storeRow=row.studioDemo=true;
+        row.studioPaint=base.studioPaint;
+        row.studioTrim=base.studioTrim;
+        row.studioFlags=base.studioFlags;
+        if(row.partSlot)lookPart(row,row.partSlot,row.partChoice);
+    }
+}
+void shopPage(ui::Menu& m,void(*build)(ui::Menu&)) {
+    build(m);
+    decorateShop(m);
+}
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
          if (v.valid()) fit(v, slot, item, anyPart);
      })
         .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+    m.items.back().partSlot=slot;
+    m.items.back().partChoice=item;
 }
 
 void buildSlot(ui::Menu& m) {
@@ -470,6 +512,8 @@ void buildSlot(ui::Menu& m) {
                 const Vehicle v = needCar();
                 if (v.valid()) fit(v, g_slot, own, true);
             });
+            m.items.back().partSlot=g_slot;
+            m.items.back().partChoice=own;
         }
     m.action("Remove", "Takes the part in this slot off, leaving the slot empty (some slots, like the body or the rims, "
              "need a part: the game may put one back).", [] {
@@ -477,6 +521,7 @@ void buildSlot(ui::Menu& m) {
          if (v.valid()) fit(v, g_slot, 0, false);
      })
         .val([] { return current(g_slot) == 0 ? i18n::tr("Empty") : std::string(); });
+    m.items.back().partSlot=g_slot;
     // Named parts first (in the game's order), then colours, then the model's own parts with no name in the game's files.
     std::vector<uint32_t> order = parts;
     std::stable_sort(order.begin(), order.end(), [](uint32_t a, uint32_t b) {
@@ -636,7 +681,9 @@ void buildRoot(ui::Menu& m) {
         m.info("vehicle_parts.txt is missing", "Copy Kerosene's whole data folder into mods\\Kerosene (not only Kerosene.asi): "
                "without it the Mod Shop can't name or group the parts.");
     m.info(carName(), c.readable ? util::fmt(i18n::tr("%zu slots read from the game.").c_str(), c.slots.size())
-                                 : i18n::tr("The parts list is read from the game: build 1.0.2.1 only."));
+                                 : i18n::tr("Limited part data. Only confirmed changes are saved."));
+    vsaved::favoriteRow(m);
+    m.link("Favorite Vehicles",vsaved::favoriteMenu(),"Browse saved builds or remove a favorite.");
     m.action("Full Upgrade", "The best engine, brakes, gearbox, suspension, intake and engine parts the game lists for this "
              "vehicle (the highest stage or level by name). The looks stay as they are.", [] { fullUpgrade(); })
         .action("Back to Stock", "Puts back every part Kerosene changed on this vehicle (the last six vehicles you changed).",
@@ -698,6 +745,15 @@ int64_t readSlot(const Vehicle& v, uint32_t slot) {
     return r == slot ? -1 : int64_t(r);
 }
 
+void studio(ui::Item& row,uint64_t key,const Look& parts) {
+    const auto* model=models::find(models::VEHICLES,key);
+    if(!model)return;
+    row.mangoImage="cars/"+util::lower(model->name);
+    row.mangoFamily=model->category;
+    row.studioTitle=models::vehicleName(*model);
+    for(auto p:parts)if(p.second)lookPart(row,p.first,p.second);
+    row.studioDemo=!parts.empty();
+}
 void forgetCar() { g_info = InfoCache{}; }
 
 void beginBatch(const std::string& what) { g_batches.push_back({g_openBatch = g_nextBatch++, what, 0, 0, 0}); }
@@ -707,7 +763,7 @@ void endBatch() {
     g_openBatch = 0;
 }
 
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool remember) {
     if (!game::exists(v)) return;
     const int64_t cur = readSlot(v, slot);
     if (cur == int64_t(item)) return;
@@ -720,27 +776,27 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     }
     util::log("mod shop: %s %s: %08llX -> %08X (%s)", slotName(slot).c_str(), item ? partName(item).c_str() : "off",
               (unsigned long long)(cur < 0 ? 0 : cur), item, added ? "the game's add" : item ? "fit native" : "removed");
-    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch});
+    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch, remember});
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
 }
 
 int buildMenu() {
     if (g_root >= 0) return g_root;
-    g_root = ui::create("Mod Shop", "vehicle_shop");
-    g_groupPage = ui::create("Mod Shop", "vehicle_shop");
+    g_root = ui::create("Modify in Store", "vehicle_shop");
+    g_groupPage = ui::create("Modify in Store", "vehicle_shop");
     g_slotPage = ui::create("Slot", "vehicle_shop");
     g_moreParts = ui::create("Parts for This Vehicle", "vehicle_shop");
     g_everyPart = ui::create("Every Part in the Game", "vehicle_shop");
     g_wheels = ui::create("Wheels & Tires", "vehicle_wheels");
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
-    ui::get(g_root).rebuild = buildRoot;
-    ui::get(g_groupPage).rebuild = buildGroup;
-    ui::get(g_slotPage).rebuild = buildSlot;
-    ui::get(g_moreParts).rebuild = buildMoreParts;
-    ui::get(g_everyPart).rebuild = buildEveryPart;
-    ui::get(g_wheels).rebuild = buildWheels;
+    ui::get(g_root).rebuild = [](ui::Menu& m){shopPage(m,buildRoot);};
+    ui::get(g_groupPage).rebuild = [](ui::Menu& m){shopPage(m,buildGroup);};
+    ui::get(g_slotPage).rebuild = [](ui::Menu& m){shopPage(m,buildSlot);};
+    ui::get(g_moreParts).rebuild = [](ui::Menu& m){shopPage(m,buildMoreParts);};
+    ui::get(g_everyPart).rebuild = [](ui::Menu& m){shopPage(m,buildEveryPart);};
+    ui::get(g_wheels).rebuild = [](ui::Menu& m){shopPage(m,buildWheels);};
     return g_root;
 }
 
@@ -762,6 +818,7 @@ void tick(double now) {
             if (ui::isOpen() && ui::currentMenu() == g_everyPart) ui::refresh();
         }
     }
+    static std::vector<Vehicle> dirty;
     for (size_t i = 0; i < g_pending.size();) {
         Pending& p = g_pending[i];
         if (now < p.at) { ++i; continue; }
@@ -788,9 +845,26 @@ void tick(double now) {
                 util::notify("The game didn't take %s on this vehicle (some parts and vehicles can't be changed)", partName(p.item).c_str());
             }
         }
+        if(took && got>=0 && p.remember && std::find(dirty.begin(),dirty.end(),p.v)==dirty.end())
+            dirty.push_back(p.v);
         finish(p.batch, took);
         g_pending.erase(g_pending.begin() + long(i));
         if (ui::isOpen()) g_cur.at = 0;
+    }
+    // One capture after the last result of a batch, never during restoration.
+    for(size_t i=0;i<dirty.size();) {
+        auto car=dirty[i];
+        if(std::any_of(g_pending.begin(),g_pending.end(),[&](const Pending& p){return p.v==car;})) {++i;continue;}
+        vsaved::shopChanged(car);
+        if(ui::isOpen() && g_car.v==car && game::exists(car)) {
+            const int page=ui::currentMenu();
+            if(page==g_root || page==g_groupPage || page==g_slotPage || page==g_moreParts ||
+               page==g_everyPart || page==g_wheels) {
+                // Re-read the swatch without re-sorting the catalog or moving the cursor.
+                decorateShop(ui::get(page));
+            }
+        }
+        dirty.erase(dirty.begin()+i);
     }
     // Bulletproof Tires, on whatever you drive (twice a second).
     static double s_next = 0;

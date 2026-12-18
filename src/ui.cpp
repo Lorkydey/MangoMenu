@@ -9,7 +9,7 @@
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include "mango_credit.h"
-#include "mango_scene.h"
+#include "mango_models.h"
 #include <cstring>
 #include <iterator>
 #include <sstream>
@@ -2512,10 +2512,10 @@ void drawMenu() {
     std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
     // Compact hints for browsing. Keep the detailed help available in Settings.
     if (!settings.fullHelp && cur) {
-        if (!cur->mangoImage.empty()) {
+        if (!cur->storeRow && !cur->mangoImage.empty() && cur->mangoImage.rfind("groups/",0)!=0) {
             desc = cur->mangoImage.rfind("cars/",0)==0 ?
                 (cur->onRight ? "Enter to spawn. Right for versions." : "Spawn this version.") :
-                "Equip this item. A full slot gets replaced.";
+                "Enter to equip. Right to modify in store.";
         } else if (cur->key=="Noclip") {
             desc=keyName(hotkey(Hotkey::Noclip))+" Fly   •   Space up   •   Ctrl down   •   Shift boost";
         } else if (desc.size()>65) {

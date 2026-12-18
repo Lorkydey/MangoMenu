@@ -28,7 +28,46 @@ VH_API void logLine(const char* line){puts(line);}
 VH_API void* getGameBase(){return nullptr;}
 VH_API BOOL nativeExists(uint64_t){return TRUE;}
 VH_API BOOL spawnObject(uint64_t,Vector3,Object*){return FALSE;}
-VH_API BOOL spawnVehicle(uint64_t,Vector3,float,Vehicle*){return FALSE;}
+// A street, a mission car, one ambient car, and a tiny aircraft pool. Game-free.
+struct Street {
+    uint64_t key=0;
+    int height=0;
+    bool shooting=false, swing=false, lost=false, taken=false, useJet=false;
+    int made=0, live=0, launches=0, blasts=0, lights=0, pushes=0, wrong=0, deleted=0;
+    bool planes[32]={};
+    void (*duringCreate)()=nullptr;
+} street;
+VH_API int testStreet(int op,uint64_t value){
+    auto& s=street;
+    switch(op){
+    case 0: s=Street{};s.key=value;break;
+    case 1: s.shooting=value!=0;break;
+    case 2: return s.made;
+    case 3: return s.live;
+    case 4: return s.launches;
+    case 5: return s.blasts;
+    case 6: return s.lights;
+    case 7: return s.pushes;
+    case 8: return s.wrong;
+    case 9: s.swing=value!=0;break;
+    case 10: s.lost=value!=0;break;
+    case 11: s.duringCreate=reinterpret_cast<void(*)()>(value);break;
+    case 12: s.taken=value!=0;break;
+    case 13: s.useJet=value!=0;break;
+    case 14: return s.deleted;
+    case 15: s.height=int(value);break;
+    }
+    return 0;
+}
+VH_API BOOL spawnVehicle(uint64_t key,Vector3 pos,float,Vehicle* out){
+    auto& s=street;
+    if(!s.key || key!=s.key || s.made>=32)return FALSE;
+    if(pos.y<13.f || pos.z<1.f || s.live>=5)++s.wrong;
+    *out=Vehicle{500u+unsigned(s.made),0};
+    s.planes[s.made++]=true;++s.live;
+    if(s.duringCreate)s.duringCreate();
+    return TRUE;
+}
 VH_API BOOL spawnPed(uint64_t,Vector3,float,Ped*){return FALSE;}
 static uint64_t current=0,args[32]={}; static unsigned argcells=0;
 VH_API void nativeInit(uint64_t id){ current=id; argcells=0; }
@@ -45,10 +84,122 @@ VH_API unsigned testCar(unsigned phase) {
 VH_API uint32_t testTime(int id) {return id==0?clockHour:weatherHash;}
 static unsigned care=0;
 VH_API unsigned testCare(){unsigned mask=care;care=0;return mask;}
+// Model inventory and two independent copies of one vehicle for store tests.
+// Exercise the same cell layout used by the public ViceHook API.
+static uint32_t equipped=0, fitted=0, carPaint=0x100;
+// Different catalogs, two local IDs for a suppressor, one partial match.
+// A carried slot can become unavailable between preview and application.
+static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687};
+static unsigned slot(uint32_t hash){
+    for(unsigned i=0;i<4;i++)if(wheel[i]==hash)return i;
+    return 4;
+}
+static uint32_t arms[5]={}, carriedMask=0, draws=0, writes=0, character=12;
+static bool blockDraw=false;
+static void drawItem(uint32_t hash){
+    arms[slot(equipped)]=fitted;
+    equipped=hash;fitted=arms[slot(hash)];
+}
+static uint64_t testModel=0;
+VH_API uint32_t testStore(unsigned op,uint64_t value){
+    if(op==1){equipped=uint32_t(value);fitted=0;}
+    if(op==2){testModel=value;carPaint=0x100;}
+    if(op==3){
+        carriedMask=uint32_t(value);draws=writes=0;blockDraw=false;character=12;
+        arms[0]=3;arms[1]=16;arms[2]=arms[3]=0;equipped=wheel[0];fitted=arms[0];
+    }
+    if(op==4 && value<4)return equipped==wheel[value]?fitted:arms[value];
+    if(op==5 && value<4)drawItem(wheel[value]);
+    if(op==6)return equipped;
+    if(op==7)return draws;
+    if(op==8)carriedMask=uint32_t(value);
+    if(op==9)fitted=uint32_t(value);
+    if(op==10)character=uint32_t(value);
+    if(op==11)return writes;
+    if(op==12)blockDraw=value!=0;
+    return fitted;
+}
+// Distinct protagonist ranks behind one shared handle. The game can reuse
+// that handle, so tests must catch callbacks that still point at an old row.
+static int story=-1, ranks[2][21]{};
+static unsigned rankWrites=0;
+VH_API int testRank(int player,int attr,int value) {
+    if(attr==-1){story=player;return 0;}
+    if(attr==-2)return int(rankWrites);
+    if(player<0 || player>1 || attr<0 || attr>20)return -1;
+    if(value>=0)ranks[player][attr]=value;
+    return ranks[player][attr];
+}
+// An isolated story inventory with one shirt and a body item. Reuse the
+// player handle on a character switch, as in the other story fixtures.
+static int closetSex=-1;
+static unsigned wardrobeWrites=0;
+VH_API unsigned testCloset(int sex){
+    if(sex!=-2)closetSex=sex;
+    return wardrobeWrites;
+}
+static void closetCall(uint64_t* r){
+    if(closetSex<0)return;
+    const bool male=closetSex!=0;
+    uint32_t owner=male?0x072B3FF4u:0xD058819Fu;
+    if(current==0xCFF4391AEED220A9ull && args[0]==owner)r[0]=61;
+    if(current==0x9351E011CE38F58Eull && args[0]==61)r[0]=42;
+    if(current==0xE14D40F7F7B2B95Dull && args[0]==42)r[0]=owner;
+    if(current==0x8B7745B99260A055ull && args[0]==42)r[0]=male;
+    if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=21;
+    if(current==0x7AD89F2F8CBCEE1Dull || current==0xF6B90B9A3B4F8493ull)++wardrobeWrites;
+    if(args[0]!=21)return;
+    if(current==0xE7A37576779202C1ull && args[2]==0x350BCC77){
+        *reinterpret_cast<uint64_t*>(args[4])=13;r[0]=1;
+    }
+    const bool child=current==0xD4C7C4BB3265B7A0ull;
+    if(!child && current!=0x3B546F7668FF1710ull)return;
+    uint64_t id=*reinterpret_cast<const uint64_t*>(args[1]);
+    if(child){
+        if(id==13 && closetSex==2 && args[2]==1)return;
+        id+=1+args[2];
+    }
+    auto* out=reinterpret_cast<uint32_t*>(args[child?3:2]);
+    out[0]=uint32_t(id);
+    if(id>11)out[5]=uint32_t(id-1);
+    if(id==11)out[14]=1;
+    else if(id==12){out[4]=0x4F31C2D3;out[14]=1;}
+    else if(id==13){out[4]=0x350BCC77;out[9]=0x3DABBFA7;out[14]=2;}
+    else if(id==14)out[4]=male?0x28B9713F:0xF31883A7;
+    else if(id==15){out[4]=male?0x5A25A67E:0xEE8FED89;out[10]=1;}
+    else return;
+    r[0]=1;
+}
+// The story ability accepts only capped charges. Capacity changes by rank.
+static int focusCap=13, focusValue=4, focusCalls=0;
+VH_API int testFocus(int cap,int value){
+    if(cap>=0){focusCap=cap;focusValue=value;focusCalls=0;}
+    return cap==-2?focusCalls:focusValue;
+}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
+    closetCall(r);
+    if(args[0]==42 && args[2]==0){
+        if(current==0xA062B76B21937A68ull)r[0]=focusCap>0;
+        if(current==0xCB46515410D66217ull){
+            float value=float(focusValue);memcpy(r,&value,sizeof(value));
+        }
+        if(current==0x8C63A2329E25363Cull){
+            ++focusCalls;
+            float amount=0;memcpy(&amount,&args[3],sizeof(amount));
+            if(focusCap>0 && amount==100.f && args[4]==1 && !args[5] && focusValue>=0)
+                focusValue=std::min(focusCap,focusValue+7);
+        }
+    }
     if(current==0x6471F11FF69D8A77ull)r[0]=42;
+    if(story>=0 && story<=1 && args[0]==42 && args[2]<=20) {
+        if(current==0xD6FBF21F5B371DC1ull)r[0]=ranks[story][args[2]];
+        if(current==0xA2B82B1AA25ED1FDull) {
+            ++rankWrites;
+            if(args[3]<=10 && args[2]!=2)ranks[story][args[2]]=int(args[3]);
+        }
+    }
     if(current==0xB7CB1BED799F158Eull)r[0]=1;
     if(args[0]==42) {
         if(current==0x597BAD5A9A7A26AAull) care|=1;
@@ -65,6 +216,50 @@ VH_API uint64_t* nativeCall(){
     if(current==0xD1F0E9882BD42914ull)
         r[0]=args[0]==42 || (args[0]==100 && carPhase && carPhase!=4) || args[0]==101;
     if(current==0xA8DDB87144F9D4D4ull)r[0]=(carPhase==1);
+    if(testModel && (args[0]==100 || args[0]==101)){
+        if(current==0x6DEF2C9A2589560Cull)r[0]=testModel;
+        if(current==0x5F92584040AFFA8Bull)r[0]=args[2]==0xFDB508CB?carPaint:0;
+        if(current==0xF8D9720AB9633C40ull && args[2]!=0xBAD)carPaint=uint32_t(args[2]);
+    }
+    if(current==0xCC9674C536710C5Cull && args[0]==0x100){
+        *reinterpret_cast<int*>(args[1])=230;
+        *reinterpret_cast<int*>(args[2])=73;
+        *reinterpret_cast<int*>(args[3])=26;r[0]=1;
+    }
+    if(carriedMask && args[0]==42){
+        if(current==0x6DEF2C9A2589560Cull)r[0]=character;
+        if(current==0x2BD74AAD0D65E791ull)r[0]=(carriedMask>>slot(uint32_t(args[2])))&1;
+        if(current==0xAB6883F352096D4Dull){
+            ++draws;
+            if(!blockDraw && (carriedMask&(1u<<slot(uint32_t(args[2])))))drawItem(uint32_t(args[2]));
+        }
+    }
+    if(equipped){
+        if(current==0x465FE2ABC5781BB4ull && args[0]==42){*reinterpret_cast<uint64_t*>(args[2])=equipped;r[0]=1;}
+        if(current==0x650F4A03C4C6F56Cull && args[0]==42)r[0]=333;
+        if(current==0xD1F0E9882BD42914ull && args[0]==333)r[0]=1;
+        if(current==0xEA6BBD45D8A1E164ull && (args[0]==equipped || (carriedMask && slot(uint32_t(args[0]))<3))){
+            auto list=*reinterpret_cast<uint64_t**>(args[1]);
+            if(!list || list[1]>>32<3 || list[2]!=8) return r;
+            if(carriedMask && args[0]==wheel[1]){list[1]|=3;list[5]=8;list[6]=2;list[7]=16;}
+            else if(carriedMask && args[0]==wheel[2]){list[1]|=1;list[5]=1;}
+            else {list[1]|=3;list[5]=1;list[6]=2;list[7]=4;}
+            r[0]=1;
+        }
+        if(args[0]==333){
+            if(current==0x0BBE7D0D80981DB3ull)r[0]=(fitted&args[2])!=0;
+            if(current==0x097C22FBD51D88D4ull){++writes;fitted&=~uint32_t(args[2]);r[0]=1;}
+            if(current==0x7EB4D8252084C7E1ull){
+                auto list=reinterpret_cast<uint64_t*>(args[2]);
+                if(!list || uint32_t(list[1])>40 || list[2]!=8)return r;
+                for(uint32_t i=0;i<uint32_t(list[1]);i++){
+                    if(list[i+5]==4)return r; // Deliberate partial rejection
+                    ++writes;fitted|=uint32_t(list[i+5]);
+                }
+                r[0]=1;
+            }
+        }
+    }
     if(current==0x27C85A0306D96E51ull && carPhase==1)r[0]=100;
     if(current==0xE5D157829F6B52FEull && carPhase>=2 && carPhase<=4)r[0]=100;
     if(current==0x8F49AC9944BF22DDull && args[0]==100)r[0]=carPhase==2 ? 42 : 43;
@@ -83,6 +278,52 @@ VH_API uint64_t* nativeCall(){
     if(current==0x09D5557CAEFDE2C9ull || current==0x4358CD16B414BD51ull)r[0]=weatherHash;
     if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x29EB8AE0||args[0]==0x362C337E||args[0]==0x29E48687);
     if(current==0xAE6600DA1235EB35ULL) r[0]=args[0]==0x29E48687 ? 0xD49321D4 : 0x18D5FA97;
+    if(street.key){
+        auto& s=street;
+        const auto id=args[0];
+        const bool plane=id>=500 && id<532 && s.planes[id-500];
+        if(current==0xD21824F5CAB09D98ull && id==s.key)r[0]=1;
+        if(current==0x622A2E49ED7C4747ull && id==s.key)r[0]=1;
+        if(current==0x32F80E5ECB9E97D7ull)r[0]=s.shooting;
+        if(current==0x72CA8A3B6BECD283ull)r[0]=s.swing;
+        if(current==0x4C80A64DFE011982ull)r[0]=1;
+        if(id==42 && (current==0xFF5F4068312543A6ull || current==0xB68DFF497791C813ull))r[0]=s.height>0;
+        if(id==42 && current==0x6C660BB25792A0F9ull){
+            Vector3 at{0,0,float(s.height),0};memcpy(r,&at,sizeof(at));
+        }
+        if(current==0xB7CB1BED799F158Eull)r[0]=!s.lost;
+        if(current==0xE5D157829F6B52FEull && s.useJet)r[0]=500;
+        if(current==0xF206D80B2D261FB3ull)++s.lights;
+        if(current==0x6256DACF8290A709ull)++s.blasts;
+        if(current==0x9CE61954D5D63565ull){
+            *reinterpret_cast<float*>(args[2])=0.f;r[0]=1;
+        }
+        if(current==0xAEF704E212175383ull){
+            *reinterpret_cast<uint64_t*>(args[1])=1;
+            *reinterpret_cast<Vector3*>(args[2])=Vector3{0,30,1,0};r[0]=2;
+        }
+        if(current==0x05DEF27D30079634ull){
+            static uint64_t nearby[10]={0,0,2,0,0,401,0,402,0,0};
+            *reinterpret_cast<uint64_t*>(args[2])=reinterpret_cast<uint64_t>(nearby);
+        }
+        if(plane || id==401 || id==402){
+            if(current==0xD1F0E9882BD42914ull || current==0xA03313B33C26950Bull)r[0]=1;
+            if(current==0x6C660BB25792A0F9ull){Vector3 at{0,3,0,0};memcpy(r,&at,sizeof(at));}
+            if(current==0x492847A4521D779Dull && id==402)r[0]=7;
+            if(current==0x6DEF2C9A2589560Cull)r[0]=s.taken ? 987 : s.key;
+        }
+        if(current==0xCCC0F63B0EA170A2ull){if(id==401)++s.pushes;else if(id!=42)++s.wrong;}
+        if(current==0x91692E90E3664484ull){
+            Vector3 v{};memcpy(&v,&args[2],sizeof(v));
+            if(plane && v.y>=100.f)++s.launches;else if(id!=42)++s.wrong;
+        }
+        if(current==0x73B58F071DF56F62ull){
+            const auto v=reinterpret_cast<Vehicle*>(args[0])->a;
+            if(v>=500 && v<532 && s.planes[v-500] && !s.taken && !(s.useJet && v==500)){
+                s.planes[v-500]=false;--s.live;++s.deleted;
+            }else ++s.wrong;
+        }
+    }
     return r;
 }
 VH_API void testBegin(){overlayBeginFrame();}
@@ -130,9 +371,15 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     rt->BeginDraw(); paintArea(rt,dw,wic,g_building,nullptr,w,h,{0,0,float(w),float(h)});
     HRESULT hr=rt->EndDraw();
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
-    const bool wide=wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
+    const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
-    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 716 : 965)};
+    if(wcsstr(file,L"Workbench"))area={26,33,1214,751};
+    if(wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
+    if(wcsstr(file,L"ModAll"))area={26,33,1214,637};
+    if(wcsstr(file,L"ModAllParts"))area={26,33,1214,588};
+    if (wcsstr(file,L"UnlockAll"))area={26,33,550,709};
+    if (wcsstr(file,L"Physique")) area={26,33,550,748};
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};

@@ -35,6 +35,37 @@ int viewTexture(Orbit& o, int view) {
     if(entry.second)entry.first->second=createTexture(util::toUtf8(o.file+L"#"+std::to_wstring(view)).c_str());
     return entry.first->second;
 }
+// Reserved virtual path understood by ViceHook. Only numeric parameters cross
+// the overlay boundary. A user gallery always wins outside the interactive shop.
+Orbit& illustration(const Item& it,bool car) {
+    using namespace mango_models;
+    static std::map<std::string,Orbit> index;
+    const auto family=util::lower(it.mangoFamily);
+    const auto title=util::lower(it.studioTitle.empty()?it.label:it.studioTitle);
+    auto has=[&](const char* part){return family.find(part)!=family.npos;};
+    auto named=[&](const char* word){return title.find(word)!=title.npos;};
+    unsigned kind;
+    if(car) kind=has("heli")?Heli:has("plane")||it.mangoImage=="groups/planes"?Jet:
+        has("boat")?Boat:has("cycle")?Bike:has("van")? (named("bus")?Bus:Van):
+        has("utility")||has("trailer")?Van:has("suv")||has("off-road")?
+        (named("pickup")||named("bison")||named("sandking")?Pickup:Utility):
+        has("super")||has("sports")?Sport:Saloon;
+    else kind=has("melee")? (named("bat")||named("club")?Club:named("hammer")||named("wrench")?Tool:Blade):
+        has("throw")?Grenade:has("heavy")?Launcher:has("tools")?Tool:has("revol")?Revolver:has("pistol")?Sidearm:
+        has("sniper")||has("shotgun")||family=="rifles"?LongGun:Carbine;
+    unsigned hash=2166136261u;
+    for(char c:it.mangoImage) hash=(hash^uint8_t(c))*16777619u;
+    const unsigned paints[]={0xDD533C,0x3784AF,0xFFA329,0x37A7A0,0x667488,0xCFD6D7,0x7C69B4,0xB42238};
+    unsigned base=it.studioPaint>=0?unsigned(it.studioPaint):car?paints[hash%8]:hash%3==0?0x967451:0x626F7D;
+    unsigned trim=it.studioTrim>=0?unsigned(it.studioTrim):car?0xD4D9DD:0xD69752;
+    const auto id=util::fmt("%02u_%06X_%06X_%02X_%u",kind,base&0xFFFFFF,trim&0xFFFFFF,it.studioFlags&15,(hash>>4)%8);
+    auto& o=index[id];
+    if(o.file.empty()) {
+        o.file=util::dataDir()+L"gallery\\3d\\@studio\\"+util::toWide(id)+L".m3d";
+        o.shape.room=car?1:2;
+    }
+    return o;
+}
 void mangoPreview(const Item& it, float x, float y, float width) {
     if (it.mangoImage.empty() || it.mangoImage.find_first_not_of(
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_/") != std::string::npos) return;
@@ -44,39 +75,47 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     static int angle=0,zoom=0;
     const double now = util::now();
     if (last != it.mangoImage) { last = it.mangoImage; changed = now; if(zoom!=mango_scene::zooms-1)angle=zoom=0; repeat=0; }
+    static uint32_t prevStyle=0;
+    const auto style=uint32_t(it.studioPaint)^uint32_t(it.studioTrim)*31u^it.studioFlags;
+    if(prevStyle!=style){prevStyle=style;changed=now;}
     if ((g_btn[B_UP].down || g_btn[B_DOWN].down) && now - changed < .055) return;
 
     const bool car = it.galleryVehicle || it.mangoImage.rfind("cars/",0)==0;
     bool category = it.mangoImage.rfind("groups/",0)==0;
-    static Orbit disabled;
     static uint32_t previousRoom=0;
-    auto& o=settings.orbit?orbitFor(it.mangoImage):disabled;
-    bool live=!o.file.empty();
+    auto custom=settings.orbit && !it.studioDemo?&orbitFor(it.mangoImage):nullptr;
+    if(custom && custom->file.empty())custom=nullptr;
     PreviewImage pic;
-    if(live) {
-        if(previousRoom!=o.shape.room) {angle=zoom=0;previousRoom=o.shape.room;}
-        const bool prev=keyPressed(VK_PRIOR),next=keyPressed(VK_NEXT);
-        if(prev || next || (now>=repeat && (keyDown(VK_PRIOR)||keyDown(VK_NEXT)))) {
-            int dir=(prev || keyDown(VK_PRIOR)) ? -1 : 1;
-            angle=(angle+dir+mango_scene::angles)%mango_scene::angles;
-            repeat=now+((prev||next)?.29:.10);
+    bool similar=false, demo=false, live=false;
+    if(!custom && !it.studioDemo) {
+        pic=galleryImage(it.mangoImage);
+        if(pic.id<0 && it.mangoImage.rfind("items/",0)==0) {
+            pic=galleryImage("variants/"+it.mangoImage.substr(6));
+            similar=pic.id>=0;
         }
-        if(keyPressed(VK_TAB))zoom=(zoom+1)%mango_scene::zooms;
-        pic.id=viewTexture(o,angle+zoom*mango_scene::angles);
-        live=pic.id>=0;
     }
-    if(!live)pic=galleryImage(it.mangoImage);
-    bool similar = false;
-    if (pic.id < 0 && it.mangoImage.rfind("items/",0)==0) {
-        pic = galleryImage("variants/" + it.mangoImage.substr(6));
-        similar = pic.id >= 0;
+    if(!custom && !it.studioDemo && pic.id<0 && !category && !it.mangoFamily.empty()){
+        pic=galleryImage(galleryGroup(it.mangoFamily));
+        category=pic.id>=0;
     }
-    if (pic.id < 0 && !category && !it.mangoFamily.empty()) {
-        pic = galleryImage(galleryGroup(it.mangoFamily));
-        category = true;
+    if(pic.id<0){
+        demo=!custom;
+        auto& o=custom?*custom:illustration(it,car);
+        live=settings.orbit;
+        if(previousRoom!=o.shape.room) {angle=zoom=0;previousRoom=o.shape.room;}
+        if(live) {
+            const bool prev=keyPressed(VK_PRIOR),next=keyPressed(VK_NEXT);
+            if(prev || next || (now>=repeat && (keyDown(VK_PRIOR)||keyDown(VK_NEXT)))) {
+                int dir=(prev || keyDown(VK_PRIOR)) ? -1 : 1;
+                angle=(angle+dir+mango_scene::angles)%mango_scene::angles;
+                repeat=now+((prev||next)?.29:.10);
+            }
+            if(keyPressed(VK_TAB))zoom=(zoom+1)%mango_scene::zooms;
+        }
+        pic.id=viewTexture(o,live?angle+zoom*mango_scene::angles:0);
+        if(pic.id<0)return;
     }
-    if (pic.id < 0) return;
-
+    auto title=it.studioTitle.empty()?it.label:it.studioTitle;
     const float screen = 1.f/menuScale;
     const float gap = PX(12.f);
     const float side = std::max(x,screen-x-width) - gap - .009f;
@@ -90,15 +129,45 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     const float small = std::min(.013f,w*winAspect()*.06f);
     if (!live) {
         text(car ? "GARAGE" : "WORKBENCH",bx+pad,by+head*.55f,small,accent(),0);
-        text(category ? "CATEGORY" : similar ? "SIMILAR" : it.galleryBase ? "BASE MODEL" : pic.hd ? "HD" : "MODEL",
+        text(demo ? "ILLUSTRATION" : category ? "CATEGORY" : similar ? "SIMILAR" : it.galleryBase ? "BASE MODEL" : pic.hd ? "HD" : "MODEL",
              bx+w-pad,by+head*.55f,small,th::TextDim,2);
     }
     menuImage(pic.id,bx,by+head,w,h,g_alpha);
     hgrad(bx,by,w,PY(2),accent(),accent2());
     const float base = by+head+h;
     rect(bx,base+foot*.25f,PX(3),foot*.50f,accent2());
+    // Keep the summary attached to the preview, including on right-docked
+    // menus. At high zoom drop rows before letting the card leave the screen.
+    if(!it.studioParts.empty()){
+        const float row=.032f, gapY=.007f;
+        const float start=base+foot+gapY;
+        const int room=int((screen-start-.01f)/row)-1;
+        const int count=int(it.studioParts.size());
+        const int lines=std::min({room,5,count});
+        if(lines>=1){
+            auto labelSize=std::min(.0155f,w*winAspect()*.063f);
+            rect(bx,start,w,row*(1+lines),0x15101EF8);
+            text(it.studioSummary,bx+pad,start+row*.54f,small,accent(),0);
+            const int n=int(std::count_if(it.studioParts.begin(),it.studioParts.end(),
+                [](auto& part){return part.second!="No match";}));
+            text(util::fmt("%d / %d",n,count),bx+w-pad,start+row*.54f,small,th::TextDim,2);
+            for(int i=0;i<lines;i++){
+                const float cy=start+row*(1.5f+i);
+                if(i%2==0)rect(bx,cy-row*.5f,w,row,0xFFFFFF0B);
+                if(i==lines-1 && count>lines){
+                    text(util::fmt("+ %d more",count-i),bx+pad,cy,small,th::TextDim,0);
+                    break;
+                }
+                const auto& part=it.studioParts[i];
+                auto color=part.second=="No match"?0xFCB885FFu:0x81E1BDFFu;
+                rect(bx+pad,cy-.005f,PX(3.f),.01f,color);
+                text(fit(part.first,.61f*w,labelSize),bx+pad+PX(11.f),cy,labelSize,0xFFF9F2FF,0);
+                text(part.second,bx+w-pad,cy,small,color,2);
+            }
+        }
+    }
     if(live) {
-        auto label=it.galleryBase ? it.label+"  (base)" : it.label;
+        auto label=title+(demo ? "  /  Concept" : it.galleryBase ? "  (base)" : "");
         text(fit(label,w-2*pad-PX(40),.018f),bx+pad,base+foot*.34f,.018f,0xFFF9F2FF,0);
         const char* keys=zoom==mango_scene::zooms-1 ?
             "Compare     Tab   Reset" :
@@ -107,5 +176,5 @@ void mangoPreview(const Item& it, float x, float y, float width) {
         for(int i=0;i<mango_scene::zooms;i++)rect(bx+w-pad-(mango_scene::zooms-i)*PX(10.f),base+foot*.31f,PX(7.f),PY(3.f),zoom==i?accent():0x6C6573FF);
         return;
     }
-    text(fit(it.label,w-2*pad,.018f),bx+pad,base+foot*.5f,.018f,0xFFF9F2FF,0);
+    text(fit(title,w-2*pad,.018f),bx+pad,base+foot*.5f,.018f,0xFFF9F2FF,0);
 }

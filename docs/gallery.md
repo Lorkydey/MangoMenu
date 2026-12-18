@@ -1,6 +1,6 @@
 # 3D gallery
 
-Mango reads optional surface previews from your own local gallery. The public ZIP does not contain game models, textures or a game archive reader.
+Mango includes original 3D illustrations. Supply your own optional artwork to override them while browsing. The interactive part preview uses the built-in shapes to show changes. The path segment `@studio` is reserved for these virtual models. The public ZIP does not contain game models, textures or a game archive reader.
 
 ## Create a preview
 

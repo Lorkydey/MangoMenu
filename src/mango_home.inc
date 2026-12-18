@@ -44,14 +44,16 @@ void mangoPlayer(int pl, int weapons) {
     mangoRow(q,ability,"Invisible","Invisible","Hide your character.");
     mangoRow(q,mangoTarget(weapons,"Ammo"),"Infinite Ammo","Infinite Ammo","Keep ammo full.");
     mangoRow(q,ability,"Unlimited Stamina","Infinite Stamina","Sprint without tiring.");
+    player::focusMaxRow(q);
     mangoRow(q,pl,"Heal & Restore Vitals","Heal","Restore health and vitals.");
     mangoRow(q,ability,"Armour Vest","Give Armor","Equip or refill your vest.");
     mangoRow(q,wanted,"Clear Wanted Level","Lose Cops","Clear your wanted stars.");
     mangoRow(q,wanted,"Never Wanted","Never Wanted","Keep your wanted level at zero.");
     q.link("Money",cash,"Add or remove cash.");
     for (const auto& it:ui::get(cash).items) if (it.key=="Cash") q.val(it.value);
-    q.link("Outfits",wardrobe::buildMangoOutfits(),"Seven looks and your original outfit.");
+    q.link("Outfits",wardrobe::buildMangoOutfits(),"Unlock all, browse the wardrobe or apply a look.");
     q.link("Player Care",player::buildCare(),"Clean up, relax your face and refill stamina.");
+    q.link("Physique",bodyshape::buildPhysique(),"Strength, muscle, body fat and conditioning.");
     q.link("More",more,"Profile, wardrobe, abilities and movement.");
     ui::get(pl).items.swap(q.items);
     mangoHint(cash,"Cash","Current pocket cash.");
@@ -75,10 +77,12 @@ void mangoVehicles(int veh, int spawn) {
         if (!game::exists(car)) return util::notify("Enter a vehicle first.");
         util::notify(vnokey::unlock(car) ? "Vehicle unlocked." : "Unlock unavailable.");
     });
+    top.link("Favorite Vehicles",vsaved::favoriteMenu(),"Save, spawn or remove a favorite.");
+    top.link("Modify in Store",vshop::buildMenu(),"Preview parts and customize your current ride.");
+    v.items.erase(std::remove_if(v.items.begin(),v.items.end(),[](auto& row){return row.key=="Mod Shop";}),v.items.end());
     v.items.insert(v.items.begin(),top.items.begin(),top.items.end());
     v.title="Vehicles";
     mangoHint(veh,"Instant Repair","Repair and wash your vehicle.");
-    mangoHint(veh,"Mod Shop","Parts, paint and upgrades.");
     mangoHint(veh,"Wheels & Tires","Style, fit and grip.");
     mangoHint(veh,"Saved Vehicles","Save or spawn a custom vehicle.");
 }

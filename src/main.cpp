@@ -78,7 +78,7 @@ void frameEnd(double now) {
     } while (0)
 
 #include "mango_home.inc"
-// Five top-level pages. Reuse the native menu callbacks and preferences.
+// Six top-level pages. Reuse the native menu callbacks and preferences.
 void buildMenus() {
     const int home = ui::create("Main Menu", "main_menu");  // id 0: where the menu opens
     const int wardrobeM = wardrobe::buildMenu();
@@ -120,6 +120,7 @@ void buildMenus() {
         .link("Nearby NPCs",npcM,"Edit nearby characters.")
         .link("Visuals",visualsM,"HUD, markers and reticle.")
         .link("Mission",mission,"Mission controls.");
+    const int funPage=fun::buildMenu();
     const int credits=ui::create("Lorkydey","mango_credits");
     for (const auto& entry : mango::contacts)
         ui::get(credits).info(entry.label,"",[address=entry.address]{return std::string(address);});
@@ -128,6 +129,7 @@ void buildMenus() {
          .link("Vehicles",vehicleM,"Spawn, unlock and customize.")
          .link("Weapons",weaponsM,"Inventory and loadouts.")
          .link("World",explore,"Time, weather and teleport.")
+         .link("FUN",funPage,"Meteors, jet guns and superpowers.")
          .link("Settings",settingsM,"Controls and appearance.")
          .link(mango::byline,credits,"View links.");
     };
@@ -209,6 +211,7 @@ void uiMain() {
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::learnRotationUnits", game::learnRotationUnits());
             PERF("game::trackAim", game::trackAim(now));
+            PERF("fun::tick", fun::tick(now));
             PERF("player::tick", player::tick(now));
             PERF("criminal::tick", criminal::tick(now));
             PERF("relation::tick", relation::tick(now));

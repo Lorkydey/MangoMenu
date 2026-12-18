@@ -187,7 +187,7 @@ void restore(const Vehicle& v, const Saved& s) {
     // 2. Every slot as it was (the checks count them: vshop::tick).
     vshop::beginBatch(s.name);
     for (const auto& kv : s.slots)
-        if (vshop::readSlot(v, kv.first) != int64_t(kv.second)) vshop::fit(v, kv.first, kv.second, false);
+        if (vshop::readSlot(v, kv.first) != int64_t(kv.second)) vshop::fit(v, kv.first, kv.second, false, false);
     vshop::endBatch();
     // 3. Parts outside the slots (a police light bar): the game's add.
     std::vector<vmods::Part> now;
@@ -304,6 +304,8 @@ void buildPicker(ui::Menu& m, int kind) {
     if (kind != 0 && m.items.empty()) m.info("No Saved Vehicles", "");
 }
 }  // namespace
+
+#include "mango_garage.inc"
 
 std::string usedText() {
     const int n = used();

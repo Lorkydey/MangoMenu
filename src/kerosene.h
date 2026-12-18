@@ -157,6 +157,7 @@ State& state();
 void applyOffs(const State& before);  // switch off, once, what was on in `before` but is off now
 bool walletRecord(uint64_t guid[2], uint32_t* qty);  // story wallet (read only): its GUID and the cash it holds
 int buildCare();
+void focusMaxRow(ui::Menu& menu);
 int buildMenu(int wardrobeM, int modelChangerM, int animsM);  // the Player page; the other three are built first and linked from it
 void tick(double now);
 void reset();
@@ -235,7 +236,8 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool remember = true);
+void studio(ui::Item& row,uint64_t key,const std::vector<std::pair<uint32_t,uint32_t>>& parts);
 void beginBatch(const std::string& what);
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
@@ -243,6 +245,10 @@ void forgetCar();  // read the car's mod component again (after a preset changed
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
 namespace vsaved {
+int favoriteMenu();
+void favoriteRow(ui::Menu& menu);
+void favoriteModel(uint64_t key,const std::string& name,uint32_t preset);
+void shopChanged(const Vehicle& car);
 int buildMenu();
 std::string usedText();  // "3 / 10"
 }  // namespace vsaved
@@ -562,7 +568,17 @@ void tick(double now);
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
+namespace fun {
+int buildMenu();
+void tick(double now);
+void reset();
+int colossus();
+float jumpHeight();
+float runSpeed();
+void landed(Vector3 at);
+}
 namespace weapons  {
+bool aimPoint(Vector3* at);
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
@@ -698,6 +714,7 @@ std::string list(const std::vector<uint32_t>& categories);
 // fit and bounce. From the Modmee Character Editor by Modmee (with its author's permission), built on the research of
 // KLVS and Z-ROX; the body controls' names from SixNG by holdmysocks. Build 1.0.2.1 only, every call guarded.
 namespace bodyshape {
+int buildPhysique();                  // Mango > Player > Physique
 int buildMenu();                       // the Body Shape page (linked from the Wardrobe)
 bool supported(std::string* why = nullptr);
 void tick(double now);                 // UI fiber, every frame: holds what is set (nothing when nothing is)

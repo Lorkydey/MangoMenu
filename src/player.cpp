@@ -760,6 +760,7 @@ void superJump(const Ped& p, float height, float dt) {
     }
     j.last = at;
     if (air) return;  // a bounce after the touchdown: still protected, nothing pushed
+    if (!j.touched && j.topZ - at.z >= 2.0f) fun::landed(at);
     j.touched = true;
     // Jumping again within the landing's second: a new super jump (#67 kept the old one, so it was a plain jump). Only
     // once the game has stopped calling it a jump on the ground, so one long jump can't take off twice.
@@ -780,7 +781,7 @@ void applyOffs(const State& b) {
     Ped p = game::me();
     if (!p.valid()) return;
     if (b.god && !S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
-    if (b.superJump && !S.superJump) jumpEnd();
+    if (!S.superJump && !fun::jumpHeight() && g_jump.active) jumpEnd();
     if (b.invisible && !S.invisible) ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
     if (b.freeze && !S.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
     if (b.policeIgnore && !S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, FALSE);
@@ -817,31 +818,54 @@ bool focusNatives() {
 bool focusOn(const Ped& p) { return focusNatives() && game::exists(p) && PLAYER::IS_SPECIAL_ABILITY_ENABLED(p, kFocusSlot); }
 float focusAmount(const Ped& p) { return PLAYER::VI_GET_PLAYER_SPECIAL_ABILITY_AMOUNT(p, kFocusSlot); }
 // Full: charged until a charge adds nothing (each one is capped, and a higher Focus level holds more).
+double nextFocusRead = 0;
 bool refillFocus() {
+    nextFocusRead = 0;
     const Ped p = game::me();
     if (!focusOn(p)) return false;
     float was = focusAmount(p);
+    if (!std::isfinite(was) || was < 0.f) return false;
     for (int i = 0; i < 12; ++i) {
         PLAYER::VI_CHARGE_SPECIAL_ABILITY(p, kFocusSlot, kFocusCharge, TRUE, FALSE);
         const float now = focusAmount(p);
-        if (now <= was + 0.01f) break;
+        if (!std::isfinite(now) || now < was) return false;
+        if (now <= was + 0.01f) return now > 0.f;
         was = now;
     }
-    return true;
+    return was > 0.f;
 }
 std::string focusText() {
-    static double s_next = 0;
-    static std::string s_text;
+    static Ped last{};
+    static std::string text;
     const double t = util::now();
-    if (t < s_next) return s_text;
-    s_next = t + 0.5;
     const Ped p = game::me();
-    if (!focusNatives() || !game::exists(p)) return s_text = "";
-    if (!PLAYER::IS_SPECIAL_ABILITY_ENABLED(p, kFocusSlot)) return s_text = i18n::tr("off");
-    return s_text = util::fmt("%.1f", focusAmount(p));
+    if (p == last && t < nextFocusRead) return text;
+    last = p;
+    nextFocusRead = t + 0.25;
+    if (!focusOn(p)) return text = i18n::tr("Unavailable");
+    const auto value = focusAmount(p);
+    if (!std::isfinite(value) || value < 0.f) return text = i18n::tr("Unavailable");
+    return text = util::fmt("%.1f", value);
+}
+void refillNow() {
+    util::notify(refillFocus() ? "Focus refilled" : "Focus unavailable for this character");
 }
 double g_nextFocus = 0;
 }  // namespace
+
+// One-shot by default. The secondary action shares the existing Unlimited
+// Focus switch, its settings key and its rate-limited update in tick().
+void focusMaxRow(ui::Menu& m) {
+    m.action("Focus Max", "Refill now. Right toggles unlimited Focus.", refillNow)
+        .val([] { return focusText() + (S.focus ? "  /  Auto" : ""); })
+        .right([] {
+            if (!S.focus && !refillFocus()) return util::notify("Focus unavailable for this character");
+            S.focus = !S.focus;
+            remember::changed();
+            util::notify(S.focus ? "Unlimited Focus on" : "Unlimited Focus off");
+        }, "Keep Full")
+        .noSave();
+}
 
 int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     int id = ui::create("Player", "player");
@@ -902,9 +926,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                 "up four times a second, so slow motion lasts as long as you aim. For whoever you control, while their Focus is on "
                 "(the story unlocks it).")
         .action("Refill Focus", "Fills the Focus meter now. Value: the meter as the game counts it (13 is full at Focus level 1; "
-                "off: this character's Focus is off).", [] {
-            util::notify(refillFocus() ? "Focus refilled" : "No Focus to refill: this character's Focus is off");
-        })
+                "unavailable while the ability is locked).", refillNow)
         .val(focusText)
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
         .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore));
@@ -1064,9 +1086,11 @@ void tick(double now) {
     S.runSpeed = std::max(1.0f, std::min(5.0f, S.runSpeed));
     const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
     g_lastTick = now;
-    if (std::fabs(S.runSpeed - 1.f) > 0.001f) runBoost(p, S.runSpeed, dt);
+    const float speed = std::max(S.runSpeed, fun::runSpeed());
+    if (speed > 1.001f) runBoost(p, speed, dt);
     S.jumpHeight = std::max(2.0f, std::min(50.0f, S.jumpHeight));
-    if (S.superJump) superJump(p, S.jumpHeight, dt);
+    const float height = std::max(S.superJump ? S.jumpHeight : 0.f, fun::jumpHeight());
+    if (height > 0) superJump(p, height, dt);
     else if (g_jump.active) jumpEnd();
     if (S.neverWanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);

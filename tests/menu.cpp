@@ -1,7 +1,8 @@
 #include "../src/main.cpp"
 #include "../src/mango_wallet.h"
+#include "../src/mango_unlocks.h"
 #include <cassert>
-#include "../src/mango_scene.h"
+#include "../src/mango_models.h"
 #include <objbase.h>
 #include <set>
 extern "C" __declspec(dllimport) void testBegin();
@@ -67,6 +68,25 @@ void checkOrbit(){
         }
     }
     puts("PASS perspective, orbit bounds, bay and ground scale");
+    const auto sample=[](unsigned kind,unsigned flags){
+        return std::wstring(L"C:\\mods\\MangoMenu\\gallery\\3d\\@studio\\")+
+            util::toWide(util::fmt("%02u_373737_BDDDEE_%02X_1.m3d",kind,flags));
+    };
+    Model illustrated;
+    assert(!mango_models::load(illustrated,sample(mango_models::Limit,0)));
+    for(unsigned i=0;i<mango_models::Limit;++i){
+        assert(mango_models::load(illustrated,sample(i,0)));
+        assert(illustrated.h.count>1000 && illustrated.h.count<1900000);
+        assert(illustrated.h.count*stride==illustrated.data.size());
+        assert(illustrated.h.room==(i<mango_models::Sidearm?1:2));
+    }
+    std::vector<Pixel> stock,changed;
+    for(unsigned i:{unsigned(mango_models::Sport),unsigned(mango_models::Sidearm)}) {
+        assert(mango_models::load(illustrated,sample(i,0)) && illustrated.project(0,stock));
+        assert(mango_models::load(illustrated,sample(i,7)) && illustrated.project(0,changed));
+        assert(memcmp(stock.data(),changed.data(),N*sizeof(Pixel)));
+    }
+    puts("PASS built-in gallery, studios and real pixel changes without any gallery files");
     std::vector<Pixel> a,b;
     assert(!m.project(angles*zooms,a));
     assert(m.project(0,a) && m.project(3,b) && a.size()==N);
@@ -183,6 +203,492 @@ void checkLayout(){
     settingsm::save();
     puts("PASS layout move, zoom, cancel, save/reload, docks, edge scrolling, reset, F11");
 }
+extern "C" __declspec(dllimport) uint32_t testStore(unsigned op,uint64_t value);
+static ui::Item byName(const std::string& key) {
+    for(const auto& row:ui::get(ui::currentMenu()).items)if(row.key==key)return row;
+    puts(key.c_str());assert(false);return {};
+}
+extern "C" __declspec(dllimport) unsigned testCloset(int);
+static void checkUnlocks(){
+    using Queue=wardrobe::closet::Queue;
+    using Result=Queue::Result;
+    Queue q;
+    std::set<uint32_t> stored={10};
+    std::vector<uint32_t> pending={10,0,20,20};
+    for(uint32_t i=21;i<65;++i)pending.push_back(i);
+    q.start(pending,stored);
+    assert(q.pending.size()==45 && q.running);
+    auto persist=[&](uint32_t id){
+        if(id!=22)assert(stored.insert(id).second); // reports done, never arrives
+        return true;
+    };
+    auto same=[]{return true;};
+    assert(q.step(same,persist)==Result::Next && q.cursor==16 && !q.confirmed);
+    q.verify(stored);assert(q.confirmed==15);
+    q.cancel=true;
+    assert(q.step(same,persist)==Result::Cancelled && q.cursor==16);
+    q.start(pending,stored);
+    assert(q.pending.size()==30);
+    assert(q.step([]{return false;},persist)==Result::Changed && !q.cursor);
+    assert(q.step(same,[](uint32_t){return false;})==Result::Unavailable && !q.cursor);
+    while(q.step(same,persist)==Result::Next)q.verify(stored);
+    q.verify(stored);
+    assert(q.confirmed==29 && !stored.count(22));
+    q.start(pending,stored);
+    assert(q.pending.size()==1 && q.pending.front()==22);
+    puts("PASS wardrobe batching, duplicates, cancellation, ownership readback and retry");
+
+    const auto path=util::dataDir()+L"wardrobe_unlocks.ini";
+    assert(util::writeFile(path,"# offline fixture\n"));
+    auto open=[]{
+        auto link=byName("Unlock All");
+        assert(link.target>=0 && link.fn);
+        link.fn();ui::push(link.target);
+    };
+    auto flags=[&](const char* key){
+        util::Ini file;assert(file.load(path));return file.geti(key,0);
+    };
+    testCloset(2);open();
+    assert(byName("Wardrobe unavailable").type==ui::Type::Info);
+    ui::pop();
+    testCloset(1);open();
+    assert(ui::get(ui::currentMenu()).title=="Unlock All / Jason");
+    assert(byName("Clothing").value().find("1 / ")==0);
+    assert(byName("Tattoos").value().find("0 / ")==0);
+    assert(byName("Mango Only").value()=="0");
+    assert(std::stoi(byName("Unlock All").value())>2500);
+    capture(L"UnlockAll");assert(testInBounds());
+    auto old=byName("Unlock All").fn;
+    testCloset(0);old();assert(!flags("lucia") && !flags("jason"));
+    ui::pop();open();
+    assert(ui::get(ui::currentMenu()).title=="Unlock All / Lucia");
+    tap(VK_DOWN);tap(VK_RIGHT);tap(VK_RIGHT);tap(VK_RIGHT);
+    assert(*byName("Scope").i==3);
+    tap(VK_DOWN);tap(VK_RIGHT);
+    assert(*byName("Unlock In").i==1);
+    const auto count=std::stoi(byName("Unlock Selection").value());
+    assert(count>=380 && count<390);
+    tap(VK_UP);tap(VK_UP);tap(VK_RETURN);
+    assert(flags("lucia")==4 && !flags("jason") && !jobs::busy());
+    assert(std::stoi(byName("Mango Only").value())==count);
+    assert(byName("Tattoos").value().find("0 / ")==0);
+    auto tattoos=byName("Tattoos");tattoos.fn();ui::push(tattoos.target);
+    size_t listed=0;
+    for(auto& row:ui::get(ui::currentMenu()).items)if(row.value && row.value()=="Mango")++listed;
+    assert(listed==size_t(count));
+    ui::pop();ui::pop();open();
+    assert(std::stoi(byName("Mango Only").value())==count);
+    ui::pop();
+    testCloset(1);open();assert(byName("Mango Only").value()=="0");
+    tap(VK_RETURN);
+    assert(flags("jason")==15 && flags("lucia")==4);
+    assert(byName("Confirmed").value()=="0" && byName("Stop").fn);
+    byName("Stop").fn();wardrobe::tick(t);
+    assert(!jobs::busy() && testCloset(-2)==0);
+    assert(std::stoi(byName("Mango Only").value())>2500);
+    byName("Reset Mango Access").fn();assert(!flags("jason") && flags("lucia")==4);
+    ui::pop();testCloset(-1);
+    assert(util::writeFile(path,"# offline fixture\n"));
+    puts("PASS Unlock All UI, missing wardrobe, character isolation, tattoo access, persistence and stop without equipping");
+}
+static void checkModAll(int weaponsPage){
+    const auto ini=util::dataDir()+L"weapon_presets.ini";
+    auto library=[](bool duplicate){
+        return std::string("alias.00000001=Suppressor\nalias.00000002=Optic\nalias.00000004=Laser\n"
+                           "alias.00000008=Suppressor\npreset.1=63701876|0|Invalid|ABCD1234\n"
+                           "preset.2=63701876|1|Silent|00000001,00000002\n")+
+               (duplicate?"alias.00000010=Suppressor\n":"alias.00000010=Reflex\n");
+    };
+    assert(util::writeFile(ini,library(false)));
+    auto advance=[](int n=40){for(int i=0;i<n;++i){t+=.1;weapons::tick(t);}};
+    auto fitted=[](unsigned i){return testStore(4,i);};
+    auto open=[&]{
+        ui::push(weaponsPage);
+        auto link=byName("Mod All Weapons");assert(link.fn);link.fn();ui::push(link.target);
+    };
+    auto back=[]{ui::pop();ui::pop();};
+    testStore(3,15);
+    open();
+    assert(byName("Copy From").opts[1]=="Fav / Silent");
+    assert(byName("Apply Mods").value()=="3 ready");
+    assert(byName("Duke 1922").value()=="2 / 2 fit");
+    assert(byName("Fairview Kalinga .50").value()=="2 / 2 fit");
+    assert(byName("Girardi ES9").value()=="1 / 2 fit");
+    assert(byName("Girardi ES9").studioParts[1].second=="No match");
+    tap(VK_RIGHT);tap(VK_RIGHT);
+    assert(byName("Setup unavailable").type==ui::Type::Info);
+    tap(VK_LEFT);tap(VK_DOWN);tap(VK_RIGHT);
+    assert(byName("Apply Mods").value()=="2 ready");
+    assert(byName("Girardi ES9").value()=="Partial only");
+    tap(VK_LEFT);tap(VK_DOWN);tap(VK_DOWN);
+    capture(L"ModAll");assert(testInBounds());
+    tap(VK_DOWN);tap(VK_DOWN);tap(VK_DOWN);
+    capture(L"ModAllMatch");assert(testInBounds());
+    tap(VK_RETURN);assert(byName("Girardi ES9").value()=="Excluded");
+    assert(byName("Apply Mods").value()=="2 ready");
+    tap(VK_RETURN);assert(byName("Apply Mods").value()=="3 ready");
+    tap(VK_UP);tap(VK_UP);tap(VK_UP);
+    assert(!testStore(7,0) && !testStore(11,0));
+    tap(VK_RETURN);advance();
+    assert(fitted(0)==3 && fitted(1)==26 && fitted(2)==1 && !fitted(3));
+    assert(testStore(6,0)==0x63701876 && testStore(7,0)==3);
+    auto writes=testStore(11,0);advance();assert(testStore(11,0)==writes);
+    assert(byName("Undo Last Batch").value()=="2 saved");
+    testStore(5,2);testStore(9,0);
+    byName("Undo Last Batch").fn();advance();
+    assert(fitted(1)==16 && !fitted(2) && testStore(6,0)==0x362C337E);
+    assert(byName("Girardi ES9").value()=="Unchanged");
+    back();
+    puts("PASS Mod All review, keyboard, exact vs partial, exclusions, alias matching, initial draw and guarded undo");
+
+    // Workbench path. Applying a strict match removes extra parts only on
+    // complete targets. A newly carried gun must be drawn before Auto-Fit.
+    testStore(3,15);
+    ui::push(mangoTarget(weaponsPage,"Modify in Store"));
+    byName("Equipped Weapon").fn();
+    auto copy=byName("Copy to All");copy.fn();ui::push(copy.target);
+    assert(byName("Copy From").opts.front()=="Workbench");
+    tap(VK_DOWN);tap(VK_RIGHT);byName("Apply Mods").fn();advance();
+    assert(fitted(1)==10 && !fitted(2));
+    byName("Undo Last Batch").fn();advance();
+    assert(fitted(1)==16);
+    ui::pop();ui::pop();ui::pop();
+    testStore(3,3);open();
+    tap(VK_DOWN);tap(VK_DOWN);tap(VK_RIGHT);
+    assert(*byName("Apply To").i==1);
+    capture(L"ModAllFuture");assert(testInBounds());
+    byName("Apply Mods").fn();advance();
+    assert(byName("Stop Auto-Fit").fn && fitted(1)==26);
+    testStore(8,15);testStore(5,2);advance(10);
+    assert(fitted(2)==1);
+    testStore(9,0);advance();assert(fitted(2)==0);
+    byName("Stop Auto-Fit").fn();testStore(5,0);advance();testStore(5,2);advance();
+    assert(!fitted(2));
+    back();
+    puts("PASS Mod All workbench, strict replacement, auto-fit on draw only, stop and no continuous writes");
+
+    testStore(3,15);open();
+    for(int row=0;row<5;++row)tap(VK_DOWN);
+    tap(VK_RIGHT);
+    assert(ui::get(ui::currentMenu()).title=="Match Parts");
+    tap(VK_DOWN);tap(VK_LEFT); // Replace Optic with the last supported part.
+    assert(*byName("Optic").i==4);
+    assert(byName("Optic").studioParts[1].second=="Custom");
+    capture(L"ModAllParts");assert(testInBounds());
+    tap(VK_RETURN);
+    assert(byName("Fairview Kalinga .50").studioParts[1].second=="Custom");
+    assert(!testStore(11,0));
+    byName("Apply Mods").fn();advance();
+    assert(fitted(1)==24 && fitted(2)==1);
+    byName("Fairview Kalinga .50").onRight();
+    byName("Reset Matches").fn();
+    assert(*byName("Optic").i==0);
+    tap(VK_RIGHT);tap(VK_BACK);
+    assert(byName("Fairview Kalinga .50").value()=="1 / 2 fit");
+    byName("Apply Mods").fn();advance();
+    assert(fitted(1)==26);
+    back();
+    puts("PASS Mod All manual equivalents, preview without writes, reset and skip");
+
+    assert(util::writeFile(ini,library(true)));
+    testStore(3,15);open();
+    assert(byName("Fairview Kalinga .50").value()=="1 / 2 fit");
+    byName("Apply Mods").fn();advance(4);
+    byName("Cancel").fn();advance();
+    assert(testStore(6,0)==0x63701876 && !testStore(11,0));
+    byName("Apply Mods").fn();advance();
+    assert(fitted(1)==18); // ambiguous local aliases must never be guessed
+    back();
+    testStore(3,15);open();
+    testStore(8,11);testStore(12,1);
+    byName("Apply Mods").fn();advance();
+    assert(!testStore(11,0) && byName("Fairview Kalinga .50").value()=="Skipped");
+    back();
+    testStore(3,15);open();
+    byName("Apply Mods").fn();advance(4);
+    testStore(10,13);advance();
+    assert(!testStore(11,0));
+    back();
+    // A native can partially apply an invalid combination before rejecting it.
+    assert(util::writeFile(ini,"preset.1=63701876|0|Rejected|00000002,00000004\n"));
+    testStore(3,15);testStore(9,1);open();tap(VK_RIGHT);
+    tap(VK_DOWN);tap(VK_RIGHT);
+    assert(byName("Apply Mods").value()=="1 ready");
+    byName("Apply Mods").fn();advance();
+    assert(fitted(0)==1 && fitted(1)==16 && !fitted(2) && testStore(11,0)>0);
+    assert(byName("Duke 1922").value()=="Refused");
+    back();
+    assert(util::writeFile(ini,"# no presets\n"));
+    testStore(3,15);testStore(9,0);open();
+    assert(byName("No parts selected").type==ui::Type::Info);
+    assert(byName("Choose a Weapon").type==ui::Type::Link && !testStore(11,0));
+    back();
+    puts("PASS Mod All post-write rejection, rollback, empty setup and store shortcut");
+    testStore(8,0);testStore(1,0);
+    assert(util::writeFile(ini,"# offline fixture\n"));
+    puts("PASS Mod All cancellation, ambiguous names, disappeared target, timeout and character change");
+}
+static void checkStore(int garage,int weapons) {
+    assert(ui::settings.previews && ui::settings.orbit);
+    const auto ini=util::dataDir()+L"weapon_presets.ini";
+    const auto fav=util::dataDir()+L"vehicle_favorites.ini";
+    assert(util::writeFile(fav,"# offline fixture\n"));
+    assert(util::writeFile(ini,"alias.00000001=Suppressor\nalias.00000002=Optic\nalias.00000004=Laser\n"
+         "preset.7=63701876|0|Test refusal|00000002,00000004\npreset.8=63701876|0|Incompatible|ABCD1234\n"
+         "preset.9=63701876|1|Duplicate|00000001,00000001\n"));
+    testStore(1,0x63701876);
+    ui::push(mangoTarget(weapons,"Modify in Store"));
+    byName("Equipped Weapon").fn();
+    byName("Suppressor").fn();
+    byName("Optic").fn();
+    assert(byName("Apply & Inspect").studioFlags==3 && !testStore(0,0));
+    capture(L"Workbench");
+    assert(byName("Suppressor").onRight);
+    byName("Suppressor").onRight();assert(ui::textInputActive());
+    tap(VK_RETURN);assert(!ui::textInputActive());
+    byName("Apply & Inspect").fn();
+    assert(testStore(0,0)==3);
+    auto inspect=byName("Live Inspect");assert(inspect.b && !*inspect.b);
+    *inspect.b=true;inspect.fn();assert(*inspect.b);
+    byName("Optic").fn();assert(testStore(0,0)==1);
+    byName("Laser").fn();assert(testStore(0,0)==1 && byName("Laser").value()=="Off");
+    byName("Optic").fn();assert(testStore(0,0)==3);
+    *inspect.b=false;inspect.fn();
+    byName("Add to Favorites").fn();assert(ui::textInputActive());
+    tap(VK_RETURN);assert(!ui::textInputActive());
+    byName("Clear Selection").fn();byName("Apply & Inspect").fn();
+    assert(testStore(0,0)==0);
+    ui::pop();ui::pop();
+    ui::push(mangoTarget(weapons,"Favorite Presets"));
+    assert(ui::get(ui::currentMenu()).items.size()==1);
+    auto star=ui::get(ui::currentMenu()).items.front();
+    assert(star.onRight && star.fn);star.fn();assert(testStore(0,0)==3);
+    star.onRight();byName("Optic").fn();byName("Update Preset").fn();
+    byName("Remove from Favorites").fn();ui::pop();
+    assert(ui::get(ui::currentMenu()).items.front().key=="No presets yet");
+    ui::pop();ui::push(mangoTarget(weapons,"Accessory Presets"));
+    byName(star.key).fn();assert(testStore(0,0)==1);
+    byName("Test refusal").fn();assert(testStore(0,0)==1);
+    byName("Incompatible").fn();assert(testStore(0,0)==1);
+    byName(star.key).onRight();byName("Delete Preset").fn();
+    assert(ui::get(ui::currentMenu()).items.size()==2);ui::pop();
+    testStore(1,0);
+    puts("PASS accessory readback, presets, favorite, renameable parts, deletion, rejection and rollback");
+    auto key=util::modelKey("emerus");
+    testStore(2,key);testCar(2);
+    ui::push(mangoTarget(garage,"Favorite Vehicles"));
+    byName("Favorite Current Vehicle").fn();
+    auto builds=[]{
+        const auto& rows=ui::get(ui::currentMenu()).items;
+        return std::count_if(rows.begin(),rows.end(),[](auto& row){
+            return row.mangoImage=="cars/emerus" && row.fn && row.onRight;
+        });
+    };
+    assert(builds()==1);
+    auto persisted=[&]{
+        util::Ini file;assert(file.load(fav));return file.get("favorite.1");
+    };
+    assert(persisted().find("FDB508CB:100")!=std::string::npos);
+    ui::pop();
+    ui::push(mangoTarget(garage,"Modify in Store"));
+    capture(L"VehicleShop");
+    assert(ui::get(ui::currentMenu()).items.front().studioPaint==0xE6491A);
+    ui::Item view;
+    vshop::studio(view,key,{{0x8CB81681,1},{0x75139CD6,1},{0x975AC445,1}});
+    assert(view.studioFlags==7 && view.studioDemo && view.mangoImage=="cars/emerus");
+    ui::pop();
+    ui::push(mangoTarget(garage,"Favorite Vehicles"));
+    vshop::fit(Vehicle{100,0},0xFDB508CB,0x200,false);
+    vshop::tick(util::now()+2);
+    auto changed=persisted();
+    assert(changed.find("FDB508CB:200")!=std::string::npos);
+    vshop::fit(Vehicle{101,0},0xFDB508CB,0x300,false);
+    vshop::tick(util::now()+2);assert(persisted()==changed);
+    vshop::fit(Vehicle{100,0},0xFDB508CB,0xBAD,false);
+    vshop::tick(util::now()+3);vshop::tick(util::now()+4);assert(persisted()==changed);
+    auto remove=ui::get(ui::currentMenu()).items.back().onRight;assert(remove);remove();
+    assert(persisted().empty());
+    vsaved::favoriteModel(key,"Emerus",0);vsaved::favoriteModel(key,"Emerus",0);
+    ui::refresh();assert(builds()==1);
+    remove=ui::get(ui::currentMenu()).items.back().onRight;remove();
+    assert(persisted().empty());
+    ui::pop();testCar(0);testStore(2,0);
+    puts("PASS favorite vehicle capture, confirmed edits, duplicate, other car, refusal and removal");
+}
+extern "C" __declspec(dllimport) int testRank(int player,int attr,int value);
+extern "C" __declspec(dllimport) int testFocus(int cap,int value);
+static void checkFocusMax(int advanced){
+    const auto row=byName("Focus Max");
+    assert(row.fn && row.onRight && row.value && !row.remember);
+    auto& abilities=ui::get(mangoTarget(advanced,"Health & Abilities"));
+    bool* shared=nullptr;
+    for(const auto& item:abilities.items)if(item.key=="Unlimited Focus")shared=item.b;
+    assert(shared==&player::state().focus && !*shared);
+    testFocus(13,0);
+    tap(VK_RETURN);
+    assert(testFocus(-1,0)==13 && testFocus(-2,0)==3 && !*shared);
+    assert(row.value()=="13.0");
+    tap(VK_RETURN);assert(testFocus(-2,0)==4);
+    testFocus(35,3);
+    tap(VK_RIGHT);
+    assert(*shared && testFocus(-1,0)==35 && row.value()=="35.0  /  Auto");
+    capture(L"FocusMax");assert(testInBounds());
+    testFocus(35,30);player::tick(t);
+    assert(testFocus(-1,0)==35 && testFocus(-2,0)==1);
+    player::tick(t+.1);assert(testFocus(-2,0)==1);
+    testFocus(0,0);player::tick(t+.3);
+    assert(!testFocus(-2,0));tap(VK_RIGHT);assert(!*shared);
+    tap(VK_RETURN);tap(VK_RIGHT);
+    assert(!*shared && !testFocus(-2,0) && row.value()=="Unavailable");
+    testFocus(13,-1);tap(VK_RETURN);assert(!testFocus(-2,0));
+    testFocus(13,1);player::tick(t+.5);assert(!testFocus(-2,0));
+    puts("PASS Focus Max keyboard, variable capacity, shared Unlimited Focus, timer, locked and invalid meters");
+}
+static void checkPhysique(int player) {
+    auto select=[](int who){bodyshape::simSet(true,who);testRank(who,-1,0);};
+    auto rank=[](int who,int id){return testRank(who,id,-1);};
+    auto real=[](const char* title,float value){
+        auto row=byName(title);assert(row.f && row.fn && !row.remember);
+        *row.f=value;row.fn();
+    };
+    auto integer=[](const char* title,int value){
+        auto row=byName(title);assert(row.i && row.fn && !row.remember);
+        *row.i=value;row.fn();
+    };
+    const int page=mangoTarget(player,"Physique");
+    assert(page>=0 && !ui::get(page).remember);
+    testRank(0,19,4);testRank(1,19,6);testRank(0,2,2);testRank(0,1,3);
+    select(0);ui::push(page);
+    assert(ui::get(page).title=="Physique / Jason");
+    assert(*byName("Strength").i==4 && rank(0,-2)==0);
+    tap(VK_RIGHT);assert(rank(0,19)==5 && rank(1,19)==6);
+    integer("Melee Stamina",9);assert(*byName("Melee Stamina").i==2);
+    integer("Stamina",7);assert(rank(0,1)==7);
+    integer("Grit",7);assert(rank(0,20)==7);
+    const int before=rank(0,-2);
+    auto pick=byName("Apply Build");
+    assert(pick.enter && pick.opts.size()==5);
+    *pick.i=2;pick.enter();
+    assert(*byName("Muscle").f==70 && *byName("Body Fat").f==-10);
+    assert(rank(0,-2)==before);
+    capture(L"Physique");
+    ui::push(mangoTarget(page,"Fine Tune"));
+    assert(ui::get(ui::currentMenu()).items.size()==12);
+    real("Arms Muscle",90);real("Core Fat",5);
+    assert(*byName("Legs Muscle").f==70 && *byName("Back Fat").f==-10);
+    bodyshape::tick(util::now()+2);
+    util::Ini file;const auto path=util::dataDir()+L"bodyshape.ini";
+    assert(file.load(path) && file.getf("jason.body.biceps",0)==90);
+    assert(file.getf("jason.body.belly_fat",0)==5 && file.getf("jason.body.calf_muscle",0)==70);
+    select(1);bodyshape::tick(util::now()+3);
+    assert(ui::get(ui::currentMenu()).title=="Fine Tune / Lucia");
+    real("Chest Muscle",20);ui::pop();
+    assert(*byName("Strength").i==6);
+    integer("Strength",8);assert(rank(1,19)==8 && rank(0,19)==5);
+    real("Body Fat",-25);bodyshape::tick(util::now()+4);
+    assert(file.load(path) && file.getf("lucia.body.back_fat",0)==-25);
+    assert(file.getf("lucia.body.chest_muscle",0)==20 && file.getf("jason.body.biceps",0)==90);
+    auto stale=byName("Strength");select(0);*stale.i=10;stale.fn();
+    assert(rank(0,19)==5 && rank(1,19)==8 && *byName("Strength").i==5);
+    testRank(0,1,9); // progress since the edit must not be reverted
+    byName("Restore Ranks").fn();
+    assert(rank(0,19)==4 && rank(0,1)==9 && rank(0,20)==0 && rank(1,19)==8);
+    byName("Reset Physique").fn();bodyshape::tick(util::now()+5);
+    assert(file.load(path) && file.get("jason.body.biceps").empty() && file.getf("lucia.body.back_fat",0)==-25);
+    select(1);bodyshape::tick(util::now()+6);
+    byName("Restore Ranks").fn();byName("Reset Physique").fn();
+    assert(rank(1,19)==6);
+    select(-1);bodyshape::tick(util::now()+7);
+    assert(ui::get(page).items.size()==1 && byName("Story character required").type==ui::Type::Info);
+    assert(file.load(path) && file.get("lucia.body.back_fat").empty());
+    ui::pop();bodyshape::simSet(false,0);
+    puts("PASS Physique, independent story characters, build, regions, rank readback, rollback and stale controls");
+}
+namespace jobs { void runNext(); }
+extern "C" __declspec(dllimport) int testStreet(int,uint64_t=0);
+static void checkFun() {
+    assert(!jobs::busy());
+    const auto key=util::modelKey("lazer");
+    testStreet(0,key);
+    enterRow(0,4);
+    auto& menu=ui::get(ui::currentMenu());
+    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==10);
+    auto active=[] {return byName("Stop All").value();};
+    assert(active()=="0 active");
+    const auto before=player::state();
+    tap(VK_RETURN);tap(VK_DOWN);tap(VK_RETURN);
+    tap(VK_DOWN);tap(VK_DOWN);tap(VK_RIGHT);
+    assert(*byName("Meteor Shower").b && *byName("Jet Gun").b && *byName("Colossus").i==1);
+    assert(active()=="3 active");
+    capture(L"Fun");
+    const double now=util::now();
+    fun::tick(now);
+    assert(fun::colossus()==1 && fun::jumpHeight()==24 && fun::runSpeed()==2);
+    assert(testStreet(6)>=2 && !testStreet(5));
+    testStreet(9,1);
+    fun::tick(now+.1);assert(testStreet(7)==1);
+    fun::tick(now+.12);assert(testStreet(7)==1);
+    testStreet(9,0);
+    fun::tick(now+.97);assert(testStreet(5)==1);
+    tap(VK_RETURN);assert(fun::colossus()==2 && fun::runSpeed()==3);
+    fun::landed(game::vec(0,0,0));assert(testStreet(7)==2);
+    fun::tick(util::now()+.31);assert(testStreet(7)==3);
+    assert(!testStreet(8));
+    for(int i=0;i<4;i++)tap(VK_UP);
+    tap(VK_RETURN);
+    assert(active()=="0 active" && !fun::jumpHeight() && fun::runSpeed()==1);
+    assert(before.superJump==player::state().superJump && before.runSpeed==player::state().runSpeed &&
+           before.jumpHeight==player::state().jumpHeight);
+    auto toggle=[](const char* label){auto it=byName(label);*it.b=!*it.b;if(it.fn)it.fn();};
+    auto stop=[](){byName("Stop All").fn();};
+    toggle("Meteor Gun");testStreet(1,1);
+    fun::tick(now+2);testStreet(1,0);fun::tick(now+3);
+    assert(testStreet(5)==2);
+    toggle("Meteor Shower");fun::tick(now+3.1);
+    stop();fun::tick(now+4.1);assert(testStreet(5)==2);
+    for(int i=1;i<=3;i++){
+        auto traffic=byName("Traffic");*traffic.i=i;traffic.fn();
+        const int count=testStreet(7);fun::tick(now+5+i);fun::tick(now+5.01+i);
+        assert(testStreet(7)==count+1);
+    }
+    byName("Shockwave").fn();assert(testStreet(7)==7 && !testStreet(8));
+    stop();toggle("Rocket Run");toggle("Quake Jump");
+    fun::tick(now+9);assert(fun::runSpeed()==4 && fun::jumpHeight()==12);
+    // Drive the real jump controller through lift, descent, landing and a second grounded frame.
+    for(int h:{1,2,4,8,7,3,0,0}){
+        testStreet(15,h);t+=.06;
+        player::tick(t);
+    }
+    assert(testStreet(7)==8 && !testStreet(8));
+    testStreet(10,1);fun::tick(now+10);player::tick(t+.06);assert(fun::runSpeed()==1 && !fun::jumpHeight());
+    testStreet(10,0);stop();
+    toggle("Jet Gun");testStreet(1,1);
+    for(int i=0;i<12;++i)fun::tick(now+12+i*.1);
+    assert(jobs::queued()==3);
+    stop();toggle("Jet Gun");
+    while(jobs::queued())jobs::runNext();
+    assert(testStreet(2)==0);
+    auto fire=[] {
+        const double t=util::now();
+        testStreet(1,0);fun::tick(t);
+        testStreet(1,1);fun::tick(t+.001);
+        assert(jobs::queued()==1);jobs::runNext();
+    };
+    for(int i=0;i<7;++i)fire();
+    assert(testStreet(2)==7 && testStreet(3)==5 && testStreet(4)==7 && !testStreet(8));
+    testStreet(1,0);fun::tick(util::now()+5);
+    assert(!testStreet(3) && testStreet(14)==7);
+    testStreet(11,reinterpret_cast<uint64_t>(&fun::reset));fire();
+    assert(!testStreet(3) && testStreet(14)==8 && testStreet(4)==7 && !testStreet(8));
+    testStreet(0,key);toggle("Jet Gun");fire();testStreet(12,1);stop();
+    assert(testStreet(3)==1 && !testStreet(8));
+    testStreet(0,key);toggle("Jet Gun");fire();testStreet(13,1);stop();
+    assert(testStreet(3)==1 && !testStreet(8));
+    toggle("Disco Ride");fun::tick(util::now());assert(testStreet(6)==1);
+    stop();testStreet(0,0);ui::pop();
+    assert(ui::currentMenu()==0 && !jobs::busy());
+    puts("PASS FUN controls, powers, meteor timing, impacts, traffic, jet limits, cancellation and ownership");
+}
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     g_module=GetModuleHandleW(nullptr);
@@ -206,17 +712,17 @@ int main(){
     auto& autoUpdate=ui::get(updatePage).items[5];
     assert(autoUpdate.b==&updates::autoInstall() && !autoUpdate.remember);
     auto& home=ui::get(0);
-    assert(home.items.size()==6);
+    assert(home.items.size()==7);
     assert(home.items.back().type==ui::Type::Link && home.items.back().label=="Made by Lorkydey");
     assert(std::size(mango::contacts)==3);
     assert(!ui::settings.fullHelp);
-    const char* expected[]={"Player","Vehicles","Weapons","World","Settings"};
-    for (int i=0;i<5;++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
+    const char* expected[]={"Player","Vehicles","Weapons","World","FUN","Settings"};
+    for (size_t i=0;i<std::size(expected);++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
     const int playerPage=home.items[0].target;
     auto& quick=ui::get(playerPage);
-    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","More"};
-    assert(quick.items.size()==13);
-    for(int i=0;i<13;++i){
+    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Focus Max","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","Physique","More"};
+    assert(quick.items.size()==std::size(rows));
+    for(size_t i=0;i<std::size(rows);++i){
         auto& it=quick.items.at(i);
         assert(it.badge!=ui::Badge::NA&&it.label==rows[i]&&it.desc.size()<=52);
         if(i<5) assert(it.type==ui::Type::Toggle && it.b);
@@ -225,6 +731,9 @@ int main(){
     const int inventory=home.items.at(2).target;
     assert(quick.items[3].b==ui::get(inventory).items[2].b);
     assert(quick.items[1].b==&player::state().god);
+    checkFun();
+    checkStore(home.items.at(1).target,inventory);
+    checkModAll(inventory);
     capture(L"Accueil");
     tap(VK_UP);assert(ui::currentMenu()==0);capture(L"Signature");
     tap(VK_RETURN);assert(ui::currentMenu()==home.items.back().target);
@@ -246,13 +755,14 @@ int main(){
     tap(VK_RETURN);assert(*quick.items[3].b!=before);
     capture(L"Rapide");tap(VK_RETURN);assert(*quick.items[3].b==before);
     int advanced=quick.items.back().target;
-    enterRow(playerPage,10);
+    tap(VK_DOWN);tap(VK_DOWN);checkFocusMax(advanced);
+    ui::push(mangoTarget(playerPage,"Outfits"));
     auto& sets=ui::get(ui::currentMenu()).items;
-    assert(sets.size()==8 && sets.back().label=="Restore Outfit");
-    assert(sets[0].label=="Robbery" && sets[1].label=="Suit" && sets[2].label=="Vacation");
+    assert(sets.size()==9 && sets.front().key=="Unlock All" && sets.back().label=="Restore Outfit");
+    assert(sets[1].label=="Robbery" && sets[2].label=="Suit" && sets[3].label=="Vacation");
     for(const auto& row:sets) assert(row.badge!=ui::Badge::NA && row.fn);
-    capture(L"Outfits");ui::pop();
-    enterRow(playerPage,11);
+    capture(L"Outfits");checkUnlocks();ui::pop();
+    ui::push(mangoTarget(playerPage,"Player Care"));
     auto& care=ui::get(ui::currentMenu()).items;
     assert(care.size()==6 && care[5].b==quick.items[4].b);
     testCare();care[0].fn();assert(testCare()==63);
@@ -263,12 +773,13 @@ int main(){
     player::tick(101.);assert(testCare()==0);
     capture(L"PlayerCare");ui::pop();
     printf("PASS seven pairs of outfits, instant cleanup, care timing, stamina sync\n");
-    enterRow(playerPage,12);
+    checkPhysique(playerPage);
+    ui::push(advanced);
     int movement=mangoTarget(advanced,"Movement");assert(movement>0);
     assert(ui::get(movement).items[0].b==quick.items[0].b);
     ui::push(movement);capture(L"Vol");ui::pop();
     enterRow(advanced,0);capture(L"Profil");ui::pop();ui::pop();
-    enterRow(playerPage,9);capture(L"Argent");ui::pop();
+    ui::push(mangoTarget(playerPage,"Money"));capture(L"Argent");ui::pop();
     tap(VK_BACK);assert(ui::currentMenu()==0);
     tap(VK_DOWN);tap(VK_RETURN);assert(ui::currentMenu()==home.items[1].target);
     checkCarHack();capture(L"Vehicles");enterRow(ui::currentMenu(),0);
@@ -361,7 +872,7 @@ int main(){
     invoke("Rain");assert(testTime(1)==util::joaat("am_rain"));
     invoke("Storm");assert(testTime(1)==util::joaat("am_thunder_storm"));
     printf("PASS noon, midnight and 3 weather callbacks\n");
-    ui::pop();ui::pop();enterRow(0,4);
+    ui::pop();ui::pop();enterRow(0,5);
     ui::push(updatePage); capture(L"Updates");ui::pop();
     auto& check=ui::get(updatePage).items[4];
     *autoUpdate.b=false;autoUpdate.fn();
@@ -377,7 +888,9 @@ int main(){
     puts("PASS update defaults, saved opt-outs and linked switches");
     vnokey::setEnabled(true);
     vnokey::watch(Vehicle{101,0});
-    invoke("Turn Everything Off");assert(!vnokey::enabled());
+    auto& storm=ui::get(mangoTarget(0,"FUN")).items.front();
+    *storm.b=true;
+    invoke("Turn Everything Off");assert(!vnokey::enabled() && !*storm.b);
     vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
     printf("PASS master switch stops automatic car access\n");
     checkLayout(); checkStudio(); checkOrbit(); checkStreaming();
@@ -386,6 +899,6 @@ int main(){
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
     assert(!d.confirm(300,100,6,20000));assert(!d.confirm(300,200,7,20000));
     assert(!d.confirm(200,100,8,20000));assert(d.confirm(200,100,9,20000));assert(!d.confirm(200,100,10,20000));
-    printf("PASS F11 open + close, F4, EN, 5 tabs, 13 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    printf("PASS F11 open + close, F4, EN, 6 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
     return 0;
 }
