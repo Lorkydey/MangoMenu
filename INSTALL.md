@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.15
+# Mango Menu 1.1.0-beta.16
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -24,7 +24,7 @@ mods/
 
 Close the game and back up your mod folder. Replace both `mods/MangoMenu.asi` and `mods/ViceHook.dll` from the same ZIP. Keep your existing `mods/MangoMenu/settings.ini` and gallery. You can remove the unused `mods/MangoMenu/MangoUpdate.exe` left over from older versions.
 
-For beta.15 previews, update **both** files even if you already use beta.14. The reader lives in ViceHook. There is no separate gallery to install.
+If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
 
 ## GitHub updates
 
@@ -64,7 +64,7 @@ Open **Settings → Move & Resize**. Move with the arrows or D-pad. Hold Shift t
 
 Open **F11 → FUN** in story free roam. Every effect starts off. Select a form with Enter or A. Use Left and Right to change **Traffic**. **Stop All** cancels pending shots, falling meteors and active powers. **Turn Everything Off** also stops FUN. Neither action undoes collisions, injuries or explosions that already happened. Use a separate save.
 
-- **Meteor Shower** starts each fall 155–210 m above the impact point. Look toward the horizon outdoors to follow the trail for 6.2–7.5 seconds. **Meteor Gun** calls down a faster strike on a hit 10–200 m away. A strike fizzles if you move within 10 m of its target.
+- **Meteor Shower** drops rotating rocks from 110–145 m above the target. Look toward the skyline outdoors. A full fall takes 6.2–7.5 seconds. **Meteor Gun** calls a faster strike on hits 10–200 m away. Rocks can hit roofs on the way down. They fizzle within 10 m of you or if their model fails to load. **Stop All** clears active rocks and cancels pending strikes.
 - **Jet Gun** uses the camera's aim when you raise your weapon and keeps the original hip-fire path. Mango queues up to three shots and keeps up to five jets in flight for four seconds each. It drops stale requests and skips cleanup of a jet you enter.
 - **Become Atlas** gives you a 24 m jump and a wide landing shockwave. **Become Ember** gives you a faster rush, a 16 m jump and a second landing pulse. Both temporarily increase muscle and size on supported story characters. Existing higher run and jump settings take priority.
 - **Quake Jump** gives a 12 m slam jump on its own. **Rocket Run** boosts speed up to 4x. **Shockwave** throws nearby traffic and pedestrians once.

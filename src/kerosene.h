@@ -74,6 +74,7 @@ bool modelIsPed(uint64_t key);
 bool modelIsVehicle(uint64_t key);
 bool modelIsBoat(uint64_t key);
 bool modelValid(uint64_t key);
+bool traceSegment(Vector3 from, Vector3 to, int mask, Entity ignore, Vector3* at, Entity* hitEnt = nullptr);
 bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);
 void focusVehicle(uint64_t key, double now);  // UI fiber, non-blocking, one speculative request
@@ -572,7 +573,6 @@ namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
 namespace fun {
 int buildMenu();
-void skyBackdrop(double now);
 void tick(double now);
 void reset();
 int colossus();

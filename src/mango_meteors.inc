@@ -1,10 +1,16 @@
-// A single time-based path drives the world light, projected rock and wake.
-// No objects or fires are left in the world. Reserve six slots for Ember.
+// Only the worker creates objects. Each slot has a unique ticket across
+// cancellation, character changes and resets, even when reused during WAIT.
 struct Meteor {
     Vector3 end{}, path{};
     double start=0, flight=0;
     float phase=0;
     bool targeted=false,active=false,flare=false;
+    uint64_t ticket=0, model=0;
+    Object rock{};
+    bool burning=false;
+    float checked=0, impact=1;
+    Vector3 contact{};
+
     Vector3 position(float t) const {
         auto p=step(end,path,1.f-t);
         if(targeted || flare)p.z=end.z+path.z*(1.f-t*(.60f+.40f*t));
@@ -19,6 +25,74 @@ struct Meteor {
     }
 };
 std::array<Meteor,14> sky{};
+uint64_t nextMeteorTicket=0;
+
+bool ownRock(Object rock,uint64_t model) {
+    return model && game::exists(rock) && game::modelOf(rock)==model &&
+           ENTITY::IS_ENTITY_AN_OBJECT(rock);
+}
+void releaseRock(Object rock,uint64_t model,bool burning) {
+    if(!ownRock(rock,model))return;
+    if(burning)FIRE::STOP_ENTITY_FIRE(rock,TRUE,FALSE);
+    if(!game::deleteEntity(rock) && ownRock(rock,model)) {
+        ENTITY::FREEZE_ENTITY_POSITION(rock,FALSE);
+        ENTITY::SET_ENTITY_COLLISION(rock,TRUE,TRUE,FALSE);
+        ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&rock));
+    }
+}
+void clearMeteor(Meteor& m) {
+    releaseRock(m.rock,m.model,m.burning);
+    m={};
+}
+bool enabled(const Meteor& m) {
+    return m.flare ? opt.form==2 : m.targeted ? opt.meteorGun : opt.shower;
+}
+void spawnMeteor(Meteor& slot) {
+    // All models come from the player's game. Try a dynamic stone if the
+    // coastal rocks are missing or the current map refuses a static prop.
+    static const uint64_t rocks[]={
+        util::modelKey("rock_single_coast_lrg_01"),
+        util::modelKey("rock_single_coast_lrg_02"),
+        util::modelKey("rock_field_stone_single_01a_dyn")
+    };
+    const auto ticket=slot.ticket=++nextMeteorTicket;
+    const auto owner=run.owner;
+    const auto origin=slot.position(0.f);
+    const int first=slot.phase<.5f ? 0 : 1;
+    if(!jobs::post("Meteor", [=,&slot] {
+        auto current=[&] {
+            return slot.ticket==ticket && enabled(slot) && owner==game::me() && ready(owner) &&
+                   util::now()-slot.start<2.5;
+        };
+        for(int i=0;i<3 && current();++i) {
+            const auto key=rocks[i==2 ? 2 : first^i];
+            if(!game::modelValid(key))continue;
+            Object rock{};
+            const bool loaded=game::loadModel(key,900);
+            if(loaded && current())spawnObject(key,origin,&rock);
+            game::releaseModel(key);
+            if(!ownRock(rock,key))continue;
+            // loadModel and spawnObject can both yield to the menu fiber.
+            if(!current()) { releaseRock(rock,key,false); return; }
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(rock,TRUE,TRUE);
+            ENTITY::SET_ENTITY_COLLISION(rock,FALSE,FALSE,FALSE);
+            ENTITY::FREEZE_ENTITY_POSITION(rock,TRUE);
+            if(game::nativeOk(0x58378840A04BF80Full))ENTITY::SET_ENTITY_LOD_DIST(rock,500);
+            ENTITY::SET_ENTITY_VISIBLE(rock,TRUE);
+            slot.rock=rock;
+            slot.model=key;
+            slot.start=std::max(slot.start,util::now());
+            slot.burning=game::nativeOk(0x5BB297DD3B238BE7ull) && game::nativeOk(0x3BF3E1677C6F8AE2ull);
+            if(slot.burning)FIRE::START_ENTITY_FIRE(rock,float(slot.flight)+1.f,0,0);
+            return;
+        }
+        if(slot.ticket==ticket) {
+            util::log("Meteor: no rock spawned, strike cancelled");
+            clearMeteor(slot);
+        }
+    }))clearMeteor(slot);
+}
+
 float randomUnit() { return float(std::rand()) / RAND_MAX; }
 Vector3 horizontalView() {
     auto rot=CAM::GET_FINAL_RENDERED_CAM_ROT(2);
@@ -37,18 +111,15 @@ void fall(Vector3 at,bool targeted,double now,bool flare=false) {
         auto path=step(game::vec(forward.y*side,-forward.x*side,0),forward,44.f+randomUnit()*24.f);
         path.z=flare?26.f:34.f;
         if(!flare && !targeted) {
-            auto rot=CAM::GET_FINAL_RENDERED_CAM_ROT(2);
-            float fov=CAM::GET_FINAL_RENDERED_CAM_FOV();
-            if(!(fov>12.f && fov<120.f))fov=50.f;
-            const float pitch=sane(rot)?rot.x*(game::rotIsDegrees()?.017453293f:1.f):0.f;
-            const float angle=std::clamp(pitch+fov*.00665f,.115f,.51f);
-            const float altitude=155.f+randomUnit()*55.f;
-            const float depth=std::clamp(altitude/std::tan(angle),300.f,1400.f);
-            const float tilt=(run.rainIndex%2==0?1.f:-1.f)*(.17f+.18f*randomUnit());
+            // Keep the entire arc in range of a streamed world object.
+            const float altitude=110.f+randomUnit()*35.f;
+            const float depth=170.f+randomUnit()*35.f;
+            const float tilt=(run.rainIndex%2==0?1.f:-1.f)*(.25f+.18f*randomUnit());
             path=game::vec(depth*(forward.x+tilt*forward.y),depth*(forward.y-tilt*forward.x),altitude);
         }
         const double seconds=flare?.94:targeted?1.48:6.2+randomUnit()*1.3;
         m={at,path,now,seconds,randomUnit(),targeted,true,flare};
+        m.contact=at;
         break;
     }
 }
@@ -67,84 +138,54 @@ void rain(Vector3 center,double now) {
     at.z=ground+.3f;
     fall(at,false,now);
 }
-void trail(const Meteor& m,Vector3 head,float t,float distance) {
-    auto visible=[](Vector3 p,float& x,float& y){
-        return game::worldToScreen(p,&x,&y) && std::isfinite(x) && std::isfinite(y);
-    };
-    float x,y;
-    if(!visible(head,x,y))return;
-    const float aspect=std::max(1.f,ui::winAspect());
-    // Measured in fractions of screen height, independent of menu zoom and DPI.
-    const float size=(m.flare || m.targeted)
-        ? std::clamp(2.75f/std::max(distance,1.f),.026f,.082f)*(m.flare?.78f:1.f)
-        : std::clamp(.030f+3.8f/std::max(distance,1.f),.033f,.093f);
-    auto sprite=[](const wchar_t* name) {
-        auto path=util::dataDir()+L"xmas\\"+name;
-        return util::fileExists(path)?createTexture(util::toUtf8(path).c_str()):-1;
-    };
-    static const int gold=sprite(L"glow_gold.png"),red=sprite(L"glow_red.png"),hot=sprite(L"dot.png");
-    static const int rock[]={sprite(L"meteor_0.png"),sprite(L"meteor_1.png"),sprite(L"meteor_2.png"),
-                             sprite(L"meteor_3.png"),sprite(L"meteor_4.png"),sprite(L"meteor_5.png")};
-    auto dot=[aspect](float x,float y,float h,int texture,float opacity,uint32_t fallback) {
-        float w=h/aspect;
-        if(texture>=0)drawImage(texture,x-w*.5f,y-h*.5f,w,h,opacity);
-        else drawRect(x-w*.25f,y-h*.25f,w*.5f,h*.5f,fallback);
-    };
-    float tx=x,ty=y;
-    // Clip a partly visible wake at the screen boundary. The tip leaving
-    // the frame must not cause the entire streak to disappear.
-    float hi=m.targeted || m.flare?.32f:.46f,lo=0;
-    for(int i=0;i<5;++i){
-        float px,py;
-        const float lookback=i?(hi+lo)*.5f:hi;
-        if(visible(m.position(std::max(-.30f,t-lookback)),px,py)){
-            lo=lookback;tx=px;ty=py;if(!i)break;
-        }else hi=lookback;
-    }
-    const float age=t*float(m.flight);
-    const float phase=m.phase+age*1.6f;
-    const float pulse=1.f+.07f*std::sin(phase*16.f);
-    float dx=(tx-x)*aspect,dy=ty-y,length=std::hypot(dx,dy);
-    if(length>.001f){
-        const float nx=-dy/length,ny=dx/length;
-        const int steps=std::clamp(int(4.f*length/size)+6,10,26);
-        for(int i=steps;i>=1;--i) {
-            const float k=float(i)/steps;
-            float drift=std::sin(phase*9.f+k*10.f)*k*size*.14f;
-            float a=x+(dx*k+nx*drift)/aspect,b=y+dy*k+ny*drift;
-            dot(a,b,size*(1.9f-1.42f*k),k>.43f?red:gold,.96f*(1.f-.97f*k),
-                k>.43f?0xFF471529u:0xFF921C99u);
-            if(k<.55f && (i&1))dot(a,b,size*(.58f-.92f*k),hot,.8f-1.36f*k,0xFFE69485u);
-        }
-        // Hot flecks peel away on either side as the core tumbles.
-        for(int i=0;i<7;++i) {
-            float k=std::fmod(phase+i*.381966f,1.f);
-            float r=(i&1?1.f:-1.f)*size*(.35f+.95f*k);
-            dot(x+(dx*k+nx*r)/aspect,y+dy*k+ny*r,size*(.16f-.1f*k),
-                i%3?gold:hot,.95f-.75f*k,0xFFA62A9Fu);
+// Probe short stretches of static map geometry ahead, rather than doing
+// a synchronous raycast per frame or letting a fast rock skip a rooftop.
+void checkPath(Meteor& m,float t) {
+    if(t<m.checked || m.checked>=1.f || m.impact<1.f)return;
+    const float next=std::min(1.f,t+float(.28/m.flight));
+    const auto a=m.position(m.checked),b=m.position(next);
+    Vector3 hit{};
+    if(game::traceSegment(a,b,1,m.rock,&hit) && sane(hit)) {
+        const float span=game::dist(a,b),d=game::dist(a,hit);
+        if(span>.001f && d+game::dist(hit,b)<=span+.1f) {
+            m.impact=m.checked+(next-m.checked)*std::min(1.f,d/span);
+            m.contact=hit;
         }
     }
-    dot(x,y,size*3.35f*pulse,red,.82f,0xFF4F1344u);
-    dot(x,y,size*2.15f,gold,1.f,0xFF9B1FFFu);
-    const int frame=rock[int(phase*6)%6];
-    dot(x,y,1.22f*size,frame>=0?frame:hot,1.f,0xFFF9BFFFu);
+    m.checked=next;
 }
 void meteors(Vector3 center,double now) {
-    for(auto& m:sky)if(m.active && now>=m.start) {
+    for(auto& m:sky)if(m.active) {
+        if(!enabled(m)) { clearMeteor(m); continue; }
         const double age=now-m.start;
-        if(!(m.flare?opt.form==2:m.targeted?opt.meteorGun:opt.shower) || age>m.flight+.45) {
-            m.active=false;
+        if(age<0)continue;
+        if(!m.rock.valid()) {
+            if(age>2.5)clearMeteor(m);
+            else if(!m.ticket)spawnMeteor(m);
             continue;
         }
-        if(age>=m.flight) {
-            m.active=false;
-            const float d=game::dist(center,m.end);
-            if(d>=10.f && d<220.f)FIRE::ADD_EXPLOSION(m.end,0,1.15f,TRUE,FALSE,.36f);
+        if(!ownRock(m.rock,m.model) || age>m.flight+.45) {
+            clearMeteor(m);
             continue;
         }
         const float t=float(age/m.flight);
+        checkPath(m,t);
+        if(t>=m.impact) {
+            const auto at=m.contact;
+            const float distance=game::dist(center,at);
+            clearMeteor(m);
+            if(distance>=10.f && distance<220.f)
+                FIRE::ADD_EXPLOSION(at,0,1.15f,TRUE,FALSE,.36f);
+            continue;
+        }
         const auto head=m.position(t);
+        const float spin=m.phase*6.283185f+float(age)*2.1f;
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(m.rock,head,TRUE,TRUE,FALSE,-1.f);
+        if(game::nativeOk(0x0121BBE16337CEB2ull))
+            ENTITY::SET_ENTITY_ROTATION(m.rock,game::vec(spin,spin*.7f,-spin*.38f),2,TRUE);
+        // Light the surroundings along the wake. Flames belong to the
+        // moving entity and are extinguished before releasing that object.
         light(head,255,104,22,18.f,8.f);
-        if(!ui::isOpen())trail(m,head,t,game::dist(center,head));
+        if(age>.16)light(m.position(t-float(.16/m.flight)),255,64,10,10.f,3.f);
     }
 }

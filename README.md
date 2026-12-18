@@ -38,7 +38,7 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 
 In **F11 → FUN**, choose **Become Atlas** or **Become Ember** and close the menu. Face an empty parked car and press **H** to lift it. Hold **H** again to charge, then release to throw. Use **Shift + H** to lower it in front of you. [All controls and limits](INSTALL.md#fun).
 
-Try **Meteor Shower** outdoors to watch the burning trails cross the sky. You can combine effects for one session and end them with **Stop All**.
+Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare use in-game rocks that can disappear behind buildings and hit rooftops. **Stop All** clears the rocks in flight.
 
 <p align="center">
   <img src="docs/fun.png" width="44%" alt="FUN in the offline simulator with Atlas, Meteor Shower and Jet Gun enabled">

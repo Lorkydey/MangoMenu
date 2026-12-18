@@ -232,7 +232,7 @@ bool heldCar(Vehicle v) { return power.hand.car==v; }
 void clearPowers() {
     atlas::send();
     power = Powers{};
-    for (auto& m : sky) if(m.flare) m.active=false;
+    for (auto& m : sky) if(m.flare) clearMeteor(m);
 }
 void powers(Ped p, Vector3 at, double now) {
     if (!opt.form || !mobile(p)) {
@@ -288,7 +288,7 @@ void suspend() {
     if (run.owner.valid() && runSpeed() > 1.f) releaseRun();
     clearPowers();
     run = {};
-    sky = {};
+    for (auto& m : sky) clearMeteor(m);
     clearJets();
 }
 void changePowers() {
@@ -298,24 +298,11 @@ void changePowers() {
     if (!opt.form && !opt.sprint) releaseRun();
 }
 void cancelRain(bool targeted) {
-    for (auto& m : sky) if (!m.flare && m.targeted == targeted) m.active = false;
+    for (auto& m : sky) if (!m.flare && m.targeted == targeted) clearMeteor(m);
 }
 } // namespace
 
 bool diving() { return colossus() && power.diveUntil>0; }
-// Draw behind an open menu. Only tick() advances the simulation or triggers
-// an impact. The streaks are part of the effect even in clean recording mode.
-void skyBackdrop(double now) {
-    if(!(opt.shower || opt.meteorGun || opt.form==2) || !run.owner.valid())return;
-    if(run.owner!=game::me() || !ready(run.owner))return;
-    const auto at=game::coords(run.owner);
-    if(!sane(at))return;
-    for(const auto& m:sky)if(m.active && now>=m.start && now<m.start+m.flight){
-        const float t=float((now-m.start)/m.flight);
-        const auto head=m.position(t);
-        trail(m,head,t,game::dist(at,head));
-    }
-}
 int colossus() { return run.owner.valid() ? opt.form : 0; }
 float jumpHeight() {
     if (!run.owner.valid()) return 0.f;

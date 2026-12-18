@@ -27,7 +27,7 @@ VH_API uint32_t getHookVersion(){return 0x304;}
 VH_API void logLine(const char* line){puts(line);}
 VH_API void* getGameBase(){return nullptr;}
 VH_API BOOL nativeExists(uint64_t){return TRUE;}
-VH_API BOOL spawnObject(uint64_t,Vector3,Object*){return FALSE;}
+#include "rocks.h"
 // A street, a mission car, one ambient car, and a tiny aircraft pool. Game-free.
 struct Street {
     uint64_t key=0;
@@ -35,11 +35,26 @@ struct Street {
     bool occupied=false;
     bool shooting=false, swing=false, lost=false, taken=false, useJet=false;
     int made=0, live=0, launches=0, blasts=0, lights=0, pushes=0, wrong=0, deleted=0;
+    RockScene rocks{};
     bool planes[32]={};
     int aiming=0,probes=0,turns=0;
     Vector3 origin{},velocity{},rotation{},light{};
     void (*duringCreate)()=nullptr;
 } street;
+VH_API RockScene* testRocks(){return &street.rocks;}
+VH_API BOOL spawnObject(uint64_t key,Vector3 pos,Object* out) {
+    auto& scene=street.rocks;
+    if(scene.refuse>0){--scene.refuse;return FALSE;}
+    for(unsigned i=0;i<32;++i)if(!scene.items[i].key) {
+        scene.items[i]={key,pos};
+        *out=Object{700+i,0};
+        ++scene.made;
+        ++scene.live;
+        if(street.duringCreate)street.duringCreate();
+        return TRUE;
+    }
+    return FALSE;
+}
 VH_API int testStreet(int op,uint64_t value){
     auto& s=street;
     switch(op){
@@ -72,11 +87,6 @@ VH_API int testStreet(int op,uint64_t value){
         return s.turns;
     }
     case 24:return s.probes;
-    case 25:
-        for(const auto& item:g_building)if(item.kind==IMAGE_ && item.align>=0 &&
-            g_textures[item.align].path.find(L"meteor_")!=std::wstring::npos)
-            return int(item.h*1080);
-        return 0;
     case 26:return int(g_building.size());
     }
     return 0;
@@ -331,7 +341,46 @@ VH_API uint64_t* nativeCall(){
         if(current==0xB7CB1BED799F158Eull)r[0]=!s.lost;
         if(current==0xE5D157829F6B52FEull && s.useJet)r[0]=500;
         if(current==0xF206D80B2D261FB3ull){++s.lights;memcpy(&s.light,args,sizeof(Vector3));}
-        if(current==0x6256DACF8290A709ull)++s.blasts;
+        auto& rocks=s.rocks;
+        if(current==0x6256DACF8290A709ull){++s.blasts;memcpy(&rocks.blast,args,sizeof(Vector3));}
+        if(current==0xF848F103C6D37271ull)r[0]=!rocks.missing;
+        if(id>=700 && id<732 && rocks.items[id-700].key) {
+            auto& rock=rocks.items[id-700];
+            if(current==0xD1F0E9882BD42914ull || current==0x5C8A0210F5D85AB9ull)r[0]=1;
+            if(current==0x6DEF2C9A2589560Cull)r[0]=rock.key;
+            if(current==0x53E25C7ADC65CCAEull){++rocks.moves;memcpy(&rock.pos,args+2,sizeof(Vector3));}
+            if(current==0x0121BBE16337CEB2ull)++rocks.turns;
+            if(current==0x37B27ED0E86B4B03ull)rock.visible=args[2]!=0;
+            if(current==0x294E68AB82610485ull)rock.frozen=args[2]!=0;
+            if(current==0xF6BAC47309907DF6ull)rock.solid=args[2]!=0;
+            if(current==0x5BB297DD3B238BE7ull){rock.burning=true;++rocks.ignited;}
+            if(current==0x3BF3E1677C6F8AE2ull){rock.burning=false;++rocks.doused;}
+        }
+        if(current==0x42E65B68B32C7387ull) {
+            auto obj=reinterpret_cast<Object*>(id);
+            if(obj->a>=700 && obj->a<732 && rocks.items[obj->a-700].key) {
+                auto& rock=rocks.items[obj->a-700];
+                if(rock.burning)++s.wrong;
+                rock={};*obj={};++rocks.removed;--rocks.live;
+            }else ++s.wrong;
+        }
+        if(current==0x5CE1AA79C886F927ull && args[4]==1) {
+            memcpy(&rocks.from,args,sizeof(Vector3));
+            memcpy(&rocks.to,args+2,sizeof(Vector3));
+            ++rocks.sweeps;
+            r[0]=79;
+        }
+        if(current==0xAEF704E212175383ull && id==79) {
+            const auto a=rocks.from,b=rocks.to;
+            const bool hit=rocks.roof>0 && a.z>rocks.roof && b.z<=rocks.roof;
+            *reinterpret_cast<uint64_t*>(args[1])=hit;
+            if(hit) {
+                const float f=(a.z-rocks.roof)/(a.z-b.z);
+                *reinterpret_cast<Vector3*>(args[2])=Vector3{a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f,rocks.roof,0};
+            }
+            r[0]=2;
+            return r;
+        }
         if(current==0x9CE61954D5D63565ull){
             *reinterpret_cast<float*>(args[2])=0.f;r[0]=1;
         }
@@ -430,7 +479,6 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};
-    if (wcsstr(file,L"Meteor"))area={0,0,w,h};
     bool ok=SUCCEEDED(hr)&&SUCCEEDED(wic->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromFilename(file,GENERIC_WRITE))&&
         SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&enc))&&SUCCEEDED(enc->Initialize(stream,WICBitmapEncoderNoCache))&&
         SUCCEEDED(enc->CreateNewFrame(&frame,nullptr))&&SUCCEEDED(frame->Initialize(nullptr))&&SUCCEEDED(frame->SetSize(area.Width,area.Height))&&SUCCEEDED(frame->WriteSource(target,&area))&&
