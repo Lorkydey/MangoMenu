@@ -649,7 +649,7 @@ void jumpProtect(const Ped& p, bool on) {
         return;
     }
     if (!S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
-    if (!S.noRagdoll) letGo(p);
+    if (!S.noRagdoll && (!fun::colossus() || p!=game::me())) letGo(p);
 }
 
 void jumpEnd() {
@@ -729,6 +729,17 @@ void superJump(const Ped& p, float height, float dt) {
         j.topZ = std::max(j.topZ, at.z);
         Vector3 v = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, p, FALSE);
         j.flight += dt;
+        // Dive replaces the normal lift correction until touchdown. Keep landing protection.
+        if (fun::diving()) {
+            float ground=0;
+            const bool close=game::groundZ(at,&ground) && at.z-ground<5.f;
+            const float fall=close?kLandSpeed:26.f;
+            ENTITY::SET_ENTITY_VELOCITY(p,game::vec(j.hx*.28f,j.hy*.28f,-fall));
+            ENTITY::APPLY_FORCE_TO_ENTITY(p,1,game::vec(0,0,std::clamp((-fall-v.z)*.65f,-18.f,10.f)),
+                game::vec(0,0,0),0,FALSE,TRUE,TRUE,FALSE,TRUE);
+            j.last=at;
+            return;
+        }
         if (j.carry) {
             const float want = std::hypot(j.hx, j.hy) * dt, moved = std::hypot(at.x - j.last.x, at.y - j.last.y);
             j.blocked = (want > 0.02f && moved < want / 3.f) ? j.blocked + 1 : 0;
@@ -777,6 +788,10 @@ void superJump(const Ped& p, float height, float dt) {
 }  // namespace
 
 
+bool canDive(Ped p) {
+    return g_jump.active && g_jump.lifted && !g_jump.touched && g_jump.ped==p;
+}
+
 void applyOffs(const State& b) {
     Ped p = game::me();
     if (!p.valid()) return;
@@ -786,7 +801,7 @@ void applyOffs(const State& b) {
     if (b.freeze && !S.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
     if (b.policeIgnore && !S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, FALSE);
     if (b.everyoneIgnore && !S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, FALSE);
-    if (b.noRagdoll && !S.noRagdoll) {
+    if ((b.noRagdoll || g_heldPed.valid()) && !S.noRagdoll && !fun::colossus()) {
         letGo(p);
         if (g_heldPed.valid() && g_heldPed != p && game::exists(g_heldPed)) letGo(g_heldPed);
         g_heldPed = Ped{};
@@ -1096,7 +1111,12 @@ void tick(double now) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
     }
-    if (S.noRagdoll) {
+    if (g_heldPed.valid() && !S.noRagdoll && !fun::colossus()) {
+        if (game::exists(g_heldPed) && !(g_jump.active && g_jump.ped==g_heldPed)) letGo(g_heldPed);
+        g_heldPed={};
+        resetFallTrack();
+    }
+    if (S.noRagdoll || fun::colossus()) {
         if (p != g_heldPed) {  // switched character or became another ped: the one left behind can fall again
             if (g_heldPed.valid() && game::exists(g_heldPed)) letGo(g_heldPed);
             g_heldPed = p;
@@ -1105,7 +1125,7 @@ void tick(double now) {
         holdUp(p);  // every frame: see holdUp
         recoverStuckFall(p, now);
     }
-    if (S.regen) regenTick(p, now);
+    if (S.regen || fun::colossus()) regenTick(p, now);
     vestTick(p, now);
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;
@@ -1119,7 +1139,7 @@ void tick(double now) {
     if (S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, TRUE);
     if (S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, TRUE);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
-    if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
+    if (S.stamina || fun::colossus()) PED::_RESTORE_PED_STAMINA(p, 100.f);
     if (S.noDirt || S.noSweat || S.noTiredFace || S.stayDry)
         applyCare(p, S.noDirt, S.noSweat, S.noTiredFace, S.stayDry);
 }

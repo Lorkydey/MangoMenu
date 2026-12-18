@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.13
+# Mango Menu 1.1.0-beta.14
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -60,13 +60,27 @@ Open **Settings → Move & Resize**. Move with the arrows or D-pad. Hold Shift t
 
 ## FUN
 
-Press **F11 → FUN** in story free roam. Enter or A toggles a switch. Use Left and Right for **Colossus** and **Traffic**. Every effect starts off. **Stop All** cancels FUN, including pending shots and falling meteors. The main **Turn Everything Off** switch also stops FUN. Neither action undoes collisions, injuries or explosions that already happened. Use a separate save.
+Open **F11 → FUN** in story free roam. Every effect starts off. Select a form with Enter or A. Use Left and Right to change **Traffic**. **Stop All** cancels pending shots, falling meteors and active powers. **Turn Everything Off** also stops FUN. Neither action undoes collisions, injuries or explosions that already happened. Use a separate save.
 
-- **Meteor Shower** rains fiery trails and ground blasts around you outdoors. **Meteor Gun** calls one down on a hit 10-200 m away. A strike fizzles if you move within 10 m of its target.
-- **Jet Gun** launches a Lazer along your aim. Rapid fire is sampled at up to one launch every 80 ms while held. Mango limits the queue to three shots and keeps up to five jets in flight for four seconds each. It drops stale requests and skips cleanup of a jet you enter.
-- **Colossus** temporarily boosts muscle and size on supported story characters. Punch to launch nearby targets. **Jade** gives a green glow, a 24 m jump and a wide landing shockwave. **Ember** glows red, runs faster and adds a second pulse on landing from a 16 m jump. Your own higher run and jump settings take priority.
+- **Meteor Shower** starts each fall 155–210 m above the impact point. Look toward the horizon outdoors to follow the trail for 6.2–7.5 seconds. **Meteor Gun** calls down a faster strike on a hit 10–200 m away. A strike fizzles if you move within 10 m of its target.
+- **Jet Gun** uses the camera's aim when you raise your weapon and keeps the original hip-fire path. Mango queues up to three shots and keeps up to five jets in flight for four seconds each. It drops stale requests and skips cleanup of a jet you enter.
+- **Become Atlas** gives you a 24 m jump and a wide landing shockwave. **Become Ember** gives you a faster rush, a 16 m jump and a second landing pulse. Both temporarily increase muscle and size on supported story characters. Existing higher run and jump settings take priority.
 - **Quake Jump** gives a 12 m slam jump on its own. **Rocket Run** boosts speed up to 4x. **Shockwave** throws nearby traffic and pedestrians once.
 - **Traffic** has three modes. Repel pushes cars away, Twister spins them around you and Popcorn tosses them up. **Disco Ride** adds moving colors to your vehicle.
+
+### Colossus Powers
+
+Choose a form, close F11 and try the shortcuts on foot. You can also trigger moves in **FUN → Colossus Powers**. **Return to Normal** ends the transformation and leaves other FUN effects active.
+
+| Keyboard | Controller | Move |
+| --- | --- | --- |
+| H | LB + Y | Face an empty parked car within 5 m. Press once to lift, again to throw. On keyboard, hold the second press to charge and release to throw. |
+| Shift + H | Drop Car in the menu | Lower the car in front of you. |
+| J | LB + X | Thunderclap pushes nearby traffic away. Ember adds a second pulse. |
+| K | LB + B | Rush forward on foot or dive during a super jump. |
+| L | LB + A | At full charge, Atlas launches nearby vehicles and Ember calls down a ring of fire. |
+
+Punch, jump or throw to recharge. The grip expires after 25 seconds and releases if someone enters the vehicle. Occupied, attached and mission vehicles are excluded. Arm poses depend on a supported character skeleton.
 
 ## Player shortcuts
 
