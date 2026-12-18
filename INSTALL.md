@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.11
+# Mango Menu 1.1.0-beta.12
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -14,7 +14,6 @@ mods/
   MangoMenu.asi
   MangoMenu/
     settings.ini
-    MangoUpdate.exe
     themes/
     ...
 ```
@@ -23,17 +22,15 @@ mods/
 
 ## Upgrading from an earlier beta
 
-With the game closed, back up your existing mod folder. Replace `ViceHook.dll`, `MangoMenu.asi` and `MangoMenu/MangoUpdate.exe` from the same ZIP. Keep your current `MangoMenu/settings.ini` and `MangoMenu/gallery/`. New preferences use defaults until you save them.
+Close the game and back up your mod folder. Replace both `mods/MangoMenu.asi` and `mods/ViceHook.dll` from the same ZIP. Keep your existing `mods/MangoMenu/settings.ini` and gallery. You can remove the unused `mods/MangoMenu/MangoUpdate.exe` left over from older versions.
 
 ## GitHub updates
 
-Open **F11 → Settings → Updates**. **Check Now** contacts GitHub once. Both options start enabled on a fresh install. Mango keeps your saved preferences. Turn off **Auto Update** to get notifications only, or turn off **Check at Startup** to disable both. **Check at Startup** checks once per session. **Auto Update** also downloads newer builds on future starts and installs them after the game closes. **Install on Exit** queues a single available build. Once queued, an installation completes on exit even if you change the next session's preference.
+When a newer build is available, select **New update available** at the top of the F11 home menu with **Enter** or **A**. Your default browser opens the GitHub page for that version. Choose the Windows ZIP under **Assets**.
 
-Beta builds consider newer public betas, release candidates and stable releases. Stable builds consider only stable releases. Checks use the public GitHub Releases API for Lorkydey/MangoMenu. GitHub receives the normal HTTPS request, including your IP address. No save files, game data, account tokens or settings are uploaded. An offline PC, rate limit or missing asset can prevent an update. Try again later.
+**F11 → Settings → Updates → Release Alerts** is on by default. Mango checks public release metadata once per session and displays a notification when a newer version is available. You can turn off startup checks and use **Check Now** at any time. The menu never downloads or installs release files. Visit [Mango Menu releases](https://github.com/Lorkydey/MangoMenu/releases) to update manually. A public release can overwrite local customizations.
 
-The updater verifies the exact Windows ZIP name, size, SHA-256 digest from GitHub and the menu version. It replaces only MangoMenu.asi and ViceHook.dll, with backups in MangoMenu/updates/backup-*. It leaves the gallery, settings and saves in place. If you have a customized ViceHook, set `mango_auto_update=0` in MangoMenu/settings.ini before starting the game. Install manually to refresh the helper or bundled resources. The helper needs .NET Framework 4.8 and write access to the mods directory.
-
-For recovery, close the game. Back up the current files and copy both binaries from the same backup folder into mods. Restore its installed.txt receipt to MangoMenu/updates if present. If there was no receipt, move the current receipt out of the updates folder.
+Beta builds include newer prereleases and stable releases. Stable builds check stable releases only. GitHub receives a standard HTTPS request including your IP address. No account tokens, game data, settings or save files are sent.
 
 ## Controls
 

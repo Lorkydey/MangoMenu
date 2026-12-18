@@ -125,6 +125,9 @@ void buildMenus() {
     for (const auto& entry : mango::contacts)
         ui::get(credits).info(entry.label,"",[address=entry.address]{return std::string(address);});
     ui::get(home).rebuild = [=](ui::Menu& m) {
+        if (updates::hasAlert())
+            m.action(updates::alertLabel, "Open the release on GitHub in your browser.", updates::openRelease)
+             .val(updates::latestText).noSave();
         m.link("Player",playerM,"Fly, health, ammo and money.")
          .link("Vehicles",vehicleM,"Spawn, unlock and customize.")
          .link("Weapons",weaponsM,"Inventory and loadouts.")

@@ -287,6 +287,7 @@ bool isOpen();
 void editLayout();
 bool editingLayout();
 void refresh();  // re-run the current menu's rebuild()
+void refreshHome();  // preserve the selected row when a release alert arrives
 int menuCount();          // every page created so far (ids 0 .. menuCount() - 1)
 // NEW tags (0.11.0): what you've seen, kept in settings.ini as "<version>:<ids>" (a new version starts with none seen).
 std::string seenNewList();

@@ -14,14 +14,6 @@ try {
     foreach ($dir in 'out\bin','out\obj','out\hook','out\test','out\package\mods') {
         New-Item -ItemType Directory -Path $dir | Out-Null
     }
-    $cs = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    $opts = @('/nologo','/optimize+','/nowarn:0649','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','updater\MangoUpdate.cs')
-    & $cs /out:out\bin\MangoUpdate.exe @opts
-    if ($LASTEXITCODE) { throw 'Updater compilation failed.' }
-    & $cs /main:UpdateTests /out:out\test\UpdateTests.exe @opts tests\updates.cs
-    if ($LASTEXITCODE) { throw 'Updater test compilation failed.' }
-    & .\out\test\UpdateTests.exe
-    if ($LASTEXITCODE) { throw 'Updater tests failed.' }
     & .\scripts\compile.cmd
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
     Copy-Item -LiteralPath 'resources' -Destination 'out\test\MangoMenu' -Recurse
@@ -38,11 +30,10 @@ try {
 
     Copy-Item -LiteralPath 'out\bin\ViceHook.dll','out\bin\MangoMenu.asi' -Destination 'out\package\mods'
     Copy-Item -LiteralPath 'resources' -Destination 'out\package\mods\MangoMenu' -Recurse
-    Copy-Item -LiteralPath 'out\bin\MangoUpdate.exe' -Destination 'out\package\mods\MangoMenu'
     Copy-Item -LiteralPath 'licenses' -Destination 'out\package\licenses' -Recurse
     Copy-Item -LiteralPath 'LICENSE','INSTALL.md','NOTICE.md' -Destination 'out\package'
     & .\scripts\verify.ps1
-    $archive = Join-Path $PSScriptRoot 'out\MangoMenu-1.1.0-beta.11-win64.zip'
+    $archive = Join-Path $PSScriptRoot 'out\MangoMenu-1.1.0-beta.12-win64.zip'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'out\package').Path, $archive)
     $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()

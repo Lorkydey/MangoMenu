@@ -15,11 +15,15 @@ set "CXX=/nologo /O2 /MT /std:c++17 /EHsc /utf-8 /bigobj /W3 /D_CRT_SECURE_NO_WA
 cl %CXX% /MP4 /Foout\obj\ /c src\*.cpp || exit /b 1
 link /nologo /DLL out\obj\*.obj out\hook\ViceHook.lib user32.lib gdi32.lib /OUT:out\bin\MangoMenu.asi || exit /b 1
 
+cl %CXX% /Foout\test\ /Feout\test\release-feed-test.exe tests\release_feed.cpp out\obj\release_feed.obj || exit /b 1
+out\test\release-feed-test.exe || exit /b 1
+
 rem The test DLL has no access to the game. Keep it outside the production package.
 cl /nologo /O2 /MT /std:c++17 /utf-8 /EHa /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD /Foout\test\ tests\bridge.cpp /link out\hook\flight.res user32.lib gdi32.lib ole32.lib /OUT:out\test\ViceHook.dll /IMPLIB:out\test\ViceHook.lib || exit /b 1
 cl %CXX% /Foout\test\ /c tests\menu.cpp || exit /b 1
 pushd out\obj
-dir /B *.obj | findstr /V /I /X "main.obj" >..\test\objects.txt
+rem Simulate the release feed and the browser in menu tests.
+dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj" >..\test\objects.txt
 link /nologo @..\test\objects.txt ..\test\menu.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
 popd
 exit /b 0

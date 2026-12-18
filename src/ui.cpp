@@ -635,6 +635,20 @@ void refresh() {
     runRebuild(g_nav.back().menu);
     clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
 }
+void refreshHome() {
+    if (g_menus.empty() || get(0).items.empty()) return; // built on first open
+    // The only dynamic row on Home is the first one. Keep the previous selection
+    // under the cursor, including when returning from a submenu.
+    const int before = int(get(0).items.size());
+    runRebuild(0);
+    const int shift = int(get(0).items.size()) - before;
+    for (auto& frame : g_nav) {
+        if (frame.menu != 0) continue;
+        frame.sel = std::max(0, frame.sel + shift);
+        if (frame.top) frame.top = std::max(0, frame.top + shift);
+    }
+    if (currentMenu() == 0) g_snap = true;
+}
 void open() {
     if (g_nav.empty()) push(0);
     else refresh();
@@ -2342,7 +2356,8 @@ void drawMenu() {
     Menu& m = get(f.menu);
     const int n = int(m.items.size());
 
-    // A focusable signature below the five numbered pages.
+    // The release link and signature sit outside the numbered categories.
+    const bool hasAlert = f.menu==0 && n>0 && m.items.front().key==updates::alertLabel;
     const bool hasCredit = g_nav.size()==1 && n>0 && m.items.back().key==mango::byline;
     const bool creditPage = m.image=="mango_credits";
 
@@ -2424,9 +2439,11 @@ void drawMenu() {
             textShadow(fit(title, w * 0.68f, th::TextTitle), x + th::PadX, tcy, th::TextTitle, th::TextSel, 0);
         }
     }
-    const int pages=n-(hasCredit?1:0);
-    if (!hasCredit || f.sel<pages)
-        text(util::fmt("%d / %d",n>0?f.sel+1:0,pages),x+w-th::PadX,tcy,th::TextSmall,th::TextDim,2);
+    const int pages=n-int(hasCredit)-int(hasAlert);
+    if (hasAlert && f.sel==0)
+        text("GitHub",x+w-th::PadX,tcy,th::TextSmall,acc,2);
+    else if (!hasCredit || f.sel<n-1)
+        text(util::fmt("%d / %d",n>0?f.sel+1-int(hasAlert):0,pages),x+w-th::PadX,tcy,th::TextSmall,th::TextDim,2);
     y += th::TitleH;
 
     if (g_nav.size()==1 || m.image=="player") {
@@ -2466,6 +2483,18 @@ void drawMenu() {
             bool sel = idx == f.sel;
             float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
             if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
+            if (hasAlert && idx==0) {
+                if (!sel) hgrad(x,rowY,w,th::RowH,WithA(acc,0x24),WithA(acc2,0x0C));
+                const float left=x+th::PadX+(sel?PX(4):0.f);
+                const float nameX=left+th::TextRow*1.88f/winAspect();
+                text(u8"\u2197",left,cy,th::TextRow,acc,0);
+                const auto tag=fit(it.value(),(right-nameX)*.36f,th::TextSmall);
+                badge(tag.c_str(),right,cy,acc,sel?th::TextSel:acc);
+                const float space=right-nameX-estW(tag,th::TextSmall)-PX(22);
+                const float font=estW(it.label,th::TextRow)>space ? th::TextSmall : th::TextRow;
+                text(fit(it.label,space,font),nameX,cy,font,sel?th::TextSel:acc,0);
+                continue;
+            }
             if (hasCredit && idx==n-1) {
                 const float left=x+th::PadX+th::TextRow*1.88f/winAspect()+(sel?PX(4):0.f);
                 text(fit(it.label,right-left-PX(18),th::TextSmall),left,cy,th::TextSmall,sel?th::TextSel:th::TextMuted,0);
@@ -2474,7 +2503,7 @@ void drawMenu() {
             }
             float lx = x + th::PadX + (sel ? PX(4) : 0.f);
             if (g_nav.size() == 1) {
-                text(util::fmt("%02d",idx+1),lx,cy,th::TextSmall,sel?acc:th::TextMuted,0);
+                text(util::fmt("%02d",idx+1-int(hasAlert)),lx,cy,th::TextSmall,sel?acc:th::TextMuted,0);
                 lx += th::TextRow * 1.88f / winAspect();
             }
             float end = drawValue(it, right, rowY, cy, sel);

@@ -541,14 +541,15 @@ bool padUsed(int combo, std::string* who);
 }  // namespace keybinds
 // Remember Options (remember.cpp, 0.11.0, from Gamen0ut's #59): the menu's values kept in settings.ini and restored at the
 // next start. UI fiber.
-// Optional GitHub release checks. Installation waits for the game to close.
+// Read-only GitHub release notifications.
 namespace updates {
-enum class State { Unknown, Checking, UpToDate, Outdated, Ready, Error };
+enum class State { Unknown, Checking, UpToDate, Outdated, Limited, Empty, Offline, Error };
+inline constexpr char alertLabel[] = "New update available";
+bool hasAlert();
+void openRelease();
 bool& enabled();
-bool& autoInstall();
 void tick(double now);
 void checkNow();
-void install();
 State state();
 std::string latestText();
 std::string status();

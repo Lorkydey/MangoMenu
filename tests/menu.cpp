@@ -1,10 +1,25 @@
 #include "../src/main.cpp"
+#include "../src/release_feed.h"
 #include "../src/mango_wallet.h"
 #include "../src/mango_unlocks.h"
 #include <cassert>
 #include "../src/mango_models.h"
 #include <objbase.h>
 #include <set>
+// Offline counterparts for the two OS calls in release_feed.cpp.
+namespace releases {
+static int opens = 0;
+static std::string opened;
+Result check(std::string_view installed) noexcept {
+    assert(installed=="v" MANGO_VERSION);
+    return {Status::Newer, "v1.1.0-beta.13"};
+}
+bool openPage(std::string_view tag) {
+    ++opens;
+    opened = tag;
+    return true;
+}
+}
 extern "C" __declspec(dllimport) void testBegin();
 extern "C" __declspec(dllimport) int testSave(const wchar_t*,int,int);
 extern "C" __declspec(dllimport) uint32_t testTime(int);
@@ -702,15 +717,16 @@ int main(){
     }
     assert(ui::hotkey(ui::Hotkey::Noclip)==VK_F4);
     assert(i18n::language()=="en-US");
-    assert(updates::enabled() && updates::autoInstall());
+    assert(updates::enabled());
     assert(updates::status()=="Not checked");
     assert(ui::themeFile(ui::settings.accent)=="mango.ini");
     assert(!ui::isOpen());
     tap(VK_F11);assert(ui::isOpen());assert(ui::currentMenu()==0);
     const int updatePage=mangoTarget(mangoTarget(0,"Settings"),"Updates");
-    assert(updatePage>=0 && ui::get(updatePage).items.size()==6);
-    auto& autoUpdate=ui::get(updatePage).items[5];
-    assert(autoUpdate.b==&updates::autoInstall() && !autoUpdate.remember);
+    assert(updatePage>=0 && ui::get(updatePage).items.size()==4);
+    auto& check=ui::get(updatePage).items[3];
+    assert(check.b==&updates::enabled() && !check.remember && check.label=="Release Alerts");
+    assert(ui::get(updatePage).items[2].label=="Check Now");
     auto& home=ui::get(0);
     assert(home.items.size()==7);
     assert(home.items.back().type==ui::Type::Link && home.items.back().label=="Made by Lorkydey");
@@ -874,18 +890,14 @@ int main(){
     printf("PASS noon, midnight and 3 weather callbacks\n");
     ui::pop();ui::pop();enterRow(0,5);
     ui::push(updatePage); capture(L"Updates");ui::pop();
-    auto& check=ui::get(updatePage).items[4];
-    *autoUpdate.b=false;autoUpdate.fn();
-    settingsm::load();assert(updates::enabled() && !updates::autoInstall());
     *check.b=false;check.fn();
-    settingsm::load();assert(!updates::enabled() && !updates::autoInstall());
-    *autoUpdate.b=true;autoUpdate.fn();
-    settingsm::load();assert(updates::enabled() && updates::autoInstall());
-    *check.b=false;check.fn();
-    settingsm::load();assert(!updates::enabled() && !updates::autoInstall());
-    *autoUpdate.b=true;autoUpdate.fn();
-    settingsm::load();assert(updates::enabled() && updates::autoInstall());
-    puts("PASS update defaults, saved opt-outs and linked switches");
+    settingsm::load();assert(!updates::enabled());
+    *check.b=true;check.fn();
+    settingsm::load();assert(updates::enabled());
+    util::Ini savedUpdates;
+    savedUpdates.load(util::dataDir()+L"settings.ini");
+    assert(savedUpdates.geti("mango_auto_update",1)==0);
+    puts("PASS release alerts only, saved opt-out and no install controls");
     vnokey::setEnabled(true);
     vnokey::watch(Vehicle{101,0});
     auto& storm=ui::get(mangoTarget(0,"FUN")).items.front();
@@ -894,6 +906,34 @@ int main(){
     vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
     printf("PASS master switch stops automatic car access\n");
     checkLayout(); checkStudio(); checkOrbit(); checkStreaming();
+    while (ui::currentMenu()!=0) ui::pop();
+    tap(VK_UP); // Vehicles -> Player
+    assert(!updates::hasAlert() && home.items.front().key=="Player");
+    updates::openRelease();
+    updates::tick(0);
+    for (int i=0; i<200 && !updates::hasAlert(); ++i) {
+        updates::tick(6+i*.01);
+        Sleep(5);
+    }
+    assert(updates::hasAlert() && home.items.size()==8);
+    assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
+    assert(home.items.front().value()=="v1.1.0-beta.13" && home.items[1].key=="Player");
+    assert(home.items.back().key==mango::byline);
+    capture(L"ReleaseAvailable");
+    tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
+    tap(VK_BACK);tap(VK_UP);
+    tap(VK_F11);tap(VK_F11);
+    capture(L"ReleaseSelected");assert(testInBounds());
+    assert(releases::opens==0);
+    tap(VK_RETURN);
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.13");
+    tap(VK_RETURN);assert(releases::opens==1);
+    updates::enabled()=false;
+    updates::tick(10);
+    assert(!updates::hasAlert() && home.items.size()==7);
+    tap(VK_RETURN);assert(ui::currentMenu()==playerPage);
+    tap(VK_BACK);updates::enabled()=true;
+    puts("PASS F11 release link, focus, manual activation, duplicate guard and opt-out");
     tap(VK_F11);assert(!ui::isOpen());
     mango::Debit d;
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
