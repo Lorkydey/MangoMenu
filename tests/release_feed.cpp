@@ -2,9 +2,9 @@
 #include "release_feed.h"
 #include <cassert>
 #include <cstdio>
+#include <thread>
 
 int main() {
-    winrt::init_apartment();
     using releases::Status;
     constexpr auto feed = R"([
         {"tag_name":"v1.1.0-beta.9","draft":false,"prerelease":true},
@@ -15,6 +15,20 @@ int main() {
         {"tag_name":"v01.1.1","draft":false},{"tag_name":"v9.0.0-beta.0","draft":false},
         {"tag_name":"v42.0.0-extra","draft":false},{"tag_name":"v7.0.0"}
     ])";
+    // Let each worker tear down its apartment before the next check starts.
+    // Keeping WinRT initialized on the main thread would hide a stale factory.
+    for (int i=0; i<6; ++i) {
+        std::thread worker([&] {
+            winrt::init_apartment();
+            const auto result = releases::select(feed, i%2 ? "v1.1.0-beta.11" : "v1.1.0-beta.9");
+            assert(result.status==(i%2 ? Status::Current : Status::Newer));
+            assert(result.tag=="v1.1.0-beta.11");
+            winrt::uninit_apartment();
+        });
+        worker.join();
+    }
+    puts("PASS six sequential release checks on independent WinRT workers");
+    winrt::init_apartment();
     const auto beta = releases::select(feed,"v1.1.0-beta.9");
     assert(beta.status==Status::Newer && beta.tag=="v1.1.0-beta.11");
     assert(releases::pageUrl(beta.tag)==L"https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.11");

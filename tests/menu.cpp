@@ -12,7 +12,7 @@ static int opens = 0;
 static std::string opened;
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.13"};
+    return {Status::Newer, "v1.1.0-beta.14"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -917,7 +917,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==8);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.13" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.14" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -926,7 +926,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.13");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.14");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);
