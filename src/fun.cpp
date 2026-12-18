@@ -1,5 +1,6 @@
 // FUN: local story effects. All clocks use util::now() (seconds), never frame counts.
 #include "kerosene.h"
+#include "mango_motion.h"
 #include <array>
 #include <cstdlib>
 
@@ -15,6 +16,7 @@ struct Options {
 
 struct Run {
     Ped owner{};
+    unsigned rainIndex=0;
     bool shooting = false, melee = false;
     double nextShot = 0, nextRain = 0, nextTraffic = 0, nextPunch = 0, followUp = 0;
     Vector3 impact{}, ring{};
@@ -73,14 +75,63 @@ void jetError(const char* message) {
     clearJets();
     util::notify("%s", message);
 }
-void jetShot(Ped owner, Vector3 from, double now) {
+struct Shot {
+    Vector3 eye{}, direction{}, hit{};
+    bool aimed=false, contact=false;
+};
+Shot sightLine(Vector3 player, bool jets, bool meteor) {
+    Shot s;
+    s.aimed=jets && ((game::nativeOk(0x46F61F889670BA90ull) && CAM::IS_AIM_CAM_ACTIVE()) ||
+        (game::nativeOk(0xB4913DED09CECB3Aull) && CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE()) ||
+        (game::nativeOk(0xB41E31626C906982ull) && PLAYER::IS_PLAYER_FREE_AIMING(game::player())));
+    // Sample the final shoulder/scope camera once at trigger time, not after
+    // the asynchronous spawn. Hip fire keeps its original gameplay camera.
+    if(s.aimed) {
+        s.eye=CAM::GET_FINAL_RENDERED_CAM_COORD();
+        s.direction=game::rotToDir(CAM::GET_FINAL_RENDERED_CAM_ROT(2));
+    }
+    if(!s.aimed || !sane(s.eye) || !sane(s.direction) || game::dist(s.eye,player)>12.f) {
+        s.eye=CAM::GET_GAMEPLAY_CAM_COORD();
+        s.direction=game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    }
+    if(!sane(s.eye) || game::dist(s.eye,player)>12.f) s.eye=step(player,game::vec(0,0,1),1.6f);
+    if((s.aimed || meteor) && sane(s.direction))
+        s.contact=weapons::aimPoint(s.eye,s.direction,&s.hit) && sane(s.hit);
+    return s;
+}
+void jetShot(Ped owner, Vector3 from, double now, const Shot& shot) {
     if (pending >= 3) return;
     const auto key = jetKey();
     if (!game::modelIsVehicle(key)) { jetError("Jet Gun off. Lazer unavailable."); return; }
-    const Vector3 dir = game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    const Vector3 dir = shot.direction;
     if (!sane(dir)) return;
     auto origin = step(from, dir, 16.f);
     origin.z += 3.f;
+    Vector3 velocity=game::vec(dir.x*110.f,dir.y*110.f,dir.z*110.f-2.f);
+    if(shot.aimed) {
+        // Keep the fuselage in front of the player but center it on the
+        // reticle ray. A shorter lead leaves room for nearby impacts.
+        auto depth=[&](Vector3 q) {
+            return (q.x-shot.eye.x)*dir.x+(q.y-shot.eye.y)*dir.y+(q.z-shot.eye.z)*dir.z;
+        };
+        const float playerDepth=depth(from);
+        const float range=shot.contact ? depth(shot.hit)-playerDepth : 0.f;
+        const float lead=range>0.f ? std::clamp(range-8.f,10.f,16.f) : 16.f;
+        origin=step(shot.eye,dir,playerDepth+lead);
+        // Never start below a level road when aiming down at a nearby spot.
+        if(dir.z>-.45f || (range>0.f && range<=lead+1.f))
+            origin.z=std::max(origin.z,from.z+1.55f);
+        Vector3 launch=dir;
+        if(range>lead+1.f && range<420.f) {
+            const auto delta=step(shot.hit,origin,-1.f);
+            float distance=game::dist(shot.hit,origin);
+            launch=game::vec(delta.x/distance,delta.y/distance,delta.z/distance);
+            // Compensate for drop on the initial flight to a confirmed hit.
+            launch.z+=.5f*9.81f*distance/(110.f*110.f);
+        }
+        velocity=game::vec(launch.x*110.f,launch.y*110.f,launch.z*110.f);
+    }
+    const float yaw=shot.aimed ? std::atan2(-velocity.x,velocity.y) : std::atan2(-dir.x,dir.y);
     const unsigned ticket = generation;
     if (jobs::post("Jet Gun", [=] {
         struct Done { ~Done() { --pending; } } done;
@@ -100,7 +151,7 @@ void jetShot(Ped owner, Vector3 from, double now) {
             planes.erase(planes.begin());
         }
         Vehicle v{};
-        const bool made = game::createVehicle(key, origin, std::atan2(-dir.x, dir.y), &v);
+        const bool made = game::createVehicle(key, origin, yaw, &v);
         game::releaseModel(key);
         if (!made || !ours(v)) {
             if (ticket == generation) jetError("Jet Gun off. Spawn failed.");
@@ -109,89 +160,20 @@ void jetShot(Ped owner, Vector3 from, double now) {
         // createVehicle may have yielded while the player changed mode or pressed Stop.
         if (!current() || util::now() - now > 2.4) { retire(v); return; }
         if (v == game::vehicle()) return;
-        ENTITY::SET_ENTITY_VELOCITY(v, game::vec(dir.x*110.f, dir.y*110.f, dir.z*110.f - 2.f));
+        if(shot.aimed && game::nativeOk(0x0121BBE16337CEB2ull)) {
+            const float pitch=std::atan2(velocity.z,std::hypot(velocity.x,velocity.y));
+            ENTITY::SET_ENTITY_ROTATION(v,game::vec(pitch,0,yaw),2,TRUE);
+        }
+        ENTITY::SET_ENTITY_VELOCITY(v,velocity);
         planes.push_back({v, util::now() + 4.0});
     })) ++pending;
 }
 
-// A moving light and a tapered trail follow the same course down to the actual hit.
-// No permanent objects, scripted fires, or dependency on a particular rock model.
-struct Meteor {
-    Vector3 end{}, path{};
-    double start = 0;
-    bool targeted = false, active = false;
-};
-std::array<Meteor, 8> sky{};
-constexpr double flight = 0.94;
-float randomUnit() { return float(std::rand()) / RAND_MAX; }
-void fall(Vector3 at, bool targeted, double now) {
-    if (!sane(at)) return;
-    for (auto& m : sky) if (!m.active) {
-        m = {at, game::vec(12.f + 12.f*randomUnit(), -12.f + 24.f*randomUnit(), 68.f),
-             now, targeted, true};
-        break;
-    }
-}
-void rain(Vector3 center, double now) {
-    if (now < run.nextRain) return;
-    run.nextRain = now + .32 + randomUnit()*.38;
-    const float angle = 6.2831853f * randomUnit(), distance = 17.f + 29.f * randomUnit();
-    auto at = game::vec(center.x + distance*std::cos(angle), center.y + distance*std::sin(angle), center.z);
-    float ground = 0;
-    if (!game::groundZ(at, &ground) || std::fabs(ground - center.z) > 60.f) return;
-    at.z = ground + .3f;
-    fall(at, false, now);
-}
-void trail(Vector3 head, Vector3 path, float distance) {
-    if (ui::hidden() || ui::isOpen()) return;
-    float x, y, tx, ty;
-    if (!game::worldToScreen(head, &x, &y) || !std::isfinite(x) || !std::isfinite(y)) return;
-    const float size = std::clamp(360.f / std::max(distance, 1.f), 4.f, 19.f);
-    // Reuse the bundled soft glows. Load once and keep a fallback for minimal installs.
-    auto sprite = [](const wchar_t* name) {
-        auto path = util::dataDir() + L"xmas\\" + name;
-        return util::fileExists(path) ? createTexture(util::toUtf8(path).c_str()) : -1;
-    };
-    static const int gold = sprite(L"glow_gold.png"), red = sprite(L"glow_red.png"), hot = sprite(L"dot.png");
-    auto dot = [](float x, float y, float side, int texture, float opacity, uint32_t fallback) {
-        const float w = ui::PX(side), h = ui::PY(side);
-        if (texture >= 0) drawImage(texture, x-w/2, y-h/2, w, h, opacity);
-        else drawRect(x-w/4, y-h/4, w/2, h/2, fallback);
-    };
-    if (game::worldToScreen(step(head, path, .12f), &tx, &ty) && std::isfinite(tx) && std::isfinite(ty)) {
-        for (int i = 16; i >= 1; --i) {
-            const float k = i / 16.f;
-            dot(x + (tx-x)*k, y + (ty-y)*k, size*(2.5f-2*k), i > 7 ? red : gold,
-                .85f*(1.f-k), i > 7 ? 0xFF471529u : 0xFF921C99u);
-        }
-    }
-    dot(x, y, size*5.f, red, .7f, 0xFF4F1344u);
-    dot(x, y, size*2.7f, gold, 1.f, 0xFF9B1FFFu);
-    dot(x, y, size*.75f, hot, 1.f, 0xFFF9BFFFu);
-}
-void meteors(Vector3 center, double now) {
-    for (auto& m : sky) if (m.active) {
-        const double age = now - m.start;
-        if (!(m.targeted ? opt.meteorGun : opt.shower) || age < 0 || age > flight + .45) {
-            m.active = false;
-            continue;
-        }
-        if (age >= flight) {
-            m.active = false;
-            const float d = game::dist(center, m.end);
-            if (d >= 10.f && d < 220.f)
-                FIRE::ADD_EXPLOSION(m.end, 0, 1.15f, TRUE, FALSE, .36f);
-            continue;
-        }
-        const float t = float(age / flight);
-        const auto head = step(m.end, m.path, 1.f - t*(.65f + .35f*t));
-        light(head, 255, 104, 22, 14.f, 6.f);
-        trail(head, m.path, game::dist(center, head));
-    }
-}
+#include "mango_meteors.inc"
 
 // Pulses only read the game's nearby lists. Never take ownership of ambient traffic.
 enum class Pulse { Slam, Punch, Shield, Twister, Popcorn };
+bool heldCar(Vehicle v);
 void pulse(Ped who, Vector3 center, Pulse mode, float radius, float power) {
     if (!sane(center)) return;
     if (mode == Pulse::Slam && (opt.form || opt.quake)) {
@@ -220,7 +202,7 @@ void pulse(Ped who, Vector3 center, Pulse mode, float radius, float power) {
         ENTITY::APPLY_FORCE_TO_ENTITY(e, 1, f, game::vec(0,0,0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
     };
     for (auto v : game::vehiclesNear(who, 16)) {
-        if (std::none_of(planes.begin(), planes.end(), [v](const Plane& j){return j.entity == v;}))
+        if (!heldCar(v) && std::none_of(planes.begin(), planes.end(), [v](const Plane& j){return j.entity == v;}))
             hit(v);
     }
     if (!blast) return;
@@ -244,17 +226,31 @@ void wave(double now) {
         light(pos, opt.form == 1 ? 40 : 255, opt.form == 2 ? 60 : 220, opt.form == 2 ? 12 : 130, 5.f, 2.f*fade);
     }
 }
+#include "mango_colossus.inc"
+
+bool heldCar(Vehicle v) { return power.hand.car==v; }
+void clearPowers() {
+    atlas::send();
+    power = Powers{};
+    for (auto& m : sky) if(m.flare) m.active=false;
+}
 void powers(Ped p, Vector3 at, double now) {
-    if (!opt.form || !PED::IS_PED_ON_FOOT(p)) {
+    if (!opt.form || !mobile(p)) {
+        atlas::send();
+        power.duration=power.clapAt=0;
+        power.hand={};
+        power.burst=power.diveUntil=power.finisher=power.last=0;
         run.melee = false;
         run.followUp = 0;
         return;
     }
+    controls(p,at,now);
     const bool red = opt.form == 2;
-    light(step(at, game::vec(0,0,1), .75f), red ? 255 : 42, red ? 42 : 255, red ? 12 : 100, 3.8f, 1.8f);
+    light(step(at, game::vec(0,0,1), .75f), red ? 255 : 38, red ? 42 : 172, red ? 12 : 255, 3.8f, 1.8f);
     const bool swing = PED::IS_PED_RUNNING_MELEE_TASK(p);
-    if (swing && (!run.melee || now >= run.nextPunch)) {
+    if (!power.hand.car.valid() && swing && (!run.melee || now >= run.nextPunch)) {
         pulse(p, at, Pulse::Punch, red ? 9.f : 7.f, red ? 118.f : 145.f);
+        charge(8.f);
         run.nextPunch = now + .45;
     }
     run.melee = swing;
@@ -275,11 +271,11 @@ void shoot(Ped p, Vector3 at, double now) {
     const bool firing = (opt.jets || opt.meteorGun) && PED::IS_PED_SHOOTING(p);
     if (firing && (!run.shooting || now >= run.nextShot)) {
         run.nextShot = now + .08;
-        if (opt.jets) jetShot(p, at, now);
-        Vector3 hit{};
-        if (opt.meteorGun && weapons::aimPoint(&hit)) {
-            const float distance = game::dist(at, hit);
-            if (distance >= 10.f && distance < 200.f) fall(hit, true, now);
+        const Shot shot=sightLine(at,opt.jets,opt.meteorGun);
+        if (opt.jets) jetShot(p,at,now,shot);
+        if (opt.meteorGun && shot.contact) {
+            const float distance = game::dist(at,shot.hit);
+            if (distance >= 10.f && distance < 200.f) fall(shot.hit,true,now);
         }
     }
     run.shooting = firing;
@@ -290,20 +286,36 @@ void releaseRun() {
 }
 void suspend() {
     if (run.owner.valid() && runSpeed() > 1.f) releaseRun();
+    clearPowers();
     run = {};
     sky = {};
     clearJets();
 }
 void changePowers() {
+    clearPowers();
     run.waveEnd = run.followUp = 0;
     run.melee = false;
     if (!opt.form && !opt.sprint) releaseRun();
 }
 void cancelRain(bool targeted) {
-    for (auto& m : sky) if (m.targeted == targeted) m.active = false;
+    for (auto& m : sky) if (!m.flare && m.targeted == targeted) m.active = false;
 }
 } // namespace
 
+bool diving() { return colossus() && power.diveUntil>0; }
+// Draw behind an open menu. Only tick() advances the simulation or triggers
+// an impact. The streaks are part of the effect even in clean recording mode.
+void skyBackdrop(double now) {
+    if(!(opt.shower || opt.meteorGun || opt.form==2) || !run.owner.valid())return;
+    if(run.owner!=game::me() || !ready(run.owner))return;
+    const auto at=game::coords(run.owner);
+    if(!sane(at))return;
+    for(const auto& m:sky)if(m.active && now>=m.start && now<m.start+m.flight){
+        const float t=float((now-m.start)/m.flight);
+        const auto head=m.position(t);
+        trail(m,head,t,game::dist(at,head));
+    }
+}
 int colossus() { return run.owner.valid() ? opt.form : 0; }
 float jumpHeight() {
     if (!run.owner.valid()) return 0.f;
@@ -315,7 +327,12 @@ float runSpeed() {
 }
 void landed(Vector3 at) {
     if (!jumpHeight() || !sane(at)) return;
-    pulse(run.owner, at, Pulse::Slam, opt.form == 1 ? 22.f : 14.f, opt.form ? 115.f : 80.f);
+    const bool dive=diving();
+    if(opt.form && !power.hand.car.valid())animate(atlas::Action::Land,util::now(),.44);
+    power.diveUntil=0;
+    if (opt.form) charge(dive ? 25.f : 15.f);
+    pulse(run.owner,at,Pulse::Slam,dive ? 30.f : opt.form==1 ? 22.f : 14.f,
+          dive ? 175.f : opt.form ? 115.f : 80.f);
     if (opt.form == 2) {
         run.impact = at;
         run.followUp = util::now() + .28;
@@ -323,6 +340,7 @@ void landed(Vector3 at) {
 }
 void reset() {
     suspend();
+    hints = shortcuts = true;
     opt = {};
 }
 void tick(double now) {
@@ -344,7 +362,7 @@ void tick(double now) {
     if (!planes.empty()) ageJets(now);
     shoot(p, at, now);
     if (opt.shower) rain(at, now);
-    if (opt.shower || opt.meteorGun) meteors(at, now);
+    if (opt.shower || opt.meteorGun || opt.form==2) meteors(at, now);
     powers(p, at, now);
     wave(now);
     traffic(p, at, now);
@@ -353,19 +371,53 @@ void tick(double now) {
 
 int buildMenu() {
     const int page = ui::create("FUN", "mango_fun");
+    const int moves = ui::create("Colossus Powers", "local_colossus");
+    auto& guide = ui::get(moves);
+    guide.remember = false;
+    auto bind = [&](const char* title,const char* desc, Move move) {
+        guide.action(title,desc,[move]{cast(move,util::now());}).val([move]{
+            if (!shortcuts) return std::string();
+            return std::string(1,char(keys[move]))+"   "+ui::padComboName(combos[move]);
+        });
+    };
+    guide.info("Form","Choose Atlas or Ember on the FUN page.",[]{
+        return std::string(!opt.form?"Off":opt.form==1?"Atlas":"Ember");
+    });
+    bind("Lift / Throw","Near an empty car, press H to lift. Hold H again to charge. Shift+H drops it.",Grab);
+    bind("Thunderclap","Push traffic away. Ember strikes twice.",Clap);
+    bind("Rush / Dive","Dash forward or dive during a super jump.",Rush);
+    bind("Rift / Flare","Atlas launches cars. Ember calls down fire.",Ultimate);
+    guide.info("Charge","Recharge by jumping, punching or throwing.",[]{
+        return opt.form?util::fmt("%d / 100",int(power.charge)):std::string("-");
+    }).action("Drop Car","Lower the car in front of you.",[]{putDown(util::now());})
+      .toggle("Power Keys",&shortcuts,"Use H J K L or LB combos with Mango closed.")
+      .toggle("Power Bar",&hints,"Show powers and charge while on foot.")
+      .action("Return to Normal","Keep the other FUN effects.",[]{
+          opt.form=0;
+          changePowers();
+      });
     auto& m = ui::get(page);
     m.remember = false;
-    m.toggle("Meteor Shower", &opt.shower, "Rain fire around you. Best outdoors.", [] {
+    auto formButton=[&](int form,const char* name,const char* help){
+        m.action(name,help,[form] {
+            opt.form=opt.form==form ? 0 : form;
+            changePowers();
+            util::notify("%s",!opt.form?"Back to normal":opt.form==1?"Atlas  |  H  J  K  L":"Ember  |  H  J  K  L");
+        }).val([form]{return std::string(opt.form==form ? "ACTIVE" : "");});
+    };
+    formButton(1,"Become Atlas","Titan build, overhead throws and shockwaves.");
+    formButton(2,"Become Ember","Red aura, fast rush and double impacts.");
+    m.link("Colossus Powers",moves,"Lift cars, dive, clap and use your ultimate.")
+     .toggle("Meteor Shower", &opt.shower, "Long, fiery trails across the sky. Best outdoors.", [] {
          cancelRain(false);
          run.nextRain = 0;
+         run.rainIndex=0;
      })
      .toggle("Jet Gun", &opt.jets, "Fire Lazer jets. Up to five in flight.", [] {
          clearJets();
          run.shooting = false;
      })
      .toggle("Meteor Gun", &opt.meteorGun, "Call a strike on hits 10 to 200 m away.", [] { cancelRain(true); })
-     .list("Colossus", &opt.form, {"Off", "Jade", "Ember"}, "Punch to launch. Jump to slam. Ember hits twice.", changePowers)
-     .onEnter([] { opt.form = (opt.form + 1) % 3; changePowers(); })
      .toggle("Quake Jump", &opt.quake, "Leap 12 m and send cars flying on landing.")
      .toggle("Rocket Run", &opt.sprint, "Run at up to four times normal speed.", [] {
          if (!opt.form && !opt.sprint) releaseRun();

@@ -3,6 +3,10 @@ Set-StrictMode -Version Latest
 $root = (Resolve-Path -LiteralPath 'out\package').Path
 $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)
 $base = 'mods/MangoMenu/'
+foreach ($frame in 0..5) {
+    $sprite=Join-Path $root "mods\MangoMenu\xmas\meteor_$frame.png"
+    if (!(Test-Path -LiteralPath $sprite -PathType Leaf)) { throw "Missing meteor sprite $frame" }
+}
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($root.Length+1).Replace('\','/')
     if ($relative -in @('mods/MangoMenu.asi','mods/ViceHook.dll','LICENSE','INSTALL.md','NOTICE.md')) { continue }

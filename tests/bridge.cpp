@@ -31,10 +31,13 @@ VH_API BOOL spawnObject(uint64_t,Vector3,Object*){return FALSE;}
 // A street, a mission car, one ambient car, and a tiny aircraft pool. Game-free.
 struct Street {
     uint64_t key=0;
-    int height=0;
+    int height=0, lifts=0, throws=0, dash=0, dive=0, regen=0;
+    bool occupied=false;
     bool shooting=false, swing=false, lost=false, taken=false, useJet=false;
     int made=0, live=0, launches=0, blasts=0, lights=0, pushes=0, wrong=0, deleted=0;
     bool planes[32]={};
+    int aiming=0,probes=0,turns=0;
+    Vector3 origin{},velocity{},rotation{},light{};
     void (*duringCreate)()=nullptr;
 } street;
 VH_API int testStreet(int op,uint64_t value){
@@ -56,13 +59,33 @@ VH_API int testStreet(int op,uint64_t value){
     case 13: s.useJet=value!=0;break;
     case 14: return s.deleted;
     case 15: s.height=int(value);break;
+    case 16: return s.lifts;
+    case 17: return s.throws;
+    case 18: s.occupied=value!=0;break;
+    case 19: return s.dash;
+    case 20: return s.dive;
+    case 21: return s.regen;
+    case 22: s.aiming=int(value);break;
+    case 23: {
+        Vector3 info[]={s.origin,s.velocity,s.rotation,s.light};
+        memcpy(reinterpret_cast<void*>(value),info,sizeof info);
+        return s.turns;
+    }
+    case 24:return s.probes;
+    case 25:
+        for(const auto& item:g_building)if(item.kind==IMAGE_ && item.align>=0 &&
+            g_textures[item.align].path.find(L"meteor_")!=std::wstring::npos)
+            return int(item.h*1080);
+        return 0;
+    case 26:return int(g_building.size());
     }
     return 0;
 }
 VH_API BOOL spawnVehicle(uint64_t key,Vector3 pos,float,Vehicle* out){
     auto& s=street;
     if(!s.key || key!=s.key || s.made>=32)return FALSE;
-    if(pos.y<13.f || pos.z<1.f || s.live>=5)++s.wrong;
+    if((!s.aiming && (pos.y<13.f || pos.z<1.f)) || s.live>=5)++s.wrong;
+    s.origin=pos;
     *out=Vehicle{500u+unsigned(s.made),0};
     s.planes[s.made++]=true;++s.live;
     if(s.duringCreate)s.duringCreate();
@@ -285,7 +308,21 @@ VH_API uint64_t* nativeCall(){
         if(current==0xD21824F5CAB09D98ull && id==s.key)r[0]=1;
         if(current==0x622A2E49ED7C4747ull && id==s.key)r[0]=1;
         if(current==0x32F80E5ECB9E97D7ull)r[0]=s.shooting;
+        if(current==0x46F61F889670BA90ull)r[0]=s.aiming==1;
+        if(current==0xB4913DED09CECB3Aull)r[0]=s.aiming==2;
+        if(current==0xB41E31626C906982ull)r[0]=s.aiming>=3;
+        if(current==0x13D4BE90ACAD1FDAull && s.aiming){
+            Vector3 eye{1,-3,2,0};memcpy(r,&eye,sizeof eye);
+        }
+        if(current==0x7A22D9359FD97A42ull && s.aiming>=3){
+            Vector3 rot{s.aiming==3?15.f:-5.f,0,0,0};memcpy(r,&rot,sizeof rot);
+        }
+        if(current==0x0121BBE16337CEB2ull && plane){
+            memcpy(&s.rotation,&args[2],sizeof(Vector3));++s.turns;
+        }
         if(current==0x72CA8A3B6BECD283ull)r[0]=s.swing;
+        if(current==0x8F49AC9944BF22DDull && id==401 && s.occupied) r[0]=99;
+        if(current==0x742054EA53D89812ull && id==42 && args[2]>86 && args[2]<=100) ++s.regen;
         if(current==0x4C80A64DFE011982ull)r[0]=1;
         if(id==42 && (current==0xFF5F4068312543A6ull || current==0xB68DFF497791C813ull))r[0]=s.height>0;
         if(id==42 && current==0x6C660BB25792A0F9ull){
@@ -293,14 +330,16 @@ VH_API uint64_t* nativeCall(){
         }
         if(current==0xB7CB1BED799F158Eull)r[0]=!s.lost;
         if(current==0xE5D157829F6B52FEull && s.useJet)r[0]=500;
-        if(current==0xF206D80B2D261FB3ull)++s.lights;
+        if(current==0xF206D80B2D261FB3ull){++s.lights;memcpy(&s.light,args,sizeof(Vector3));}
         if(current==0x6256DACF8290A709ull)++s.blasts;
         if(current==0x9CE61954D5D63565ull){
             *reinterpret_cast<float*>(args[2])=0.f;r[0]=1;
         }
         if(current==0xAEF704E212175383ull){
-            *reinterpret_cast<uint64_t*>(args[1])=1;
-            *reinterpret_cast<Vector3*>(args[2])=Vector3{0,30,1,0};r[0]=2;
+            ++s.probes;
+            *reinterpret_cast<uint64_t*>(args[1])=s.aiming!=3;
+            *reinterpret_cast<Vector3*>(args[2])=s.aiming==4?Vector3{1,20,0,0}:
+                s.aiming?Vector3{1,57,2,0}:Vector3{0,30,1,0};r[0]=2;
         }
         if(current==0x05DEF27D30079634ull){
             static uint64_t nearby[10]={0,0,2,0,0,401,0,402,0,0};
@@ -315,7 +354,15 @@ VH_API uint64_t* nativeCall(){
         if(current==0xCCC0F63B0EA170A2ull){if(id==401)++s.pushes;else if(id!=42)++s.wrong;}
         if(current==0x91692E90E3664484ull){
             Vector3 v{};memcpy(&v,&args[2],sizeof(v));
-            if(plane && v.y>=100.f)++s.launches;else if(id!=42)++s.wrong;
+            if(plane && (s.aiming || v.y>=100.f)){++s.launches;s.velocity=v;}
+            else if(id==401 && !s.occupied && !s.taken){
+                if(v.y>50.f)++s.throws;
+                else if(v.z>0.f && v.z<=24.01f)++s.lifts;
+                else ++s.wrong;
+            }else if(id==42){
+                if(v.y>20.f)++s.dash;
+                if(v.z<=-20.f)++s.dive;
+            }else ++s.wrong;
         }
         if(current==0x73B58F071DF56F62ull){
             const auto v=reinterpret_cast<Vehicle*>(args[0])->a;
@@ -373,7 +420,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
     const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
-    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 716 : 965)};
+    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 795 : wcsstr(file,L"Powers.") ? 716 : 965)};
     if(wcsstr(file,L"Workbench"))area={26,33,1214,751};
     if(wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
     if(wcsstr(file,L"ModAll"))area={26,33,1214,637};
@@ -383,6 +430,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};
+    if (wcsstr(file,L"Meteor"))area={0,0,w,h};
     bool ok=SUCCEEDED(hr)&&SUCCEEDED(wic->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromFilename(file,GENERIC_WRITE))&&
         SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&enc))&&SUCCEEDED(enc->Initialize(stream,WICBitmapEncoderNoCache))&&
         SUCCEEDED(enc->CreateNewFrame(&frame,nullptr))&&SUCCEEDED(frame->Initialize(nullptr))&&SUCCEEDED(frame->SetSize(area.Width,area.Height))&&SUCCEEDED(frame->WriteSource(target,&area))&&

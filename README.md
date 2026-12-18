@@ -33,13 +33,16 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | Vehicles | Model search, spawning, part previews, repairs and favorites |
 | Weapons | Inventory, ammo, loadouts, presets and Mod All Weapons |
 | World | Time, weather, teleportation and free camera |
-| FUN | Jet Gun, meteor strikes, Colossus, traffic tricks and shockwaves |
+| FUN | Atlas and Ember, meteor showers, Jet Gun, traffic tricks and shockwaves |
 | Settings | Appearance, controls and detailed help |
 
-**FUN** lets you combine powers for one session. Fire jets, call down meteors, try Jade or Ember and send traffic spinning. Use **Stop All** to end the effects. [Controls and limits](INSTALL.md#fun).
+In **F11 → FUN**, choose **Become Atlas** or **Become Ember** and close the menu. Face an empty parked car and press **H** to lift it. Hold **H** again to charge, then release to throw. Use **Shift + H** to lower it in front of you. [All controls and limits](INSTALL.md#fun).
+
+Try **Meteor Shower** outdoors to watch the burning trails cross the sky. You can combine effects for one session and end them with **Stop All**.
 
 <p align="center">
-  <img src="docs/fun.png" width="370" alt="FUN in the offline simulator with Meteor Shower, Jet Gun and Jade enabled">
+  <img src="docs/fun.png" width="44%" alt="FUN in the offline simulator with Atlas, Meteor Shower and Jet Gun enabled">
+  <img src="docs/powers.png" width="44%" alt="Colossus Powers with keyboard and gamepad shortcuts, charge and Drop Car">
 </p>
 
 **Player → Focus Max** refills the current meter. Press **Right** to toggle automatic refills.

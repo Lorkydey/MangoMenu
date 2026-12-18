@@ -4,6 +4,8 @@
 #include "../src/mango_unlocks.h"
 #include <cassert>
 #include "../src/mango_models.h"
+#include "../src/mango_motion.h"
+#include "atlas.inc"
 #include <objbase.h>
 #include <set>
 // Offline counterparts for the two OS calls in release_feed.cpp.
@@ -12,7 +14,7 @@ static int opens = 0;
 static std::string opened;
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.14"};
+    return {Status::Newer, "v1.1.0-beta.15"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -622,18 +624,22 @@ static void checkPhysique(int player) {
 namespace jobs { void runNext(); }
 extern "C" __declspec(dllimport) int testStreet(int,uint64_t=0);
 static void checkFun() {
+    checkMotion();
     assert(!jobs::busy());
     const auto key=util::modelKey("lazer");
     testStreet(0,key);
     enterRow(0,4);
     auto& menu=ui::get(ui::currentMenu());
-    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==10);
+    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==12);
     auto active=[] {return byName("Stop All").value();};
     assert(active()=="0 active");
     const auto before=player::state();
+    tap(VK_RETURN);
+    assert(byName("Become Atlas").value()=="ACTIVE" && byName("Become Ember").value().empty());
+    for(int i=0;i<3;i++)tap(VK_DOWN);
     tap(VK_RETURN);tap(VK_DOWN);tap(VK_RETURN);
-    tap(VK_DOWN);tap(VK_DOWN);tap(VK_RIGHT);
-    assert(*byName("Meteor Shower").b && *byName("Jet Gun").b && *byName("Colossus").i==1);
+    for(int i=0;i<4;i++)tap(VK_UP);
+    assert(*byName("Meteor Shower").b && *byName("Jet Gun").b && byName("Become Atlas").value()=="ACTIVE");
     assert(active()=="3 active");
     capture(L"Fun");
     const double now=util::now();
@@ -644,23 +650,26 @@ static void checkFun() {
     fun::tick(now+.1);assert(testStreet(7)==1);
     fun::tick(now+.12);assert(testStreet(7)==1);
     testStreet(9,0);
-    fun::tick(now+.97);assert(testStreet(5)==1);
-    tap(VK_RETURN);assert(fun::colossus()==2 && fun::runSpeed()==3);
+    fun::tick(now+.97);assert(testStreet(5)==0);
+    for(int frame=1;frame<=75;++frame)fun::tick(now+1.+frame*.1);
+    assert(testStreet(5)>=1);
+    tap(VK_DOWN);tap(VK_RETURN);assert(fun::colossus()==2 && fun::runSpeed()==3);
     fun::landed(game::vec(0,0,0));assert(testStreet(7)==2);
     fun::tick(util::now()+.31);assert(testStreet(7)==3);
     assert(!testStreet(8));
-    for(int i=0;i<4;i++)tap(VK_UP);
-    tap(VK_RETURN);
+    tap(VK_UP);tap(VK_UP);tap(VK_RETURN);
     assert(active()=="0 active" && !fun::jumpHeight() && fun::runSpeed()==1);
     assert(before.superJump==player::state().superJump && before.runSpeed==player::state().runSpeed &&
            before.jumpHeight==player::state().jumpHeight);
     auto toggle=[](const char* label){auto it=byName(label);*it.b=!*it.b;if(it.fn)it.fn();};
     auto stop=[](){byName("Stop All").fn();};
+    const int rainHits=testStreet(5);
     toggle("Meteor Gun");testStreet(1,1);
-    fun::tick(now+2);testStreet(1,0);fun::tick(now+3);
-    assert(testStreet(5)==2);
+    fun::tick(now+2);testStreet(1,0);fun::tick(now+3);assert(testStreet(5)==rainHits);
+    fun::tick(now+3.51);
+    assert(testStreet(5)==rainHits+1);
     toggle("Meteor Shower");fun::tick(now+3.1);
-    stop();fun::tick(now+4.1);assert(testStreet(5)==2);
+    stop();fun::tick(now+4.1);assert(testStreet(5)==rainHits+1);
     for(int i=1;i<=3;i++){
         auto traffic=byName("Traffic");*traffic.i=i;traffic.fn();
         const int count=testStreet(7);fun::tick(now+5+i);fun::tick(now+5.01+i);
@@ -689,6 +698,28 @@ static void checkFun() {
         testStreet(1,1);fun::tick(t+.001);
         assert(jobs::queued()==1);jobs::runNext();
     };
+    // The test camera is offset one metre to the right in ADS.
+    testStreet(0,key);  // Clear the earlier Meteor Gun ray count.
+    Vector3 jet[4]{};
+    auto measure=[&](){return testStreet(23,reinterpret_cast<uint64_t>(jet));};
+    fire();
+    assert(!measure() && !testStreet(24) && jet[0].x==0 && jet[0].y==16 && jet[0].z==3);
+    assert(jet[1].x==0 && jet[1].y==110 && jet[1].z==-2);
+    for(int view:{1,2}) {
+        testStreet(22,view);fire();
+        assert(measure()==view && testStreet(24)==view);
+        assert(jet[0].x==1 && jet[0].y==16 && jet[0].z==2);
+        float travel=(57-jet[0].y)/jet[1].y;
+        assert(std::fabs(jet[0].z+jet[1].z*travel-4.905f*travel*travel-2)<.01f);
+    }
+    testStreet(22,3);fire();
+    assert(measure()==3 && jet[1].z>0 && jet[2].x>0 && jet[0].x==1);
+    testStreet(22,4);fire();
+    assert(measure()==4 && jet[1].z<0 && jet[0].y<20 && jet[0].z>=1.55f);
+    const float descent=(20-jet[0].y)/jet[1].y;
+    assert(std::fabs(jet[0].z+jet[1].z*descent-4.905f*descent*descent)<.01f);
+    stop();testStreet(0,key);toggle("Jet Gun");
+    puts("PASS Jet Gun hip fire, shoulder offset, first person, free aim and misses");
     for(int i=0;i<7;++i)fire();
     assert(testStreet(2)==7 && testStreet(3)==5 && testStreet(4)==7 && !testStreet(8));
     testStreet(1,0);fun::tick(util::now()+5);
@@ -700,7 +731,107 @@ static void checkFun() {
     testStreet(0,key);toggle("Jet Gun");fire();testStreet(13,1);stop();
     assert(testStreet(3)==1 && !testStreet(8));
     toggle("Disco Ride");fun::tick(util::now());assert(testStreet(6)==1);
-    stop();testStreet(0,0);ui::pop();
+    stop();testStreet(0,key);
+    auto avatar=byName("Become Atlas").fn, ember=byName("Become Ember").fn;
+    avatar();fun::tick(t);
+    assert(fun::colossus()==1);
+    avatar();fun::tick(t);assert(!fun::colossus());
+    avatar();fun::tick(t);
+    enterRow(ui::currentMenu(),2);
+    assert(byName("Form").value()=="Atlas" && byName("Charge").value()=="100 / 100");
+    capture(L"Powers");
+    auto grab=byName("Lift / Throw").fn, ultimate=byName("Rift / Flare").fn;
+    auto clap=byName("Thunderclap").fn, rush=byName("Rush / Dive").fn;
+    testStreet(18,1);grab();fun::tick(t);assert(!testStreet(16));
+    testStreet(18,0);grab();fun::tick(util::now()+.5);assert(testStreet(16)==1);
+    testStreet(18,1);fun::tick(t);testStreet(18,0);fun::tick(t);assert(testStreet(16)==1);
+    grab();auto liftStart=util::now();
+    fun::tick(liftStart+.48);assert(atlas::cue().action==atlas::Action::Hoist);
+    fun::tick(liftStart+1.4);assert(atlas::cue().action==atlas::Action::Carry);
+    grab();assert(!testStreet(17));
+    fun::tick(liftStart+1.63);assert(atlas::cue().action==atlas::Action::Launch);
+    fun::tick(liftStart+1.86);assert(testStreet(17)==1);
+    int lifts=testStreet(16);
+    grab();testStreet(12,1);fun::tick(t);testStreet(12,0);fun::tick(t);
+    assert(testStreet(16)==lifts && !testStreet(8));
+    grab();byName("Drop Car").fn();fun::tick(t);assert(testStreet(16)==lifts);
+    grab();fun::tick(util::now()+1.5);
+    byName("Drop Car").fn();
+    const double lowering=util::now();
+    fun::tick(lowering+.49);assert(atlas::cue().action==atlas::Action::Lower);
+    fun::tick(lowering+1.4);assert(atlas::cue().action==atlas::Action::None);
+    assert(testStreet(17)==1 && !testStreet(8));
+    // Start the full charge move twice on the same frame. Only the first spends charge.
+    auto start=util::now();
+    ultimate();ultimate();assert(testStreet(7)==1 && byName("Charge").value()=="0 / 100");
+    fun::tick(start+.6);assert(testStreet(7)==2);
+    clap();clap();assert(testStreet(7)==2);
+    fun::tick(util::now()+.38);assert(testStreet(7)==3);
+    rush();rush();assert(testStreet(19)==1);
+    // The real jump controller must switch from lift to dive and clear the move on landing.
+    for(int h:{1,2,4,10}){
+        testStreet(15,h);t+=.06;player::tick(t);
+    }
+    assert(player::canDive(game::me()));
+    ember();rush();assert(fun::diving());
+    t+=.06;player::tick(t);assert(testStreet(20)==1);
+    testStreet(15,0);t+=.06;player::tick(t);assert(!fun::diving());
+    assert(testStreet(21)>0);
+    testStreet(0,key);start=util::now();
+    ultimate();
+    for(int i=1;i<=19;i++)fun::tick(start+.1*i);
+    assert(testStreet(5)==6 && !testStreet(8));
+    avatar();ember();ultimate();avatar();
+    for(int i=1;i<=19;i++)fun::tick(start+.1*i);
+    assert(testStreet(5)==6);
+    byName("Return to Normal").fn();fun::tick(t);player::tick(t);
+    assert(!fun::colossus() && before.noRagdoll==player::state().noRagdoll &&
+           before.stamina==player::state().stamina && before.regen==player::state().regen);
+    ui::pop();
+    avatar();fun::tick(t);
+    auto keyInGame=[](int vk){
+        ui::onKeyboard(vk,1,0,FALSE,FALSE,FALSE,FALSE);step();fun::tick(t);
+        ui::onKeyboard(vk,1,0,FALSE,FALSE,TRUE,TRUE);step();fun::tick(t);
+    };
+    keyInGame('H');assert(!testStreet(16)); // never activates in menus
+    tap(VK_F11);assert(!ui::isOpen());
+    keyInGame('H');t+=.51;fun::tick(t);assert(testStreet(16)>0);
+    keyInGame('H');assert(!testStreet(17));
+    t+=1.15;fun::tick(t);t+=.23;fun::tick(t);assert(testStreet(17)==1);
+    tap(VK_F11);assert(ui::isOpen());
+    stop();testStreet(0,key);
+    toggle("Meteor Gun");tap(VK_F11);assert(!ui::isOpen());
+    double skyStart=util::now();
+    testStreet(1,1);testBegin();fun::tick(skyStart);
+    testStreet(1,0);measure();float high=jet[3].z;
+    testBegin();fun::tick(skyStart+1.15);measure();
+    assert(jet[3].z>1.f && jet[3].z<high && testStreet(25)>=34 && testStreet(26)>13);
+    assert(testSave(L"MeteorGun.png",1920,1080));
+    testBegin();fun::tick(skyStart+1.5);
+    assert(testStreet(5)==1 && !testStreet(25));
+    tap(VK_F11);stop();testStreet(0,key);toggle("Meteor Shower");tap(VK_F11);
+    testBegin();fun::tick(skyStart+2);measure();
+    assert(jet[3].y>300 && jet[3].z>155 && testStreet(25)>=34);
+    const float top=jet[3].z;
+    testBegin();fun::tick(skyStart+3.8);
+    assert(!testStreet(5) && testStreet(25)>=34);
+    assert(testSave(L"MeteorRain.png",1920,1080));
+    measure();assert(jet[3].z<top && jet[3].z>75);
+    int visible=0;
+    for(int frame=19;frame<78;++frame){
+        testBegin();fun::tick(skyStart+2+.1*frame);
+        if(testStreet(25)>0)++visible;
+        if(frame<62)assert(testStreet(5)==0);
+        if(frame==54)assert(testSave(L"MeteorStorm.png",1920,1080));
+    }
+    assert(visible>52 && testStreet(5)==1);
+    tap(VK_F11);assert(ui::isOpen());
+    testBegin();ui::tick(skyStart+9.75,.05f);
+    assert(testStreet(25)>0 && testStreet(5)==1);
+    puts("PASS visible meteor descent, hot core, trail and single impact");
+    stop();testStreet(0,0);
+    while(ui::currentMenu()!=0)ui::pop();
+    puts("PASS Local colossi, toggle, controls, release, throw, charge, regen, dive and flare cancellation");
     assert(ui::currentMenu()==0 && !jobs::busy());
     puts("PASS FUN controls, powers, meteor timing, impacts, traffic, jet limits, cancellation and ownership");
 }
@@ -900,7 +1031,7 @@ int main(){
     puts("PASS release alerts only, saved opt-out and no install controls");
     vnokey::setEnabled(true);
     vnokey::watch(Vehicle{101,0});
-    auto& storm=ui::get(mangoTarget(0,"FUN")).items.front();
+    auto& storm=ui::get(mangoTarget(0,"FUN")).items.at(3);
     *storm.b=true;
     invoke("Turn Everything Off");assert(!vnokey::enabled() && !*storm.b);
     vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
@@ -917,7 +1048,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==8);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.14" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.15" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -926,7 +1057,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.14");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.15");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

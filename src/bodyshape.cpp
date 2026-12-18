@@ -49,6 +49,7 @@
 #include "kerosene.h"
 
 #include <atomic>
+#include "mango_motion.h"
 #include <cstring>
 #include <map>
 #include <set>
@@ -1021,7 +1022,8 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
 
 // ---- clothes fit ------------------------------------------------------------------------------
 struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}; bool seen = false; };
-struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB]; };
+#include "mango_atlas_rig.inc"
+struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB]; AtlasRig rig; };
 Ring<FitSet> g_fit;
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
 int followOf(const char* name, float& w) {
@@ -1082,16 +1084,26 @@ void fitPose(uintptr_t skel) {
         memcpy(e.lt, nt, 12);
         e.seen = wrote = true;
     }
-    if (wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
+    float* bones=reinterpret_cast<float*>(buf);
+    if (S->rig.restore(bones) || wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
+    if (S->rig.bound && S->rig.apply(bones,n,atlas::clip(atlas::cue())))
+        reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
 }
 bool fitBind(uintptr_t ped, const Shape& sh) {
-    if (!anyFit(sh) && !anyBounce(sh)) { g_fit.live.store(nullptr, std::memory_order_release); return true; }
+    const bool giant=fun::colossus()!=0;
+    if (!giant && !anyFit(sh) && !anyBounce(sh)) { g_fit.live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
     if (!openSkel(ped, s)) return false;
     FitSet* live = g_fit.live.load();
     FitSet* S = g_fit.fresh();
     S->skel = s.obj, S->slots = s.n;
     for (int c = 0; c < NFIT; ++c) S->off[c] = std::min(kFitHi, std::max(kFit[c].lo, sh.fit[c])) * 0.01f;
+    if(giant) {
+        S->off[6]=std::max(S->off[6],.065f);
+        S->off[7]=std::max(S->off[7],.085f);
+        S->rig.bind(s);
+        util::log("Colossus: %s",S->rig.bound?"two-arm pose ready":"no complete arm chain");
+    }
     for (const FitBone& b : kFitBones) {
         float fw = 0;
         int follow = followOf(b.name, fw);
@@ -1570,7 +1582,7 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     const float own = sh.own > 0 ? sh.own : 1.f;
     const float onPed = sizeNow(ped);
     const float hipShare = sh.stand && onPed > 0 ? std::max(0.f, onPed / own - 1.f) : 0.f;
-    const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
+    const bool need = fun::colossus() || anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
     if (!need) {
         if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_hlOff.load() != 0) {
             g_face.live.store(nullptr);
@@ -1639,6 +1651,21 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
 // ============================================================================================
 //  Public
 // ============================================================================================
+bool palmCenter(Vector3* at) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    if(!at || g_simOn || !fun::colossus() || g_state!=1 || g_poseFault.load() || g_coreFault.load())return false;
+    auto active=g_fit.live.load(std::memory_order_acquire);
+    if(!active || !active->rig.bound || !g_ped || uintptr_t(pedObject())!=g_ped)return false;
+    Skel current;
+    if(!openSkel(g_ped,current) || current.obj!=active->skel || current.n!=active->slots)return false;
+    float a[3]{},b[3]{};
+    if(!worldPos(current.obj,active->rig.hands[0],a)||!worldPos(current.obj,active->rig.hands[1],b))return false;
+    *at=game::vec((a[0]+b[0])*.5f,(a[1]+b[1])*.5f,(a[2]+b[2])*.5f);
+    return true;
+#else
+    return false;
+#endif
+}
 bool supported(std::string* why) {
 #if defined(_WIN32) && defined(_MSC_VER)
     const bool ok = check();

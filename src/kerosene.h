@@ -142,6 +142,7 @@ void tick(double now);
 int buildMenu();
 }  // namespace relation
 namespace player {
+bool canDive(Ped p);
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool noDirt = false, noSweat = false, stayDry = false, noTiredFace = false;
@@ -571,15 +572,18 @@ namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
 namespace fun {
 int buildMenu();
+void skyBackdrop(double now);
 void tick(double now);
 void reset();
 int colossus();
+bool diving();
 float jumpHeight();
 float runSpeed();
 void landed(Vector3 at);
 }
 namespace weapons  {
 bool aimPoint(Vector3* at);
+bool aimPoint(Vector3 origin, Vector3 direction, Vector3* at);
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
@@ -715,6 +719,7 @@ std::string list(const std::vector<uint32_t>& categories);
 // fit and bounce. From the Modmee Character Editor by Modmee (with its author's permission), built on the research of
 // KLVS and Z-ROX; the body controls' names from SixNG by holdmysocks. Build 1.0.2.1 only, every call guarded.
 namespace bodyshape {
+bool palmCenter(Vector3* at);
 int buildPhysique();                  // Mango > Player > Physique
 int buildMenu();                       // the Body Shape page (linked from the Wardrobe)
 bool supported(std::string* why = nullptr);
