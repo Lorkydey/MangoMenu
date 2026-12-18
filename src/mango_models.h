@@ -1,5 +1,8 @@
 #pragma once
 #include "mango_scene.h"
+#ifdef MANGO_ARCHIVE_VIEW
+#include "mango_native.h"
+#endif
 #include <cwchar>
 
 // Original, self-contained illustrations. No game files or downloaded gallery
@@ -8,6 +11,10 @@
 namespace mango_models {
 using namespace mango_scene;
 constexpr wchar_t marker[] = L"\\MangoMenu\\gallery\\3d\\@studio\\";
+constexpr wchar_t gameMarker[] = L"\\MangoMenu\\gallery\\3d\\@game\\";
+inline bool gameView(const std::wstring& name) {
+    return name.find(gameMarker)!=name.npos && scenePath(name);
+}
 inline bool local(const std::wstring& name) {
     auto p=name;
     std::replace(p.begin(),p.end(),L'/',L'\\');
@@ -268,13 +275,16 @@ struct Builder {
     }
 };
 inline bool load(Model& model,const std::wstring& key) {
-    if(!local(key))return model.load(key);
+    if(!local(key) && !gameView(key))return model.load(key);
     if(model.key==key && !model.data.empty())return true;
     unsigned kind,body,trim,flags,variant;
     const auto leaf=key.substr(key.find_last_of(L"/\\")+1);
     if(leaf.size()!=25 || swscanf_s(leaf.c_str(),L"%2u_%6x_%6x_%2x_%1u.m3d",&kind,&body,&trim,&flags,&variant)!=5 ||
        kind>=Limit || variant>7)return false;
     bool bench=kind>=Sidearm;
+#ifdef MANGO_ARCHIVE_VIEW
+    if(gameView(key) && mango_native::load(model,key,!bench,body,trim))return true;
+#endif
     float length=kind==Jet?23.f:kind==Heli?13.f:kind==Bike?2.1f:kind==Boat?7.f:kind==Bus?11.f:
                  !bench?4.7f:kind==Sidearm||kind==Revolver?.36f:kind==Grenade?.15f:kind==Blade?.38f:1.04f;
     model.key.clear(); model.data.clear();

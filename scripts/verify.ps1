@@ -3,6 +3,8 @@ Set-StrictMode -Version Latest
 $root = (Resolve-Path -LiteralPath 'out\package').Path
 $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)
 $base = 'mods/MangoMenu/'
+if (!(Test-Path -LiteralPath (Join-Path $root 'licenses\miniz-LICENSE.txt') -PathType Leaf)) { throw 'Missing miniz notice' }
+if (Test-Path -LiteralPath (Join-Path $root 'mods\MangoMenu\gallery')) { throw 'Gallery files must stay local' }
 foreach ($frame in 0..5) {
     $sprite=Join-Path $root "mods\MangoMenu\xmas\meteor_$frame.png"
     if (!(Test-Path -LiteralPath $sprite -PathType Leaf)) { throw "Missing meteor sprite $frame" }

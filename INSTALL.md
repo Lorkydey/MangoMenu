@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.14
+# Mango Menu 1.1.0-beta.15
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -23,6 +23,8 @@ mods/
 ## Upgrading from an earlier beta
 
 Close the game and back up your mod folder. Replace both `mods/MangoMenu.asi` and `mods/ViceHook.dll` from the same ZIP. Keep your existing `mods/MangoMenu/settings.ini` and gallery. You can remove the unused `mods/MangoMenu/MangoUpdate.exe` left over from older versions.
+
+For beta.15 previews, update **both** files even if you already use beta.14. The reader lives in ViceHook. There is no separate gallery to install.
 
 ## GitHub updates
 
@@ -144,9 +146,11 @@ Keep `mods/MangoMenu/weapon_presets.ini` and `mods/MangoMenu/vehicle_favorites.i
 
 **Vehicles → Spawn Vehicle → Search All Vehicles** opens an alphabetical list. Search by model or kit name. Aircraft combines planes and helicopters, including the P-996 LAZER. Special Builds lists alternate kit presets. **Right** on any base model opens all of its versions. Counts depend on the models accepted by the game.
 
-The plugins include original models for the showroom and workbench. **Concept** identifies an illustration by family, with approximate proportions and accessories. Both **Previews** and **3D Previews** default to on. Existing preferences survive upgrades. Disabling 3D keeps a static image. Turn off Previews to hide the whole panel.
+On build 1.0.2.1, the showroom and workbench read geometry directly from the installed game. Mango detects the game folder from the launcher or its location and uses the existing studio lighting and colors. No model pack, export or download is needed. Both **Previews** and **3D Previews** default to on. Existing preferences survive upgrades. Disabling 3D keeps a static image. Turn off Previews to hide the whole panel.
 
-**3D Previews** in **Settings → Appearance** looks for compatible local .m3d files in gallery/3d/cars, gallery/3d/items and gallery/3d/groups before looking for PNGs. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset. Gallery files are optional and stay local.
+**3D Previews** in **Settings → Appearance** checks for a custom .m3d first, then the local game model, then matching PNGs. **Similar** marks a related model. **Concept** marks an illustration, including simulated accessory changes in the shop. If every model shows Concept, check that you installed both plugins together and launched with the correct game directory. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset.
+
+To check detection, open the vehicle spawner and look for `Mango 3D` in `ViceHook.log`. The game directory selected in VODKA should contain both `levels.rpf` and `data.rpf` from build 1.0.2.1. Restart after changing that directory. The menu uses its own materials, so paint and surface details may differ from gameplay.
 
 Category covers use lowercase letters only, for example `gallery/hd/groups/melee.png` and `gallery/hd/groups/planes.png`. When exact inventory art is missing, Mango checks `gallery/hd/variants/<8-digit-hash>.png` and then the category. Similar, Category and Base Model labels identify representative images.
 

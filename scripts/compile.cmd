@@ -6,6 +6,7 @@ set "TEMP=%CD%\out\obj"
 set "TMP=%TEMP%"
 set "CFLAGS=/nologo /O2 /MT /utf-8 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Ithird_party\minhook\include /MP4 /c /Foout\hook\"
 set "MIN=third_party\minhook\src"
+cl %CFLAGS% /DMINIZ_NO_ARCHIVE_APIS /DMINIZ_NO_DEFLATE_APIS /DMINIZ_NO_ZLIB_APIS third_party\miniz\miniz_tinfl.c || exit /b 1
 cl %CFLAGS% %MIN%\buffer.c %MIN%\hook.c %MIN%\trampoline.c %MIN%\hde\hde64.c || exit /b 1
 cl %CFLAGS% /std:c++17 /EHa third_party\vicehook\src\*.cpp || exit /b 1
 rc /nologo /I art /fo out\hook\flight.res art\flight.rc || exit /b 1
@@ -17,9 +18,11 @@ link /nologo /DLL out\obj\*.obj out\hook\ViceHook.lib user32.lib gdi32.lib /OUT:
 
 cl %CXX% /Foout\test\ /Feout\test\release-feed-test.exe tests\release_feed.cpp out\obj\release_feed.obj || exit /b 1
 out\test\release-feed-test.exe || exit /b 1
+cl %CXX% /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Foout\test\ /Feout\test\gallery-test.exe tests\gallery.cpp out\hook\miniz_tinfl.obj shell32.lib || exit /b 1
+out\test\gallery-test.exe || exit /b 1
 
 rem The test DLL has no access to the game. Keep it outside the production package.
-cl /nologo /O2 /MT /std:c++17 /utf-8 /EHa /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD /Foout\test\ tests\bridge.cpp /link out\hook\flight.res user32.lib gdi32.lib ole32.lib /OUT:out\test\ViceHook.dll /IMPLIB:out\test\ViceHook.lib || exit /b 1
+cl /nologo /O2 /MT /std:c++17 /utf-8 /EHa /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD /Foout\test\ tests\bridge.cpp /link out\hook\flight.res out\hook\miniz_tinfl.obj shell32.lib user32.lib gdi32.lib ole32.lib /OUT:out\test\ViceHook.dll /IMPLIB:out\test\ViceHook.lib || exit /b 1
 cl %CXX% /Foout\test\ /c tests\menu.cpp || exit /b 1
 pushd out\obj
 rem Simulate the release feed and the browser in menu tests.

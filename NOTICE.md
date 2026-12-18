@@ -7,5 +7,6 @@ Mango Menu is a community project by [Lorkydey](https://github.com/Lorkydey). It
 * [MinHook 1.3.3](https://github.com/TsudaKageyu/minhook/tree/9fbd087432700d73fc571118d6a9697a36443d88) by Tsuda Kageyu is linked into ViceHook under the [BSD license](licenses/MinHook-LICENSE.txt).
 * Native names, signatures, generated wrappers and the console table derive from [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) under [CC BY 4.0](licenses/LICENSE-nativedb.txt). Locations derive from [GTA VI Landmarks Data](https://map.gtadb.org) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original attributions and descriptions of changes are in the upstream notices and the location list.
 * Mango branding and menu artwork were supplied for this project. The MIT license covers the code. Third-party components retain their own licenses.
+* ViceHook uses the inflate component of [miniz 3.0.2](https://github.com/richgel999/miniz/tree/293d4db1b7d0ffee9756d035b9ac6f7431ef8492) to read compressed pages for local 3D previews. See the [miniz license](licenses/miniz-LICENSE.txt).
 
 The upstream notes also describe other distribution formats. This ZIP includes only Mango, its menu resources, ViceHook and notices. No game executable, emulator, save data or game-model renders are included.
