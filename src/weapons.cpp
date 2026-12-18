@@ -682,6 +682,8 @@ void onShotImpl() {
 
 }  // namespace
 
+bool aimPoint(Vector3* at) { return aimHit(at, nullptr); }
+
 void testImpact(int mode) {
     int keep = g_impact;
     g_impact = mode;

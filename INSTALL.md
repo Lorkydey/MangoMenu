@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.10
+# Mango Menu 1.1.0-beta.11
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -60,6 +60,16 @@ When enabled, Mango applies access to the car you enter, checks again in the dri
 Open **Settings → Move & Resize**. Move with the arrows or D-pad. Hold Shift to nudge by one pixel. PgUp and PgDn change the scale by 5% between 75% and 150%. Tab cycles the corners and center. Home resets the draft. Press Enter to save or Backspace to cancel. Closing with F11 discards the draft. Long pages adapt the number of visible rows to fit.
 
 **Settings → Appearance** also has Menu Scale, Menu Width, Previews and Reload Themes. Active theme edits reload automatically. Use Reload Themes after adding a new file.
+
+## FUN
+
+Press **F11 → FUN** in story free roam. Enter or A toggles a switch. Use Left and Right for **Colossus** and **Traffic**. Every effect starts off. **Stop All** cancels FUN, including pending shots and falling meteors. The main **Turn Everything Off** switch also stops FUN. Neither action undoes collisions, injuries or explosions that already happened. Use a separate save.
+
+- **Meteor Shower** rains fiery trails and ground blasts around you outdoors. **Meteor Gun** calls one down on a hit 10-200 m away. A strike fizzles if you move within 10 m of its target.
+- **Jet Gun** launches a Lazer along your aim. Rapid fire is sampled at up to one launch every 80 ms while held. Mango limits the queue to three shots and keeps up to five jets in flight for four seconds each. It drops stale requests and skips cleanup of a jet you enter.
+- **Colossus** temporarily boosts muscle and size on supported story characters. Punch to launch nearby targets. **Jade** gives a green glow, a 24 m jump and a wide landing shockwave. **Ember** glows red, runs faster and adds a second pulse on landing from a 16 m jump. Your own higher run and jump settings take priority.
+- **Quake Jump** gives a 12 m slam jump on its own. **Rocket Run** boosts speed up to 4x. **Shockwave** throws nearby traffic and pedestrians once.
+- **Traffic** has three modes. Repel pushes cars away, Twister spins them around you and Popcorn tosses them up. **Disco Ride** adds moving colors to your vehicle.
 
 ## Player shortcuts
 

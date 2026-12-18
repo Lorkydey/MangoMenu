@@ -28,7 +28,46 @@ VH_API void logLine(const char* line){puts(line);}
 VH_API void* getGameBase(){return nullptr;}
 VH_API BOOL nativeExists(uint64_t){return TRUE;}
 VH_API BOOL spawnObject(uint64_t,Vector3,Object*){return FALSE;}
-VH_API BOOL spawnVehicle(uint64_t,Vector3,float,Vehicle*){return FALSE;}
+// A street, a mission car, one ambient car, and a tiny aircraft pool. Game-free.
+struct Street {
+    uint64_t key=0;
+    int height=0;
+    bool shooting=false, swing=false, lost=false, taken=false, useJet=false;
+    int made=0, live=0, launches=0, blasts=0, lights=0, pushes=0, wrong=0, deleted=0;
+    bool planes[32]={};
+    void (*duringCreate)()=nullptr;
+} street;
+VH_API int testStreet(int op,uint64_t value){
+    auto& s=street;
+    switch(op){
+    case 0: s=Street{};s.key=value;break;
+    case 1: s.shooting=value!=0;break;
+    case 2: return s.made;
+    case 3: return s.live;
+    case 4: return s.launches;
+    case 5: return s.blasts;
+    case 6: return s.lights;
+    case 7: return s.pushes;
+    case 8: return s.wrong;
+    case 9: s.swing=value!=0;break;
+    case 10: s.lost=value!=0;break;
+    case 11: s.duringCreate=reinterpret_cast<void(*)()>(value);break;
+    case 12: s.taken=value!=0;break;
+    case 13: s.useJet=value!=0;break;
+    case 14: return s.deleted;
+    case 15: s.height=int(value);break;
+    }
+    return 0;
+}
+VH_API BOOL spawnVehicle(uint64_t key,Vector3 pos,float,Vehicle* out){
+    auto& s=street;
+    if(!s.key || key!=s.key || s.made>=32)return FALSE;
+    if(pos.y<13.f || pos.z<1.f || s.live>=5)++s.wrong;
+    *out=Vehicle{500u+unsigned(s.made),0};
+    s.planes[s.made++]=true;++s.live;
+    if(s.duringCreate)s.duringCreate();
+    return TRUE;
+}
 VH_API BOOL spawnPed(uint64_t,Vector3,float,Ped*){return FALSE;}
 static uint64_t current=0,args[32]={}; static unsigned argcells=0;
 VH_API void nativeInit(uint64_t id){ current=id; argcells=0; }
@@ -239,6 +278,52 @@ VH_API uint64_t* nativeCall(){
     if(current==0x09D5557CAEFDE2C9ull || current==0x4358CD16B414BD51ull)r[0]=weatherHash;
     if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x29EB8AE0||args[0]==0x362C337E||args[0]==0x29E48687);
     if(current==0xAE6600DA1235EB35ULL) r[0]=args[0]==0x29E48687 ? 0xD49321D4 : 0x18D5FA97;
+    if(street.key){
+        auto& s=street;
+        const auto id=args[0];
+        const bool plane=id>=500 && id<532 && s.planes[id-500];
+        if(current==0xD21824F5CAB09D98ull && id==s.key)r[0]=1;
+        if(current==0x622A2E49ED7C4747ull && id==s.key)r[0]=1;
+        if(current==0x32F80E5ECB9E97D7ull)r[0]=s.shooting;
+        if(current==0x72CA8A3B6BECD283ull)r[0]=s.swing;
+        if(current==0x4C80A64DFE011982ull)r[0]=1;
+        if(id==42 && (current==0xFF5F4068312543A6ull || current==0xB68DFF497791C813ull))r[0]=s.height>0;
+        if(id==42 && current==0x6C660BB25792A0F9ull){
+            Vector3 at{0,0,float(s.height),0};memcpy(r,&at,sizeof(at));
+        }
+        if(current==0xB7CB1BED799F158Eull)r[0]=!s.lost;
+        if(current==0xE5D157829F6B52FEull && s.useJet)r[0]=500;
+        if(current==0xF206D80B2D261FB3ull)++s.lights;
+        if(current==0x6256DACF8290A709ull)++s.blasts;
+        if(current==0x9CE61954D5D63565ull){
+            *reinterpret_cast<float*>(args[2])=0.f;r[0]=1;
+        }
+        if(current==0xAEF704E212175383ull){
+            *reinterpret_cast<uint64_t*>(args[1])=1;
+            *reinterpret_cast<Vector3*>(args[2])=Vector3{0,30,1,0};r[0]=2;
+        }
+        if(current==0x05DEF27D30079634ull){
+            static uint64_t nearby[10]={0,0,2,0,0,401,0,402,0,0};
+            *reinterpret_cast<uint64_t*>(args[2])=reinterpret_cast<uint64_t>(nearby);
+        }
+        if(plane || id==401 || id==402){
+            if(current==0xD1F0E9882BD42914ull || current==0xA03313B33C26950Bull)r[0]=1;
+            if(current==0x6C660BB25792A0F9ull){Vector3 at{0,3,0,0};memcpy(r,&at,sizeof(at));}
+            if(current==0x492847A4521D779Dull && id==402)r[0]=7;
+            if(current==0x6DEF2C9A2589560Cull)r[0]=s.taken ? 987 : s.key;
+        }
+        if(current==0xCCC0F63B0EA170A2ull){if(id==401)++s.pushes;else if(id!=42)++s.wrong;}
+        if(current==0x91692E90E3664484ull){
+            Vector3 v{};memcpy(&v,&args[2],sizeof(v));
+            if(plane && v.y>=100.f)++s.launches;else if(id!=42)++s.wrong;
+        }
+        if(current==0x73B58F071DF56F62ull){
+            const auto v=reinterpret_cast<Vehicle*>(args[0])->a;
+            if(v>=500 && v<532 && s.planes[v-500] && !s.taken && !(s.useJet && v==500)){
+                s.planes[v-500]=false;--s.live;++s.deleted;
+            }else ++s.wrong;
+        }
+    }
     return r;
 }
 VH_API void testBegin(){overlayBeginFrame();}
@@ -288,7 +373,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
     const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
-    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 580 : 965};
+    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 716 : 965)};
     if(wcsstr(file,L"Workbench"))area={26,33,1214,751};
     if(wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
     if(wcsstr(file,L"ModAll"))area={26,33,1214,637};

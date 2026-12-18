@@ -461,6 +461,7 @@ int buildMenu() {
             freecam::setActive(false);
             noclip::off();
             firstperson::off();
+            fun::reset();
             player::reset();
             world::reset();
             visuals::reset();
@@ -526,6 +527,7 @@ int buildMenu() {
             freecam::setActive(false);
             noclip::off();
             firstperson::off();
+            fun::reset();
             player::reset();
             world::reset();
             visuals::reset();

@@ -15,7 +15,7 @@
 **Compatibility** · GTA VI Xbox Series build **1.0.2.1** running under **VODKA** with native mods enabled. Windows x64 only. You need your own game and runtime. This is an experimental, unofficial menu for single-player use.
 
 <p align="center">
-  <img src="docs/home.png" width="44%" alt="Mango home showing the five sections and live stats">
+  <img src="docs/home.png" width="44%" alt="Mango home showing the six sections and live stats">
   <img src="docs/player.png" width="44%" alt="Player shortcuts with flight, health, Focus Max and money controls">
 </p>
 
@@ -33,7 +33,14 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | Vehicles | Model search, spawning, part previews, repairs and favorites |
 | Weapons | Inventory, ammo, loadouts, presets and Mod All Weapons |
 | World | Time, weather, teleportation and free camera |
+| FUN | Jet Gun, meteor strikes, Colossus, traffic tricks and shockwaves |
 | Settings | Appearance, controls and detailed help |
+
+**FUN** lets you combine powers for one session. Fire jets, call down meteors, try Jade or Ember and send traffic spinning. Use **Stop All** to end the effects. [Controls and limits](INSTALL.md#fun).
+
+<p align="center">
+  <img src="docs/fun.png" width="370" alt="FUN in the offline simulator with Meteor Shower, Jet Gun and Jade enabled">
+</p>
 
 **Player → Focus Max** refills the current meter. Press **Right** to toggle automatic refills.
 

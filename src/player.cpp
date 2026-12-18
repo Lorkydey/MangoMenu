@@ -760,6 +760,7 @@ void superJump(const Ped& p, float height, float dt) {
     }
     j.last = at;
     if (air) return;  // a bounce after the touchdown: still protected, nothing pushed
+    if (!j.touched && j.topZ - at.z >= 2.0f) fun::landed(at);
     j.touched = true;
     // Jumping again within the landing's second: a new super jump (#67 kept the old one, so it was a plain jump). Only
     // once the game has stopped calling it a jump on the ground, so one long jump can't take off twice.
@@ -780,7 +781,7 @@ void applyOffs(const State& b) {
     Ped p = game::me();
     if (!p.valid()) return;
     if (b.god && !S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
-    if (b.superJump && !S.superJump) jumpEnd();
+    if (!S.superJump && !fun::jumpHeight() && g_jump.active) jumpEnd();
     if (b.invisible && !S.invisible) ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
     if (b.freeze && !S.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
     if (b.policeIgnore && !S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, FALSE);
@@ -1085,9 +1086,11 @@ void tick(double now) {
     S.runSpeed = std::max(1.0f, std::min(5.0f, S.runSpeed));
     const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
     g_lastTick = now;
-    if (std::fabs(S.runSpeed - 1.f) > 0.001f) runBoost(p, S.runSpeed, dt);
+    const float speed = std::max(S.runSpeed, fun::runSpeed());
+    if (speed > 1.001f) runBoost(p, speed, dt);
     S.jumpHeight = std::max(2.0f, std::min(50.0f, S.jumpHeight));
-    if (S.superJump) superJump(p, S.jumpHeight, dt);
+    const float height = std::max(S.superJump ? S.jumpHeight : 0.f, fun::jumpHeight());
+    if (height > 0) superJump(p, height, dt);
     else if (g_jump.active) jumpEnd();
     if (S.neverWanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);

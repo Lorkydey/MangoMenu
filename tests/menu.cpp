@@ -604,6 +604,91 @@ static void checkPhysique(int player) {
     ui::pop();bodyshape::simSet(false,0);
     puts("PASS Physique, independent story characters, build, regions, rank readback, rollback and stale controls");
 }
+namespace jobs { void runNext(); }
+extern "C" __declspec(dllimport) int testStreet(int,uint64_t=0);
+static void checkFun() {
+    assert(!jobs::busy());
+    const auto key=util::modelKey("lazer");
+    testStreet(0,key);
+    enterRow(0,4);
+    auto& menu=ui::get(ui::currentMenu());
+    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==10);
+    auto active=[] {return byName("Stop All").value();};
+    assert(active()=="0 active");
+    const auto before=player::state();
+    tap(VK_RETURN);tap(VK_DOWN);tap(VK_RETURN);
+    tap(VK_DOWN);tap(VK_DOWN);tap(VK_RIGHT);
+    assert(*byName("Meteor Shower").b && *byName("Jet Gun").b && *byName("Colossus").i==1);
+    assert(active()=="3 active");
+    capture(L"Fun");
+    const double now=util::now();
+    fun::tick(now);
+    assert(fun::colossus()==1 && fun::jumpHeight()==24 && fun::runSpeed()==2);
+    assert(testStreet(6)>=2 && !testStreet(5));
+    testStreet(9,1);
+    fun::tick(now+.1);assert(testStreet(7)==1);
+    fun::tick(now+.12);assert(testStreet(7)==1);
+    testStreet(9,0);
+    fun::tick(now+.97);assert(testStreet(5)==1);
+    tap(VK_RETURN);assert(fun::colossus()==2 && fun::runSpeed()==3);
+    fun::landed(game::vec(0,0,0));assert(testStreet(7)==2);
+    fun::tick(util::now()+.31);assert(testStreet(7)==3);
+    assert(!testStreet(8));
+    for(int i=0;i<4;i++)tap(VK_UP);
+    tap(VK_RETURN);
+    assert(active()=="0 active" && !fun::jumpHeight() && fun::runSpeed()==1);
+    assert(before.superJump==player::state().superJump && before.runSpeed==player::state().runSpeed &&
+           before.jumpHeight==player::state().jumpHeight);
+    auto toggle=[](const char* label){auto it=byName(label);*it.b=!*it.b;if(it.fn)it.fn();};
+    auto stop=[](){byName("Stop All").fn();};
+    toggle("Meteor Gun");testStreet(1,1);
+    fun::tick(now+2);testStreet(1,0);fun::tick(now+3);
+    assert(testStreet(5)==2);
+    toggle("Meteor Shower");fun::tick(now+3.1);
+    stop();fun::tick(now+4.1);assert(testStreet(5)==2);
+    for(int i=1;i<=3;i++){
+        auto traffic=byName("Traffic");*traffic.i=i;traffic.fn();
+        const int count=testStreet(7);fun::tick(now+5+i);fun::tick(now+5.01+i);
+        assert(testStreet(7)==count+1);
+    }
+    byName("Shockwave").fn();assert(testStreet(7)==7 && !testStreet(8));
+    stop();toggle("Rocket Run");toggle("Quake Jump");
+    fun::tick(now+9);assert(fun::runSpeed()==4 && fun::jumpHeight()==12);
+    // Drive the real jump controller through lift, descent, landing and a second grounded frame.
+    for(int h:{1,2,4,8,7,3,0,0}){
+        testStreet(15,h);t+=.06;
+        player::tick(t);
+    }
+    assert(testStreet(7)==8 && !testStreet(8));
+    testStreet(10,1);fun::tick(now+10);player::tick(t+.06);assert(fun::runSpeed()==1 && !fun::jumpHeight());
+    testStreet(10,0);stop();
+    toggle("Jet Gun");testStreet(1,1);
+    for(int i=0;i<12;++i)fun::tick(now+12+i*.1);
+    assert(jobs::queued()==3);
+    stop();toggle("Jet Gun");
+    while(jobs::queued())jobs::runNext();
+    assert(testStreet(2)==0);
+    auto fire=[] {
+        const double t=util::now();
+        testStreet(1,0);fun::tick(t);
+        testStreet(1,1);fun::tick(t+.001);
+        assert(jobs::queued()==1);jobs::runNext();
+    };
+    for(int i=0;i<7;++i)fire();
+    assert(testStreet(2)==7 && testStreet(3)==5 && testStreet(4)==7 && !testStreet(8));
+    testStreet(1,0);fun::tick(util::now()+5);
+    assert(!testStreet(3) && testStreet(14)==7);
+    testStreet(11,reinterpret_cast<uint64_t>(&fun::reset));fire();
+    assert(!testStreet(3) && testStreet(14)==8 && testStreet(4)==7 && !testStreet(8));
+    testStreet(0,key);toggle("Jet Gun");fire();testStreet(12,1);stop();
+    assert(testStreet(3)==1 && !testStreet(8));
+    testStreet(0,key);toggle("Jet Gun");fire();testStreet(13,1);stop();
+    assert(testStreet(3)==1 && !testStreet(8));
+    toggle("Disco Ride");fun::tick(util::now());assert(testStreet(6)==1);
+    stop();testStreet(0,0);ui::pop();
+    assert(ui::currentMenu()==0 && !jobs::busy());
+    puts("PASS FUN controls, powers, meteor timing, impacts, traffic, jet limits, cancellation and ownership");
+}
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     g_module=GetModuleHandleW(nullptr);
@@ -627,12 +712,12 @@ int main(){
     auto& autoUpdate=ui::get(updatePage).items[5];
     assert(autoUpdate.b==&updates::autoInstall() && !autoUpdate.remember);
     auto& home=ui::get(0);
-    assert(home.items.size()==6);
+    assert(home.items.size()==7);
     assert(home.items.back().type==ui::Type::Link && home.items.back().label=="Made by Lorkydey");
     assert(std::size(mango::contacts)==3);
     assert(!ui::settings.fullHelp);
-    const char* expected[]={"Player","Vehicles","Weapons","World","Settings"};
-    for (int i=0;i<5;++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
+    const char* expected[]={"Player","Vehicles","Weapons","World","FUN","Settings"};
+    for (size_t i=0;i<std::size(expected);++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
     const int playerPage=home.items[0].target;
     auto& quick=ui::get(playerPage);
     const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Focus Max","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","Physique","More"};
@@ -646,6 +731,7 @@ int main(){
     const int inventory=home.items.at(2).target;
     assert(quick.items[3].b==ui::get(inventory).items[2].b);
     assert(quick.items[1].b==&player::state().god);
+    checkFun();
     checkStore(home.items.at(1).target,inventory);
     checkModAll(inventory);
     capture(L"Accueil");
@@ -786,7 +872,7 @@ int main(){
     invoke("Rain");assert(testTime(1)==util::joaat("am_rain"));
     invoke("Storm");assert(testTime(1)==util::joaat("am_thunder_storm"));
     printf("PASS noon, midnight and 3 weather callbacks\n");
-    ui::pop();ui::pop();enterRow(0,4);
+    ui::pop();ui::pop();enterRow(0,5);
     ui::push(updatePage); capture(L"Updates");ui::pop();
     auto& check=ui::get(updatePage).items[4];
     *autoUpdate.b=false;autoUpdate.fn();
@@ -802,7 +888,9 @@ int main(){
     puts("PASS update defaults, saved opt-outs and linked switches");
     vnokey::setEnabled(true);
     vnokey::watch(Vehicle{101,0});
-    invoke("Turn Everything Off");assert(!vnokey::enabled());
+    auto& storm=ui::get(mangoTarget(0,"FUN")).items.front();
+    *storm.b=true;
+    invoke("Turn Everything Off");assert(!vnokey::enabled() && !*storm.b);
     vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
     printf("PASS master switch stops automatic car access\n");
     checkLayout(); checkStudio(); checkOrbit(); checkStreaming();
@@ -811,6 +899,6 @@ int main(){
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
     assert(!d.confirm(300,100,6,20000));assert(!d.confirm(300,200,7,20000));
     assert(!d.confirm(200,100,8,20000));assert(d.confirm(200,100,9,20000));assert(!d.confirm(200,100,10,20000));
-    printf("PASS F11 open + close, F4, EN, 5 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    printf("PASS F11 open + close, F4, EN, 6 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
     return 0;
 }

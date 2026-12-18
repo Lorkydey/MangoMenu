@@ -1465,8 +1465,11 @@ void wanted(const Shape& sh, const std::vector<std::pair<uint32_t, bool>>& prese
     auto baseOf = [&](uint32_t id) { auto it = sh.base.find(id); return it != sh.base.end() ? it->second : 0.f; };
     for (int i = 0; i < NC; ++i) {
         const Control& c = kControls[i];
-        if (!has(c.more) || sh.body[i] == 0) continue;
-        const float s = sh.body[i] / 100.f;
+        // Temporary power. Never put its values into the wardrobe or Physique profile.
+        const bool boost = c.kind == 2 && fun::colossus() && sh.base.count(c.more);
+        const float value = boost ? std::max(120.f, sh.body[i]) : sh.body[i];
+        if (!has(c.more) || value == 0) continue;
+        const float s = value / 100.f;
         const bool pair = c.less && has(c.less);
         out[c.more] = std::min(kCtlMax, std::max(kCtlMin, baseOf(c.more) + (pair ? std::max(s, 0.f) : s)));
         if (pair) out[c.less] = std::min(kCtlMax, std::max(kCtlMin, baseOf(c.less) + std::max(-s, 0.f)));
@@ -1681,7 +1684,10 @@ void tick(double now) {
         util::toast("Body Shape: face, fit and bounce switched off after a fault (ViceHook.log)");
     }
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
-    if (!anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
+    const bool giant = fun::colossus() != 0;
+    static bool lastGiant = false;
+    if (lastGiant != giant) { g_bodyDirty = true; lastGiant = giant; }
+    if (!giant && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
         !g_fit.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
@@ -1727,7 +1733,7 @@ void tick(double now) {
     }
     // the character's own size and body, read the first time something is set, before anything of ours is on them
     // (kept in bodyshape.ini, so later starts and an Insert reload use the same)
-    if (sh.own <= 0 && anyActive(sh)) {
+    if (sh.own <= 0 && (giant || anyActive(sh))) {
         const float s = sizeNow(ped);
         if (s > 0.8f && s < 1.25f) {
             sh.own = s;
@@ -1735,7 +1741,7 @@ void tick(double now) {
             touch();
         }
     }
-    if (!g_baseRead && anyBody(sh)) {
+    if (!g_baseRead && (giant || anyBody(sh))) {
         if (const uintptr_t store = storeOf(ped)) {
             readBase(store, sh, who);
             g_baseRead = true;
@@ -1745,11 +1751,11 @@ void tick(double now) {
         g_letGo.clear();
         g_fights.clear();
     }
-    if ((anyBody(sh) && g_baseRead) || !g_written.empty()) applyBody(ped, sh, now);
+    if (((giant || anyBody(sh)) && g_baseRead) || !g_written.empty()) applyBody(ped, sh, now);
     // size: held every frame (the game puts its own back); back to the character's own once. Not before the
     // character's own size is known (it's the floor).
     const float own = sh.own > 0 ? sh.own : 1.f;
-    const float want = std::min(kMaxSize, std::max(own, own * sh.size / 100.f));
+    const float want = giant ? kMaxSize : std::min(kMaxSize, std::max(own, own * sh.size / 100.f));
     if (sh.own > 0 && want > own + 1e-4f) {
         sizeSet(ped, want - 1.f);
         g_sizeWritten = true;
