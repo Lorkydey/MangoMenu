@@ -65,8 +65,11 @@ Result select(std::string_view json, std::string_view installed) {
     const auto current = parse(installed);
     if (!current || json.empty() || json.size() > limit) return {Status::Invalid, {}};
     using namespace winrt::Windows::Data::Json;
+    // Checks run on short-lived worker apartments. Keep the factory local so
+    // a later check never reuses a pointer from a torn-down WinRT apartment.
+    const auto parser = winrt::try_get_activation_factory<JsonArray, IJsonArrayStatics>();
     JsonArray rows{nullptr};
-    if (!JsonArray::TryParse(winrt::to_hstring(json), rows)) return {Status::Invalid, {}};
+    if (!parser || !parser.TryParse(winrt::to_hstring(json), rows)) return {Status::Invalid, {}};
     std::optional<Version> best;
     std::string tag;
     for (const auto& item : rows) {

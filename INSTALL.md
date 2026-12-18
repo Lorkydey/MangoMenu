@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.12
+# Mango Menu 1.1.0-beta.13
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
