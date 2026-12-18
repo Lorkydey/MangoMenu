@@ -85,7 +85,7 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
   <img src="docs/layout.png" width="370" alt="Mango Move and Resize editor with keyboard controls">
 </p>
 
-**Settings → Updates** checks releases from [Lorkydey/MangoMenu](https://github.com/Lorkydey/MangoMenu/releases). Use **Check Now** for a one-time check. Mango checks at startup and installs verified updates on exit by default. You can turn either option off in Settings → Updates. The updater verifies the release ZIP against GitHub's SHA-256 digest and keeps a backup of both plugins. [Update and recovery instructions](INSTALL.md#github-updates).
+**Settings → Updates → Release Alerts** checks [GitHub releases](https://github.com/Lorkydey/MangoMenu/releases) once at startup. When a newer version is available, select **New update available** at the top of the F11 home menu to open its GitHub page in your default browser. Use **Check Now** for a one-time check. [Install updates manually](INSTALL.md#github-updates).
 
 **Previews** and **3D Previews** are on by default in **Settings → Appearance**. Mango includes original 3D illustrations in the plugins. A **Concept** label identifies a representative design. Your local gallery takes priority when browsing. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. [Prepare your own 3D gallery](docs/gallery.md).
 
@@ -93,7 +93,7 @@ The public build supports optional local PNG previews. If you have your own artw
 
 ## Build from source
 
-On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. The update helper builds with the Windows .NET Framework 4.8 compiler. Open PowerShell in a fresh checkout and run the build script.
+On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Open PowerShell in a fresh checkout and run the build script.
 
 ```powershell
 .\build.ps1

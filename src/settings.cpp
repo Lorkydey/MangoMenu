@@ -277,7 +277,6 @@ void load() {
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     s.newTags = ini.geti("new_tags", s.newTags) != 0;
     updates::enabled() = ini.geti("update_check",1)!=0;
-    updates::autoInstall() = updates::enabled() && ini.geti("mango_auto_update",1)!=0;
     ui::setSeenNewList(ini.get("new_seen"));
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);
@@ -348,7 +347,7 @@ void save() {
     ini.seti("experimental", s.experimental);
     ini.seti("new_tags", s.newTags);
     ini.seti("update_check", updates::enabled());
-    ini.seti("mango_auto_update", updates::autoInstall());
+    ini.seti("mango_auto_update", 0);  // Keep old builds from installing updates after a rollback.
     ini.set("new_seen", ui::seenNewList());
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         if (i != int(ui::Hotkey::ReloadPlugins))  // ViceHook keeps that key (ViceHook.ini [keys] reload_key)
@@ -399,16 +398,7 @@ int buildMenu() {
         .info("GitHub", "Lorkydey/MangoMenu releases.", []{return updates::latestText().empty() ? "-" : updates::latestText();})
         .action("Check Now", "Check GitHub for a newer build.", updates::checkNow)
         .val(updates::status)
-        .action("Install on Exit", "Download and verify the update. Close the game to install.", updates::install)
-        .val([]{return updates::state()==updates::State::Ready ? "Queued" : "";})
-        .toggle("Check at Startup", &updates::enabled(), "Contact GitHub once per session.", []{
-            if(!updates::enabled()) updates::autoInstall()=false;
-            save();
-        }).noSave()
-        .toggle("Auto Update", &updates::autoInstall(), "From next launch, install verified releases when you quit.", []{
-            if(updates::autoInstall()) updates::enabled()=true;
-            save();
-        }).noSave();
+        .toggle("Release Alerts", &updates::enabled(), "Check GitHub at startup. Notify only when a new release is available.", persist).noSave();
     ui::get(appearanceM)
         .integer("Menu Scale", &s.zoom, 75, 150, 5, "%d%%", "Resize text, artwork and controls together.", persist)
         .toggle("Previews", &s.previews, "Show built-in previews and your local gallery.", persist).noSave()
@@ -476,7 +466,7 @@ int buildMenu() {
     ui::get(id)
         .action("Move & Resize", "Arrows to move. PgUp / PgDn to resize.", ui::editLayout)
         .link("Appearance", appearanceM, "Previews, colors and size.")
-        .link("Updates", updatePage, "Check GitHub or schedule a verified update.")
+        .link("Updates", updatePage, "Get new version alerts from GitHub.")
         .val([]{return updates::state()==updates::State::Unknown ? std::string() : updates::status();})
         .toggle("Vehicle Preload", &s.warmVehicles, "Load one vehicle when you pause on its row.", persist).noSave()
         .toggle("Detailed Help", &s.fullHelp, "Show full descriptions.",persist).noSave()
