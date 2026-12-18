@@ -5,10 +5,7 @@ $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)
 $base = 'mods/MangoMenu/'
 if (!(Test-Path -LiteralPath (Join-Path $root 'licenses\miniz-LICENSE.txt') -PathType Leaf)) { throw 'Missing miniz notice' }
 if (Test-Path -LiteralPath (Join-Path $root 'mods\MangoMenu\gallery')) { throw 'Gallery files must stay local' }
-foreach ($frame in 0..5) {
-    $sprite=Join-Path $root "mods\MangoMenu\xmas\meteor_$frame.png"
-    if (!(Test-Path -LiteralPath $sprite -PathType Leaf)) { throw "Missing meteor sprite $frame" }
-}
+if ($files.Name -match '^meteor_.*\.png$') { throw 'Obsolete meteor overlay in package' }
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($root.Length+1).Replace('\','/')
     if ($relative -in @('mods/MangoMenu.asi','mods/ViceHook.dll','LICENSE','INSTALL.md','NOTICE.md')) { continue }

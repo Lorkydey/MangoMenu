@@ -2769,7 +2769,6 @@ void tick(double now, float dt) {
         if (size_t(f.sel) < rows.size()) focus = rows[f.sel].vehiclePreview;
     }
     game::focusVehicle(focus,now);
-    if (g_open) fun::skyBackdrop(now);
     if (g_fade > 0.001f) drawMenu();
 }
 

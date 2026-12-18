@@ -627,13 +627,7 @@ void refillAll() {
 // Camera ray: where the player's shot lands (the gameplay camera's line, as the crosshair is).
 bool traceAim(Vector3 from, Vector3 d, Vector3* at, Entity* hitEnt) {
     Vector3 to = game::vec(from.x + d.x * 1000.f, from.y + d.y * 1000.f, from.z + d.z * 1000.f);
-    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, -1, game::me(), 7);
-    alignas(16) uint64_t hit[2] = {}, end[2] = {}, normal[2] = {}, ent[2] = {};
-    uint32_t st = vh::invoke<uint32_t>(0xAEF704E212175383ull, h, hit, end, normal, ent, FALSE);
-    if (st != 2 || !(hit[0] & 0xFF)) return false;
-    memcpy(at, end, sizeof(Vector3));
-    if (hitEnt) { hitEnt->a = ent[0]; hitEnt->b = ent[1]; }
-    return true;
+    return game::traceSegment(from, to, -1, game::me(), at, hitEnt);
 }
 bool aimHit(Vector3* at, Entity* hitEnt) {
     return traceAim(CAM::GET_GAMEPLAY_CAM_COORD(),game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2)),at,hitEnt);

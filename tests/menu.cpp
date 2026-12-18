@@ -622,6 +622,8 @@ static void checkPhysique(int player) {
     puts("PASS Physique, independent story characters, build, regions, rank readback, rollback and stale controls");
 }
 namespace jobs { void runNext(); }
+#include "rocks.h"
+extern "C" __declspec(dllimport) RockScene* testRocks();
 extern "C" __declspec(dllimport) int testStreet(int,uint64_t=0);
 static void checkFun() {
     checkMotion();
@@ -642,8 +644,10 @@ static void checkFun() {
     assert(*byName("Meteor Shower").b && *byName("Jet Gun").b && byName("Become Atlas").value()=="ACTIVE");
     assert(active()=="3 active");
     capture(L"Fun");
-    const double now=util::now();
-    fun::tick(now);
+    auto drain=[](){while(jobs::queued())jobs::runNext();};
+    auto& rocks=*testRocks();
+    const double now=util::now()+1.;
+    fun::tick(now);drain();fun::tick(now+.01);
     assert(fun::colossus()==1 && fun::jumpHeight()==24 && fun::runSpeed()==2);
     assert(testStreet(6)>=2 && !testStreet(5));
     testStreet(9,1);
@@ -651,7 +655,7 @@ static void checkFun() {
     fun::tick(now+.12);assert(testStreet(7)==1);
     testStreet(9,0);
     fun::tick(now+.97);assert(testStreet(5)==0);
-    for(int frame=1;frame<=75;++frame)fun::tick(now+1.+frame*.1);
+    for(int frame=1;frame<=75;++frame){fun::tick(now+1.+frame*.1);drain();}
     assert(testStreet(5)>=1);
     tap(VK_DOWN);tap(VK_RETURN);assert(fun::colossus()==2 && fun::runSpeed()==3);
     fun::landed(game::vec(0,0,0));assert(testStreet(7)==2);
@@ -665,11 +669,11 @@ static void checkFun() {
     auto stop=[](){byName("Stop All").fn();};
     const int rainHits=testStreet(5);
     toggle("Meteor Gun");testStreet(1,1);
-    fun::tick(now+2);testStreet(1,0);fun::tick(now+3);assert(testStreet(5)==rainHits);
+    fun::tick(now+2);drain();testStreet(1,0);fun::tick(now+3);assert(testStreet(5)==rainHits);
     fun::tick(now+3.51);
     assert(testStreet(5)==rainHits+1);
     toggle("Meteor Shower");fun::tick(now+3.1);
-    stop();fun::tick(now+4.1);assert(testStreet(5)==rainHits+1);
+    stop();drain();fun::tick(now+4.1);assert(testStreet(5)==rainHits+1 && !rocks.live);
     for(int i=1;i<=3;i++){
         auto traffic=byName("Traffic");*traffic.i=i;traffic.fn();
         const int count=testStreet(7);fun::tick(now+5+i);fun::tick(now+5.01+i);
@@ -779,10 +783,10 @@ static void checkFun() {
     assert(testStreet(21)>0);
     testStreet(0,key);start=util::now();
     ultimate();
-    for(int i=1;i<=19;i++)fun::tick(start+.1*i);
-    assert(testStreet(5)==6 && !testStreet(8));
+    for(int i=1;i<=19;i++){fun::tick(start+.1*i);drain();}
+    assert(testStreet(5)==6 && !testStreet(8) && rocks.made==6 && rocks.removed==6);
     avatar();ember();ultimate();avatar();
-    for(int i=1;i<=19;i++)fun::tick(start+.1*i);
+    for(int i=1;i<=19;i++){fun::tick(start+.1*i);drain();}
     assert(testStreet(5)==6);
     byName("Return to Normal").fn();fun::tick(t);player::tick(t);
     assert(!fun::colossus() && before.noRagdoll==player::state().noRagdoll &&
@@ -801,34 +805,67 @@ static void checkFun() {
     tap(VK_F11);assert(ui::isOpen());
     stop();testStreet(0,key);
     toggle("Meteor Gun");tap(VK_F11);assert(!ui::isOpen());
-    double skyStart=util::now();
-    testStreet(1,1);testBegin();fun::tick(skyStart);
-    testStreet(1,0);measure();float high=jet[3].z;
-    testBegin();fun::tick(skyStart+1.15);measure();
-    assert(jet[3].z>1.f && jet[3].z<high && testStreet(25)>=34 && testStreet(26)>13);
-    assert(testSave(L"MeteorGun.png",1920,1080));
-    testBegin();fun::tick(skyStart+1.5);
-    assert(testStreet(5)==1 && !testStreet(25));
+    double skyStart=util::now()+1.;
+    auto frameAt=[&](double dt){
+        testBegin();fun::tick(skyStart+dt);
+        assert(!testStreet(26)); // no overlay commands from simulation
+        drain();
+    };
+    testStreet(1,1);frameAt(0);
+    testStreet(1,0);
+    const auto& rock=rocks.items[0];
+    assert(rocks.live==1 && rock.visible && rock.frozen && !rock.solid && rock.burning);
+    assert(rock.key==util::modelKey("rock_single_coast_lrg_01") ||
+           rock.key==util::modelKey("rock_single_coast_lrg_02"));
+    const auto high=rock.pos;
+    frameAt(.1);frameAt(1.15);
+    assert(rock.pos.z>1.f && rock.pos.z<high.z && rock.pos.y<high.y);
+    assert(rocks.moves==2 && rocks.turns==2 && testStreet(6)>=3);
+    frameAt(1.5);frameAt(1.6);
+    assert(testStreet(5)==1 && rocks.removed==1 && !rocks.live && rocks.doused==1);
+    assert(rocks.blast.y==30.f && rocks.blast.z==1.f);
     tap(VK_F11);stop();testStreet(0,key);toggle("Meteor Shower");tap(VK_F11);
-    testBegin();fun::tick(skyStart+2);measure();
-    assert(jet[3].y>300 && jet[3].z>155 && testStreet(25)>=34);
-    const float top=jet[3].z;
-    testBegin();fun::tick(skyStart+3.8);
-    assert(!testStreet(5) && testStreet(25)>=34);
-    assert(testSave(L"MeteorRain.png",1920,1080));
-    measure();assert(jet[3].z<top && jet[3].z>75);
-    int visible=0;
+    frameAt(2);
+    assert(rocks.live==1 && rock.pos.y>180 && rock.pos.z>=110);
+    const float top=rock.pos.z;
+    frameAt(3.8);
+    assert(!testStreet(5) && rock.pos.z<top && rock.pos.z>50);
     for(int frame=19;frame<78;++frame){
-        testBegin();fun::tick(skyStart+2+.1*frame);
-        if(testStreet(25)>0)++visible;
+        frameAt(2+.1*frame);
+        assert(rocks.live>0 && rocks.live<=8);
         if(frame<62)assert(testStreet(5)==0);
-        if(frame==54)assert(testSave(L"MeteorStorm.png",1920,1080));
     }
-    assert(visible>52 && testStreet(5)==1);
+    assert(testStreet(5)==1 && rocks.ignited>=3 && rocks.sweeps>0);
     tap(VK_F11);assert(ui::isOpen());
+    const int moves=rocks.moves;
     testBegin();ui::tick(skyStart+9.75,.05f);
-    assert(testStreet(25)>0 && testStreet(5)==1);
-    puts("PASS visible meteor descent, hot core, trail and single impact");
+    assert(rocks.moves==moves && testStreet(5)==1);
+    frameAt(9.8);assert(rocks.moves>moves);
+    stop();assert(!rocks.live && rocks.doused==rocks.ignited && !testStreet(8));
+
+    // The sweep hits a roof first. A single blast belongs on the roof.
+    testStreet(0,key);rocks.roof=20;rocks.refuse=2;
+    toggle("Meteor Gun");testStreet(1,1);frameAt(10);testStreet(1,0);
+    assert(rock.key==util::modelKey("rock_field_stone_single_01a_dyn"));
+    for(int i=1;i<=16;++i)frameAt(10+.1*i);
+    assert(!rocks.live && rocks.blast.z==20.f && testStreet(5)==1);
+
+    // Reuse a slot before the worker runs. Never adopt the cancelled job.
+    stop();testStreet(0,key);toggle("Meteor Shower");fun::tick(skyStart+12);
+    toggle("Meteor Shower");toggle("Meteor Shower");fun::tick(skyStart+12.1);
+    assert(jobs::queued()==2);drain();assert(rocks.made==1 && rocks.live==1);
+    testStreet(10,1);frameAt(12.2);assert(!rocks.live && rocks.doused==1);
+    stop();testStreet(0,key);toggle("Meteor Shower");
+    testStreet(11,reinterpret_cast<uint64_t>(&fun::reset));frameAt(13);
+    assert(rocks.made==1 && rocks.removed==1 && !rocks.ignited && !testStreet(8));
+    testStreet(0,key);toggle("Meteor Gun");rocks.missing=true;
+    testStreet(1,1);frameAt(14);testStreet(1,0);frameAt(15.5);
+    assert(!rocks.made && !testStreet(5));
+    rocks.missing=false;testStreet(1,1);frameAt(16);testStreet(1,0);
+    assert(rocks.live==1);rocks.items[0].key=987; // handle now belongs to another object
+    frameAt(16.2);frameAt(17.5);stop();
+    assert(!rocks.removed && !rocks.doused && !rocks.moves && !testStreet(5));
+    puts("PASS world meteors, roof impact, no overlay, model fallback and safe cancellation");
     stop();testStreet(0,0);
     while(ui::currentMenu()!=0)ui::pop();
     puts("PASS Local colossi, toggle, controls, release, throw, charge, regen, dive and flare cancellation");

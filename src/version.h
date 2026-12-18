@@ -1,7 +1,7 @@
 // Kerosene - version information. Bump these for every build you hand out, and add a CHANGELOG.md entry.
 #pragma once
 
-#define MANGO_VERSION "1.1.0-beta.15"
+#define MANGO_VERSION "1.1.0-beta.16"
 
 #define KEROSENE_NAME           "Kerosene"
 #define KEROSENE_VERSION_MAJOR  0
