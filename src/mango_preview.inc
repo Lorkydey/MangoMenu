@@ -35,9 +35,9 @@ int viewTexture(Orbit& o, int view) {
     if(entry.second)entry.first->second=createTexture(util::toUtf8(o.file+L"#"+std::to_wstring(view)).c_str());
     return entry.first->second;
 }
-// Reserved virtual path understood by ViceHook. Only numeric parameters cross
-// the overlay boundary. A user gallery always wins outside the interactive shop.
-Orbit& illustration(const Item& it,bool car) {
+// The virtual path includes the selection as well as the paint. Models with
+// the same style must never reuse another vehicle's cached camera frames.
+Orbit& illustration(const Item& it,bool car,bool native=false) {
     using namespace mango_models;
     static std::map<std::string,Orbit> index;
     const auto family=util::lower(it.mangoFamily);
@@ -45,8 +45,12 @@ Orbit& illustration(const Item& it,bool car) {
     auto has=[&](const char* part){return family.find(part)!=family.npos;};
     auto named=[&](const char* word){return title.find(word)!=title.npos;};
     unsigned kind;
-    if(car) kind=has("heli")?Heli:has("plane")||it.mangoImage=="groups/planes"?Jet:
-        has("boat")?Boat:has("cycle")?Bike:has("van")? (named("bus")?Bus:Van):
+    // Several aircraft are filed under emergency services, not Aviation.
+    const auto& image=it.mangoImage;
+    const bool rotor=has("heli") || image=="cars/buzzard" || image=="cars/cargobob" ||
+        image=="cars/maverick" || image=="cars/polmav" || image=="cars/valkyrie" || image=="cars/crake";
+    if(car) kind=rotor?Heli:has("plane") || image=="groups/planes" || image=="cars/lazer"?Jet:
+        has("boat") || image=="cars/coastguard"?Boat:has("cycle")?Bike:has("van")? (named("bus")?Bus:Van):
         has("utility")||has("trailer")?Van:has("suv")||has("off-road")?
         (named("pickup")||named("bison")||named("sandking")?Pickup:Utility):
         has("super")||has("sports")?Sport:Saloon;
@@ -59,9 +63,14 @@ Orbit& illustration(const Item& it,bool car) {
     unsigned base=it.studioPaint>=0?unsigned(it.studioPaint):car?paints[hash%8]:hash%3==0?0x967451:0x626F7D;
     unsigned trim=it.studioTrim>=0?unsigned(it.studioTrim):car?0xD4D9DD:0xD69752;
     const auto id=util::fmt("%02u_%06X_%06X_%02X_%u",kind,base&0xFFFFFF,trim&0xFFFFFF,it.studioFlags&15,(hash>>4)%8);
-    auto& o=index[id];
+    auto& o=index[native?it.mangoImage+"/"+id:id];
     if(o.file.empty()) {
-        o.file=util::dataDir()+L"gallery\\3d\\@studio\\"+util::toWide(id)+L".m3d";
+        std::wstring folder=L"@studio\\";
+        if(native) {
+            folder=L"@game\\"+util::toWide(it.mangoImage)+L"\\";
+            std::replace(folder.begin(),folder.end(),L'/',L'\\');
+        }
+        o.file=util::dataDir()+L"gallery\\3d\\"+folder+util::toWide(id)+L".m3d";
         o.shape.room=car?1:2;
     }
     return o;
@@ -87,6 +96,17 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     if(custom && custom->file.empty())custom=nullptr;
     PreviewImage pic;
     bool similar=false, demo=false, live=false;
+    // Keep the interactive accessory mock-ups for modified assemblies.
+    // A clean install needs neither a gallery folder nor an extra download.
+    if(!custom && settings.orbit && !(it.studioDemo && it.studioFlags)) {
+        if(auto entry=mango_native::find(util::toWide(it.mangoImage))) {
+            auto& candidate=illustration(it,car,true);
+            if(viewTexture(candidate,0)>=0) {
+                custom=&candidate;
+                similar=entry->similar;
+            }
+        }
+    }
     if(!custom && !it.studioDemo) {
         pic=galleryImage(it.mangoImage);
         if(pic.id<0 && it.mangoImage.rfind("items/",0)==0) {
@@ -167,7 +187,7 @@ void mangoPreview(const Item& it, float x, float y, float width) {
         }
     }
     if(live) {
-        auto label=title+(demo ? "  /  Concept" : it.galleryBase ? "  (base)" : "");
+        auto label=title+(demo ? "  /  Concept" : similar ? "  /  Similar" : it.galleryBase ? "  (base)" : "");
         text(fit(label,w-2*pad-PX(40),.018f),bx+pad,base+foot*.34f,.018f,0xFFF9F2FF,0);
         const char* keys=zoom==mango_scene::zooms-1 ?
             "Compare     Tab   Reset" :

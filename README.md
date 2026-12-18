@@ -90,7 +90,7 @@ Try **Meteor Shower** outdoors to watch the burning trails cross the sky. You ca
 
 **Settings → Updates → Release Alerts** checks [GitHub releases](https://github.com/Lorkydey/MangoMenu/releases) once at startup. When a newer version is available, select **New update available** at the top of the F11 home menu to open its GitHub page in your default browser. Use **Check Now** for a one-time check. [Install updates manually](INSTALL.md#github-updates).
 
-**Previews** and **3D Previews** are on by default in **Settings → Appearance**. Mango includes original 3D illustrations in the plugins. A **Concept** label identifies a representative design. Your local gallery takes priority when browsing. Rotate with **PgUp / PgDn** and cycle three zoom levels and a fixed comparison scale with **Tab**. [Prepare your own 3D gallery](docs/gallery.md).
+**Previews** and **3D Previews** are on by default in **Settings → Appearance**. On build 1.0.2.1, Mango reads vehicle and inventory geometry from your own game files. No gallery download is needed. It uses studio colors and lighting. **Similar** identifies a related variant and **Concept** marks an illustration. Rotate with **PgUp / PgDn** and use **Tab** to zoom or compare. [Preview details and custom galleries](docs/gallery.md).
 
 The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the files to replace. No gameplay images are bundled or fetched.
 

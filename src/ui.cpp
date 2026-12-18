@@ -10,6 +10,7 @@
 #include "kerosene.h"
 #include "mango_credit.h"
 #include "mango_models.h"
+#include "mango_catalog.h"
 #include <cstring>
 #include <iterator>
 #include <sstream>

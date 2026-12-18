@@ -48,6 +48,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 #include "core.h"
 #include "overlay_dirty.h"
+#define MANGO_ARCHIVE_VIEW
 #include "../../../src/mango_models.h"
 #include "../sdk/inc/main.h"
 
@@ -1069,7 +1070,16 @@ VH_API int createTexture(const char* utf8Path) {
         prefix=p.substr(mark+1)+L"#";
         p.resize(mark);
     }
-    if (!mango_models::local(p) && GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (mango_models::gameView(p)) {
+        if (!mango_native::request(p)) return -1;
+        static const bool available=[] {
+            const bool found=!mango_native::root().empty();
+            vhLog("Mango 3D: %s", found ? "local build 1.0.2.1 archives detected" :
+                  "no compatible levels.rpf and data.rpf found; check the game folder in the launcher");
+            return found;
+        }();
+        if (!available) return -1;
+    } else if (!mango_models::local(p) && GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) {
         vhLog("createTexture: no file %s", utf8Path);
         return -1;
     }

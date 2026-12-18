@@ -5,3 +5,4 @@
 resources/locales/*.ini whitespace=-blank-at-eol
 licenses/LICENSE-nativedb.txt whitespace=-blank-at-eof
 third_party/minhook/include/MinHook.h whitespace=-blank-at-eof
+third_party/miniz/miniz.h whitespace=-blank-at-eol

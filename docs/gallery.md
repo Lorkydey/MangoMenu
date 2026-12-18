@@ -1,6 +1,12 @@
 # 3D gallery
 
-Mango includes original 3D illustrations. Supply your own optional artwork to override them while browsing. The interactive part preview uses the built-in shapes to show changes. The path segment `@studio` is reserved for these virtual models. The public ZIP does not contain game models, textures or a game archive reader.
+The viewer reads geometry on demand from the player's own build 1.0.2.1. It checks the archive sizes and signatures and reads only the indexed blocks for the current model. It assembles separate components at their attachment points, then renders a studio view with its own materials. It never writes game models to disk. The ZIP contains no game geometry or textures.
+
+The index covers 327 vehicles and 125 inventory entries. Of these inventory entries, 19 use a related model marked **Similar**. The interactive accessory mock-ups and fallback illustrations use **Concept**. Custom .m3d files take priority while browsing. The virtual paths `@studio` and `@game` are reserved.
+
+When VODKA supplies a game executable or `--game-dir`, that path takes priority. Mango also checks `LARP_GAME_DIR`, `VODKA_GAME_DIR` and nearby directories of the plugin, launcher and working directory. It looks for the compatible pair of `levels.rpf` and `data.rpf` together. Unsupported installations keep the built-in illustrations and custom gallery support.
+
+After building from source, run `out\test\gallery-test.exe --installed` with `LARP_GAME_DIR` pointing to the game directory. The same test accepts `--installed --game-dir "D:\Games\Example"`. It reads every selection and checks four fresh overlay models at two angles without exporting meshes. The regular build checks a synthetic triangle and the complete index without requiring an installation.
 
 ## Create a preview
 
