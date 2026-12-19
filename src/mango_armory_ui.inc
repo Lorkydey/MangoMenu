@@ -1,4 +1,4 @@
-// Keyboard / pad own the selection. The pointer only changes the camera.
+// Keyboard / pad own the selection. Only the Apply button consumes a left click.
 // A compatible variant can be inspected without rebuilding the catalog.
 struct BenchUI {
     enum Page {Parts,Options,Tools} page=Parts;
@@ -15,6 +15,15 @@ struct BenchUI {
         return cameraPose.pose(0);
     }
     bool panning=false,resetting=false;
+    bool wasDown=false,buttonHeld=false,applyClick=false;
+    static constexpr float buttonRight=.977f,buttonTop=.033f,buttonH=.051f;
+    static float buttonW(){return std::clamp(.24f/winAspect(),.12f,.18f);}
+    bool overApply()const{
+        const auto& p=benchPointer;
+        if(apply<0 || !p.primed || p.raw.width<=0 || p.raw.height<=0)return false;
+        float x=float(p.raw.x)/p.raw.width,y=float(p.raw.y)/p.raw.height;
+        return x>=buttonRight-buttonW() && x<=buttonRight && y>=buttonTop && y<=buttonTop+buttonH;
+    }
     float selector=-1;
     std::string model,lastKit;
     int size(const std::vector<Item>& rows)const{
@@ -46,7 +55,7 @@ struct BenchUI {
             frame=now;benchPointer.drag={};
         }
         apply=-1;
-        for(int i=split;i<int(rows.size());++i)if(rows[i].applyBuild){apply=i;break;}
+        for(int i=split;i<int(rows.size());++i)if(rows[i].applyPending){apply=i;break;}
         if(fresh || split!=tool){
             tool=split;slot=0;
             show(tool?Parts:Tools,0,f,rows);
@@ -58,6 +67,14 @@ struct BenchUI {
         float dt=float(std::clamp(now-frame,.001,.1));
         if(now-frame>.25){p.drag.stop();panning=false;}
         frame=now;p.poll();
+        // A drag crossing Apply must never equip an item. Release over the
+        // button after a press on that same button, with focus throughout.
+        const bool inside=overApply() && !p.pan;
+        if(!inside)buttonHeld=false;
+        if(p.down && !wasDown && inside)buttonHeld=true;
+        applyClick=buttonHeld && wasDown && !p.down && inside;
+        if(!p.down)buttonHeld=false;
+        wasDown=p.down;
         if(keyPressed(VK_TAB) || keyPressed('R')){
             p.drag={};yaw=pitch=0;resetting=true;panning=false;
             zoom=target=1;panX=panY=destX=destY=0;motion=now;
@@ -77,7 +94,7 @@ struct BenchUI {
             if(std::abs(a-b)<.00015f)a=b;
         };
         follow(zoom,target,20);follow(panX,destX,39);follow(panY,destY,39);
-        p.drag.move(p.down && !resetting,p.raw.x,p.raw.y,p.raw.height,dt);
+        p.drag.move(p.down && !buttonHeld && !resetting,p.raw.x,p.raw.y,p.raw.height,dt);
         const bool left=keyPressed(VK_PRIOR),right=keyPressed(VK_NEXT);
         if(left || right || (now>=nextKey && (keyDown(VK_PRIOR)||keyDown(VK_NEXT)))){
             p.drag.stop();p.drag.spin((left || keyDown(VK_PRIOR))?-5.f:5.f,0);
@@ -99,6 +116,20 @@ bool armoryInput(Frame& f,double now){
     if(g_btn[B_BACK].pressed || keyPressed(VK_ESCAPE)){
         if(b.page!=BenchUI::Parts && b.tool)b.show(BenchUI::Parts,b.slot,f,rows);
         else pop();
+        return true;
+    }
+    if(b.applyClick && b.apply>=0){
+        if(*rows[b.apply].applyPending)return true;
+        // Staging may rebuild every row. Keep the action and socket alive
+        // across refresh and never fall back to the old draft on failure.
+        auto action=rows[b.apply];
+        if(b.page==BenchUI::Options){
+            auto socket=rows[b.slot].socket;
+            const int choice=b.index;
+            if(choice!=socket->staged && !socket->choose(choice,true))return true;
+            b.show(BenchUI::Parts,b.slot,f,rows);
+        }
+        activate(action);
         return true;
     }
     if(keyPressed(VK_SPACE) && b.tool){
@@ -132,7 +163,7 @@ bool armoryInput(Frame& f,double now){
         auto socket=rows[b.slot].socket;
         int selected=b.index;
         b.show(BenchUI::Parts,b.slot,f,rows);
-        if(selected!=socket->staged)socket->choose(selected);
+        if(selected!=socket->staged)socket->choose(selected,false);
     }else if(b.page==BenchUI::Tools){
         activate(rows[b.tool+b.index]);
     }else if(b.index<b.tool){
@@ -207,8 +238,16 @@ bool drawArmory(Frame& f,double now){
         if(id>=0)menuImage(id,center-width/2+b.panX,.5f-height/2+b.panY,width,height,g_alpha);
         else text("Preview unavailable",center,.5f,.019f*s,muted,1);
     }
-    // A compact rail stays fixed while the model moves. No hit tests, no
-    // controls layered over the weapon, and no panel across the bottom.
+    if(b.apply>=0){
+        const float width=b.buttonW(),left=b.buttonRight-width;
+        auto& action=rows[b.apply];
+        const bool busy=*action.applyPending;
+        const auto bg=busy?0x253343F5u:b.buttonHeld?0xE19932FFu:b.overApply()?0xFFDA98FFu:amber;
+        rect(left,b.buttonTop,width,b.buttonH,bg);
+        text(busy?"Applying...":"Apply",left+.5f*width,b.buttonTop+.5f*b.buttonH,.019f*s,
+             busy?white:0x101722FF,1);
+    }
+    // A compact rail stays fixed while the model moves.
     const float end=body+total*h;
     auto line=[&](float at){rect(x+pad,at,w-2*pad,PY(1),0x92A7BC40);};
     auto label=[&](const std::string& str,float at,float size,uint32_t color){

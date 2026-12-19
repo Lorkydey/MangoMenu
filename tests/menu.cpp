@@ -14,7 +14,7 @@ static int opens = 0;
 static std::string opened;
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.18"};
+    return {Status::Newer, "v1.1.0-beta.19"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -466,7 +466,20 @@ static void checkModAll(int weaponsPage){
     assert(util::writeFile(ini,"# offline fixture\n"));
     puts("PASS Mod All cancellation, ambiguous names, disappeared target, timeout and character change");
 }
+namespace jobs { void runNext(); }
+// The offline executable links this grant in place of the real inventory
+// request. All carry, draw, native attachment and UI paths stay intact.
+namespace vspawn {
+bool giveItemRaw(const Ped& p,uint32_t weapon,uint64_t count,uint64_t reason,uint64_t,std::string*){
+    assert(p==game::me() && uint32_t(count)==1 && reason==(0xE4DF46D5ull<<32));
+    return testStore(21,weapon)!=0;
+}
+}
 static void checkStore(int garage,int weapons) {
+    auto drain=[](){assert(jobs::queued()==1);jobs::runNext();assert(!jobs::busy());};
+    auto clickApply=[](){
+        testPoint(1635,62,0,2);step();testPoint(1635,62,0,0);step();
+    };
     assert(ui::settings.previews && ui::settings.orbit);
     const auto ini=util::dataDir()+L"weapon_presets.ini";
     const auto fav=util::dataDir()+L"vehicle_favorites.ini";
@@ -484,10 +497,14 @@ static void checkStore(int garage,int weapons) {
     assert(byName("Suppressor").onRight);
     byName("Suppressor").onRight();assert(ui::textInputActive());
     tap(VK_RETURN);assert(!ui::textInputActive());
-    testPoint(1635,62,0,2);step();testPoint(1635,62,0,0);step();
-    assert(!testStore(0,0)); // the old Apply click target is inert
+    testPoint(900,510,0,2);step();testPoint(1635,62,0,0);step();
+    testPoint(1635,62,0,2);step();testPoint(900,510,0,0);step();
+    assert(!jobs::busy() && !testStore(0,0)); // neither drag can equip a gun
+    clickApply();clickApply();drain();
+    assert(testStore(0,0)==3 && !testStore(22,0));
+    testStore(9,0);
     tap(VK_UP);tap(VK_UP); // wrap to Tools, then Apply
-    assert(ui::focused()->applyBuild);tap(VK_RETURN);
+    assert(ui::focused()->applyPending);tap(VK_RETURN);drain();
     assert(testStore(0,0)==3);
     auto inspect=byName("Live Inspect");assert(inspect.b && !*inspect.b);
     *inspect.b=true;inspect.fn();assert(*inspect.b);
@@ -497,20 +514,20 @@ static void checkStore(int garage,int weapons) {
     *inspect.b=false;inspect.fn();
     byName("Add to Favorites").fn();assert(ui::textInputActive());
     tap(VK_RETURN);assert(!ui::textInputActive());
-    byName("Clear Selection").fn();byName("Apply & Inspect").fn();
+    byName("Clear Selection").fn();byName("Apply & Inspect").fn();drain();
     assert(testStore(0,0)==0);
     ui::pop();ui::pop();
     ui::push(mangoTarget(weapons,"Favorite Presets"));
     assert(ui::get(ui::currentMenu()).items.size()==1);
     auto star=ui::get(ui::currentMenu()).items.front();
-    assert(star.onRight && star.fn);star.fn();assert(testStore(0,0)==3);
+    assert(star.onRight && star.fn);star.fn();drain();assert(testStore(0,0)==3);
     star.onRight();byName("Optic").fn();byName("Update Preset").fn();
     byName("Remove from Favorites").fn();ui::pop();
     assert(ui::get(ui::currentMenu()).items.front().key=="No presets yet");
     ui::pop();ui::push(mangoTarget(weapons,"Accessory Presets"));
-    byName(star.key).fn();assert(testStore(0,0)==1);
-    byName("Test refusal").fn();assert(testStore(0,0)==1);
-    byName("Incompatible").fn();assert(testStore(0,0)==1);
+    byName(star.key).fn();drain();assert(testStore(0,0)==1);
+    byName("Test refusal").fn();drain();assert(testStore(0,0)==1);
+    byName("Incompatible").fn();assert(!jobs::busy() && testStore(0,0)==1);
     byName(star.key).onRight();byName("Delete Preset").fn();
     assert(ui::get(ui::currentMenu()).items.size()==2);ui::pop();
     testStore(1,0x63701876);testStore(15,1);
@@ -569,7 +586,7 @@ static void checkStore(int garage,int weapons) {
     tap(VK_BACK);
     assert(ui::get(ui::currentMenu()).image=="weapon_store");
     assert(testStore(11,0)==initialWrites);
-    puts("PASS menu only, fast taps, preview, cancel, stage, remove, Apply, rotate, pan, zoom and reset");
+    puts("PASS workbench controls, keyboard and pointer Apply, drag cancellation, zoom and reset");
     testStore(1,0x298D4E30);
     byName("Equipped Weapon").fn();capture(L"WorkbenchRifle");
     assert(testWorkshop(0)==1 && testWorkshop(2)==100);
@@ -582,17 +599,18 @@ static void checkStore(int garage,int weapons) {
     for(int i=1;i<9;++i)tap(VK_DOWN);
     assert(ui::focused()->socket && ui::focused()->socket->name=="Rear sight");
     capture(L"WorkbenchScrolled");
-    tap(VK_DOWN);assert(ui::focused()->applyBuild);
+    tap(VK_DOWN);assert(ui::focused()->applyPending);
     tap(VK_DOWN);tap(VK_RETURN);
-    assert(ui::focused()->applyBuild);
+    assert(ui::focused()->applyPending);
     tap(VK_BACK);assert(ui::focused()->socket && ui::focused()->socket->name=="Rear sight");
     ui::pop();
     testStore(1,0x63701876);
     auto writesBefore=testStore(11,0);
     byName("Duke 556").fn();
     auto& preview=ui::get(ui::currentMenu());
-    assert(preview.title.find("Preview only")!=std::string::npos);
-    for(const auto& row:preview.items)assert(row.key!="Apply & Inspect" && row.key!="Live Inspect");
+    assert(preview.title.find("Check on equip")!=std::string::npos);
+    assert(byName("Apply & Inspect").applyPending);
+    for(const auto& row:preview.items)assert(row.key!="Live Inspect");
     assert(preview.items.front().partChoice);
     auto inspectPart=preview.items.front().fn;
     inspectPart();
@@ -605,7 +623,68 @@ static void checkStore(int garage,int weapons) {
     assert(byName("Apply & Inspect").kit.empty());
     assert(testStore(11,0)==writesBefore);
     puts("PASS archive-only weapon inspection and live compatibility refresh");
-    ui::pop();ui::pop();testStore(15,0);
+    ui::pop();
+    constexpr uint32_t rifle=0x298D4E30, scope=0x2336101C, handguard=0xD153FD0F;
+    // The catalog is only available after a pickup. The first draw is
+    // ignored, and the first successfully edited object is then replaced.
+    testStore(3,1);testStore(15,1);testStore(17,1);testStore(18,1);testStore(19,1);testStore(20,1);
+    byName("Duke 556").fn();
+    auto choosePart=[&](uint32_t id){
+        auto& rows=ui::get(ui::currentMenu()).items;
+        int pos=-1,variant=-1;
+        for(int i=0;i<int(rows.size()) && rows[i].socket;++i){
+            const auto& opts=rows[i].socket->options;
+            for(int j=1;j<int(opts.size());++j)if(opts[j].kit.find(util::fmt("%08X",id))!=std::string::npos){
+                pos=i;variant=j;break;
+            }
+            if(pos>=0)break;
+        }
+        assert(pos>=0 && variant>0);
+        step();
+        for(size_t i=0;ui::focused()!=&rows[pos] && i<rows.size()+2;++i)tap(VK_DOWN);
+        assert(ui::focused()==&rows[pos]);
+        tap(VK_RETURN);
+        for(int j=0;j<variant;j++)tap(VK_DOWN);
+    };
+    choosePart(scope);tap(VK_RETURN);
+    choosePart(handguard); // click directly on Apply from the preview
+    assert(!testStore(11,0) && !testStore(22,0));
+    clickApply();assert(*byName("Apply & Inspect").applyPending);
+    clickApply();assert(jobs::queued()==1);drain();
+    assert(!*byName("Apply & Inspect").applyPending);
+    assert(testStore(6,0)==rifle && testStore(22,0)==1 && testStore(7,0)==2);
+    assert(testStore(16,scope) && testStore(16,handguard) && !testStore(16,0x243920D3));
+    assert(testStore(11,0)==4 && byName("Live Inspect").b);
+    testStore(5,0);testStore(5,4);
+    assert(testStore(16,scope) && testStore(16,handguard));
+    ui::pop();
+    puts("PASS Apply from preview, first give, delayed catalog, ignored draw, pickup replacement and exact attachments");
+
+    testStore(3,17);testStore(15,1);
+    byName("Duke 556").fn();choosePart(scope);clickApply();drain();
+    assert(!testStore(22,0) && testStore(6,0)==rifle && testStore(16,scope));
+    ui::pop();
+    // A nonempty list after draw can still be incomplete. A late successful
+    // write must get all three readbacks, without a second destructive edit.
+    testStore(3,17);testStore(15,1);testStore(23,2);testStore(24,10);
+    byName("Duke 556").fn();choosePart(scope);clickApply();drain();
+    assert(testStore(16,scope) && testStore(11,0)==1 && !testStore(22,0));
+    ui::pop();
+    puts("PASS partial catalog on draw and final-frame confirmation without rollback");
+    for(int scenario:{0,1,2,3}){
+        testStore(3,17);testStore(15,1);
+        if(scenario==3)testStore(23,100); // archive choice never authorized in game
+        if(scenario==0)testStore(12,1); // draw refused
+        if(scenario==1)testStore(19,2); // malformed engine list
+        byName("Duke 556").fn();choosePart(scope);clickApply();
+        if(scenario==2)testStore(10,13); // different character, same handle
+        drain();
+        assert(!testStore(11,0) && !testStore(22,0));
+        if(scenario==0 || scenario==2)assert(testStore(6,0)==0x63701876);
+        ui::pop();
+    }
+    puts("PASS carried gun reused, blocked draw, invalid list and character change leave components untouched");
+    testStore(3,0);ui::pop();
     puts("PASS minimal workshop, tools shortcut, bounded labels, zoom and orbit");
     testStore(1,0);
     puts("PASS accessory readback, presets, favorite, renameable parts, deletion, rejection and rollback");
@@ -844,7 +923,6 @@ static void checkPhysique(int player) {
     ui::pop();bodyshape::simSet(false,0);
     puts("PASS Physique, independent story characters, build, regions, rank readback, rollback and stale controls");
 }
-namespace jobs { void runNext(); }
 static void checkLoadouts(){
     auto file=util::dataDir()+L"loadouts.txt";
     assert(util::writeFile(file,"Legacy|63701876,63701876\nBad kit|63701876|63701876|63701876:FFFFFFFF\n"));
@@ -875,7 +953,7 @@ static void checkLoadouts(){
     saved.fn();ui::push(saved.target);
     byName("Duke 1922").fn();
     assert(byName("Apply & Inspect").studioParts.size()==2);
-    tap(VK_UP);tap(VK_UP);assert(ui::focused()->applyBuild);
+    tap(VK_UP);tap(VK_UP);assert(ui::focused()->applyPending);
     tap(VK_SPACE);assert(ui::focused()->key=="Update Loadout");
     tap(VK_BACK);
     byName("Part 00000002").fn();byName("Update Loadout").fn();
@@ -1362,7 +1440,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==10);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.18" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.19" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -1371,7 +1449,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.18");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.19");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

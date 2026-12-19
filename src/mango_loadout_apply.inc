@@ -8,14 +8,15 @@ struct Carrier {
     }
     bool draw(uint32_t hash)const{
         if(!valid() || !carried(p,hash))return false;
-        if(currentWeapon(p)!=hash)WEAPON::SET_CURRENT_PED_WEAPON(p,hash,TRUE,0,FALSE,FALSE,0);
-        for(int i=0;i<48 && valid();++i){
+        // The game can ignore a draw while finishing a pickup or holster.
+        for(int i=0;i<60 && valid() && carried(p,hash);++i){
             if(currentWeapon(p)==hash)return true;
+            if(i%15==0)WEAPON::SET_CURRENT_PED_WEAPON(p,hash,TRUE,0,FALSE,FALSE,0);
             WAIT(0);
         }
-        return false;
+        return valid() && currentWeapon(p)==hash;
     }
-    bool put(uint32_t hash,const Setup& wanted)const{
+    bool put(uint32_t hash,const Setup& wanted,bool allowSwap=true)const{
         if(!valid())return false;
         if(carried(p,hash))return true;
         // Already-owned items can be stored away. Try drawing first.
@@ -26,6 +27,7 @@ struct Carrier {
         for(auto mode:{Fit::Keep,Fit::SwapRemove}){
             if(!valid())return false;
             if(mode==Fit::SwapRemove){
+                if(!allowSwap)return false;
                 // Prefer replacing a weapon outside the requested set.
                 auto held=carriedOfKind(p,kindOf(hash));
                 for(auto other:held)if(std::find(wanted.begin(),wanted.end(),other)==wanted.end()){

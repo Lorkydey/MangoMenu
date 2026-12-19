@@ -3,10 +3,12 @@
 #include "../third_party/vicehook/tests/overlaytest.cpp"
 #undef wmain
 #include <filesystem>
+#include <set>
 VH_API void scriptRegister(HMODULE,void(*)()){}
 VH_API void scriptUnregister(HMODULE){}
 static unsigned requests=0,releases=0,waits=0,checks=0;
-VH_API void scriptWait(DWORD ms){ if(ms==0) ++waits; }
+static void advanceStore();
+VH_API void scriptWait(DWORD ms){ if(ms==0){++waits;advanceStore();} }
 VH_API unsigned testStream(unsigned counter){
     if (counter==4) requests=releases=waits=checks=0;
     return counter==0 ? requests : counter==1 ? releases : counter==2 ? waits : checks;
@@ -130,27 +132,65 @@ static bool bayCamera=false,mappedCatalog=false;
 static uint32_t equipped=0, fitted=0, carPaint=0x100;
 // Different catalogs, two local IDs for a suppressor, one partial match.
 // A carried slot can become unavailable between preview and application.
-static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687};
+static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687,0x298D4E30};
 static unsigned slot(uint32_t hash){
-    for(unsigned i=0;i<4;i++)if(wheel[i]==hash)return i;
-    return 4;
+    for(unsigned i=0;i<std::size(wheel);i++)if(wheel[i]==hash)return i;
+    return unsigned(std::size(wheel));
 }
-static uint32_t arms[5]={}, carriedMask=0, draws=0, writes=0, character=12;
-static bool blockDraw=false;
+// Keep a spare slot for an unarmed ped. Real component hashes can share
+// bits, so only the small synthetic catalogs use the legacy bit masks.
+static uint32_t arms[std::size(wheel)+1]={}, carriedMask=0, draws=0, writes=0, character=12;
+static std::set<uint32_t> mappedParts[std::size(arms)];
+static bool blockDraw=false, heldCatalogOnly=false, replaceOnWrite=false;
+static unsigned skippedDraws=0, gives=0, catalogMode=0, weaponObject=333;
+static unsigned partialLists=0,delayOnWrite=0,hiddenFor=0;
+static struct {
+    uint32_t hash=0,mask=0;
+    std::set<uint32_t> parts;
+} pendingSwap;
+static void writeComponent(uint32_t id,bool add){
+    auto& parts=mappedParts[slot(equipped)];
+    if(replaceOnWrite){
+        replaceOnWrite=false;
+        pendingSwap={equipped,fitted,parts};
+    }
+    ++writes;
+    hiddenFor=delayOnWrite;
+    if(mappedCatalog){
+        if(add)parts.insert(id);else parts.erase(id);
+    }else if(add)fitted|=id;
+    else fitted&=~id;
+}
+static void advanceStore(){
+    if(hiddenFor)--hiddenFor;
+    // The pickup object can accept a write and report success, then be
+    // replaced on the next frame by the inventory copy without that edit.
+    if(!pendingSwap.hash)return;
+    auto i=slot(pendingSwap.hash);
+    arms[i]=pendingSwap.mask;
+    mappedParts[i].swap(pendingSwap.parts);
+    if(equipped==pendingSwap.hash){++weaponObject;fitted=arms[i];}
+    pendingSwap={};
+}
 static void drawItem(uint32_t hash){
     arms[slot(equipped)]=fitted;
     equipped=hash;fitted=arms[slot(hash)];
 }
 static uint64_t testModel=0;
 VH_API uint32_t testStore(unsigned op,uint64_t value){
-    if(op==1){equipped=uint32_t(value);fitted=0;}
+    if(op==1){equipped=uint32_t(value);fitted=0;mappedParts[slot(equipped)].clear();}
     if(op==2){testModel=value;carPaint=0x100;}
     if(op==3){
         carriedMask=uint32_t(value);draws=writes=0;blockDraw=false;character=12;
-        arms[0]=3;arms[1]=16;arms[2]=arms[3]=0;equipped=wheel[0];fitted=arms[0];
+        mappedCatalog=heldCatalogOnly=replaceOnWrite=false;
+        partialLists=delayOnWrite=hiddenFor=0;
+        skippedDraws=gives=catalogMode=0;weaponObject=333;pendingSwap={};
+        for(auto& parts:mappedParts)parts.clear();
+        std::fill(std::begin(arms),std::end(arms),0u);
+        arms[0]=3;arms[1]=16;equipped=wheel[0];fitted=arms[0];
     }
-    if(op==4 && value<4)return equipped==wheel[value]?fitted:arms[value];
-    if(op==5 && value<4)drawItem(wheel[value]);
+    if(op==4 && value<std::size(wheel))return equipped==wheel[value]?fitted:arms[value];
+    if(op==5 && value<std::size(wheel))drawItem(wheel[value]);
     if(op==6)return equipped;
     if(op==7)return draws;
     if(op==8)carriedMask=uint32_t(value);
@@ -161,7 +201,65 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==13)return carPaint;
     if(op==14)return bayCamera;
     if(op==15)mappedCatalog=value!=0;
+    if(op==16)return uint32_t(mappedParts[slot(equipped)].count(uint32_t(value)));
+    if(op==17)skippedDraws=unsigned(value);
+    if(op==18)replaceOnWrite=value!=0;
+    if(op==19)catalogMode=unsigned(value);
+    if(op==20)heldCatalogOnly=value!=0;
+    if(op==21){
+        const auto i=slot(uint32_t(value));
+        if(i>=std::size(wheel))return 0;
+        ++gives;
+        if(carriedMask&(1u<<i))return 0;
+        carriedMask|=1u<<i;
+        arms[i]=0;
+        mappedParts[i].clear();
+        return 1;
+    }
+    if(op==22)return gives;
+    if(op==23)partialLists=unsigned(value);
+    if(op==24)delayOnWrite=unsigned(value);
     return fitted;
+}
+static bool weaponCatalog(uint32_t hash,uint64_t** out){
+    if(!out || (hash!=equipped && (heldCatalogOnly || !carriedMask || slot(hash)>=3)))return false;
+    auto publish=[out](const auto& ids){
+        if(catalogMode){
+            // Some natives return their own list through the out parameter.
+            // Leave caller storage empty to catch clients using the old list.
+            struct alignas(16) PackedList {
+                uint64_t reserved;
+                uint32_t count,capacity,step,padding[5],hashes[11];
+            };
+            static_assert(offsetof(PackedList,hashes)==0x28);
+            static PackedList packed{};
+            if(std::size(ids)>std::size(packed.hashes))return false;
+            packed.count=uint32_t(std::size(ids));
+            packed.capacity=uint32_t(std::size(packed.hashes));
+            packed.step=catalogMode==1?4:3;
+            std::copy(std::begin(ids),std::end(ids),packed.hashes);
+            *out=reinterpret_cast<uint64_t*>(&packed);
+            return true;
+        }
+        auto list=*out;
+        if(!list || (list[1]>>32)<std::size(ids) || list[2]!=8)return false;
+        list[1]|=std::size(ids);
+        std::copy(std::begin(ids),std::end(ids),list+5);
+        return true;
+    };
+    constexpr uint32_t rifle[]={0x2336101C,0x243920D3,0xD153FD0F,0x11944648,0x40330E34,
+        0x70CA9182,0xBC411168,0xEF7470ED,0x92EB24FB,0x86290B77,0x325B0ED4};
+    constexpr uint32_t pistol[]={0xB4E5A4D7,0x02ABC062,0x7DDBD62F,0x9113FF9A,0x5C42CB37,0x4ADF86B1};
+    if(mappedCatalog && hash==wheel[4] && partialLists){
+        --partialLists;
+        constexpr uint32_t baseOnly[]={0x243920D3};
+        return publish(baseOnly);
+    }
+    if(mappedCatalog)return hash==wheel[4]?publish(rifle):publish(pistol);
+    constexpr uint32_t ordinary[]={1,2,4}, alternate[]={8,2,16}, partial[]={1};
+    if(carriedMask && hash==wheel[1])return publish(alternate);
+    if(carriedMask && hash==wheel[2])return publish(partial);
+    return publish(ordinary);
 }
 // Distinct protagonist ranks behind one shared handle. The game can reuse
 // that handle, so tests must catch callbacks that still point at an old row.
@@ -326,44 +424,31 @@ VH_API uint64_t* nativeCall(){
         *reinterpret_cast<int*>(args[2])=73;
         *reinterpret_cast<int*>(args[3])=26;r[0]=1;
     }
-    if(carriedMask && args[0]==42){
+    if((carriedMask || equipped || mappedCatalog) && args[0]==42){
         if(current==0x6DEF2C9A2589560Cull)r[0]=character;
         if(current==0x2BD74AAD0D65E791ull)r[0]=(carriedMask>>slot(uint32_t(args[2])))&1;
         if(current==0xAB6883F352096D4Dull){
             ++draws;
-            if(!blockDraw && (carriedMask&(1u<<slot(uint32_t(args[2])))))drawItem(uint32_t(args[2]));
+            if(skippedDraws)--skippedDraws;
+            else if(!blockDraw && (carriedMask&(1u<<slot(uint32_t(args[2])))))drawItem(uint32_t(args[2]));
         }
     }
+    if(current==0xEA6BBD45D8A1E164ull)
+        r[0]=weaponCatalog(uint32_t(args[0]),reinterpret_cast<uint64_t**>(args[1]));
     if(equipped){
         if(current==0x465FE2ABC5781BB4ull && args[0]==42){*reinterpret_cast<uint64_t*>(args[2])=equipped;r[0]=1;}
-        if(current==0x650F4A03C4C6F56Cull && args[0]==42)r[0]=333;
-        if(current==0xD1F0E9882BD42914ull && args[0]==333)r[0]=1;
-        if(current==0xEA6BBD45D8A1E164ull && (args[0]==equipped || (carriedMask && slot(uint32_t(args[0]))<3))){
-            auto list=*reinterpret_cast<uint64_t**>(args[1]);
-            if(!list || list[1]>>32<3 || list[2]!=8) return r;
-            if(mappedCatalog && args[0]==0x298D4E30){
-                constexpr uint32_t ids[]={0x2336101C,0x243920D3,0xD153FD0F,0x11944648,0x40330E34,
-                    0x70CA9182,0xBC411168,0xEF7470ED,0x92EB24FB,0x86290B77,0x325B0ED4};
-                if(list[1]>>32<std::size(ids))return r;
-                list[1]|=std::size(ids);
-                for(unsigned i=0;i<std::size(ids);++i)list[5+i]=ids[i];
-            }else if(mappedCatalog){
-                list[1]|=6;list[5]=0xB4E5A4D7;list[6]=0x02ABC062;list[7]=0x7DDBD62F;
-                list[8]=0x9113FF9A;list[9]=0x5C42CB37;list[10]=0x4ADF86B1;
-            }else if(carriedMask && args[0]==wheel[1]){list[1]|=3;list[5]=8;list[6]=2;list[7]=16;}
-            else if(carriedMask && args[0]==wheel[2]){list[1]|=1;list[5]=1;}
-            else {list[1]|=3;list[5]=1;list[6]=2;list[7]=4;}
-            r[0]=1;
-        }
-        if(args[0]==333){
-            if(current==0x0BBE7D0D80981DB3ull)r[0]=(fitted&args[2])!=0;
-            if(current==0x097C22FBD51D88D4ull){++writes;fitted&=~uint32_t(args[2]);r[0]=1;}
+        if(current==0x650F4A03C4C6F56Cull && args[0]==42)r[0]=weaponObject;
+        if(args[0]==weaponObject){
+            if(current==0xD1F0E9882BD42914ull)r[0]=1;
+            if(current==0x0BBE7D0D80981DB3ull && !hiddenFor)
+                r[0]=mappedCatalog?mappedParts[slot(equipped)].count(uint32_t(args[2])):(fitted&args[2])!=0;
+            if(current==0x097C22FBD51D88D4ull){writeComponent(uint32_t(args[2]),false);r[0]=1;}
             if(current==0x7EB4D8252084C7E1ull){
                 auto list=reinterpret_cast<uint64_t*>(args[2]);
                 if(!list || uint32_t(list[1])>40 || list[2]!=8)return r;
                 for(uint32_t i=0;i<uint32_t(list[1]);i++){
                     if(list[i+5]==4)return r; // Deliberate partial rejection
-                    ++writes;fitted|=uint32_t(list[i+5]);
+                    writeComponent(uint32_t(list[i+5]),true);
                 }
                 r[0]=1;
             }

@@ -21,7 +21,11 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 17](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.17)
+## New in [beta 18](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.18)
+
+Click **Apply** in the top right of the weapon workbench to equip the build you see, including the attachment you’re previewing. Mango waits for the weapon to be in hand and checks the fitted parts before confirming. [Workshop controls](INSTALL.md#workshops)
+
+## Highlights from [beta 17](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.17)
 
 Build a scene with props, characters and cars, then record camera positions to play back a moving shot. Customize your ride, save weapon presets and pin actions to your favorites wheel. [Controls, upgrade steps and experimental features](INSTALL.md#new-in-beta-17).
 
@@ -71,7 +75,7 @@ Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare u
 
 **Vehicles → Favorite Vehicles** saves your current build. Choose **Vehicles → Modify** to preview and fit parts. Mango remembers confirmed shop changes on that exact vehicle. Press **Right** on a version in the spawner to bookmark it before spawning.
 
-**Weapons → Modify in Store** opens the workbench. Preview attachments with **← / →** and choose **Apply** to equip the result. Open **Tools** with **Space** to manage presets. Use **Right** on a saved preset to edit it. [Workshop controls](INSTALL.md#workshops).
+**Weapons → Modify in Store** opens the workbench. Preview parts with **← / →** and keep each choice with **Enter**. Click **Apply** at the top right to receive and equip the build, or select **Apply** in the list. Open **Tools** with **Space** to manage presets. Use **Right** on a saved preset to edit it. [Workshop controls](INSTALL.md#workshops).
 
 <p align="center">
   <img src="docs/garage.png" width="48%" alt="Modify in Store showing a painted vehicle and favorite controls">
