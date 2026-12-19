@@ -7,6 +7,7 @@
 // Translations (0.10.0): the i18n interface and the language setting, by xuanwoa (github.com/xuanwoa, pull request
 // #15).
 #pragma once
+#include <memory>
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -210,6 +211,21 @@ struct Item {
     std::string mangoImage, mangoFamily, studioTitle;
     int studioPaint = -1, studioTrim = -1;
     unsigned studioFlags = 0;
+    std::string kit, socketName;
+    struct Option {std::string label,kit;};
+    struct Socket {
+        std::vector<Option> options;
+        std::string name;
+        int staged=0,preview=0;
+        std::function<void(int)> choose;
+    };
+    std::shared_ptr<Socket> socket;
+    int quickOrigin=-1;
+    bool applyBuild=false;
+    uint32_t focusSlot=0,fittedPart=0;
+    bool carGroup=false;
+    bool candidate=false;
+    std::function<void(int)> browse;
     std::string studioSummary;
     std::vector<std::pair<std::string,std::string>> studioParts;
     uint32_t partSlot=0, partChoice=0;
@@ -284,6 +300,7 @@ void pop();
 void open();
 void close();
 bool isOpen();
+void releaseArmory();
 void editLayout();
 bool editingLayout();
 void refresh();  // re-run the current menu's rebuild()
@@ -296,6 +313,7 @@ void markAllNewSeen();
 int unseenNewCount();     // rows and pages of this version not seen yet (pages built so far)
 void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (remember.cpp restores into them)
 int currentMenu();
+const Item* focused();
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();
 
@@ -464,3 +482,30 @@ void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals
+
+namespace visuals {
+constexpr int kPedCatGang = 1;  // GANG in visuals.cpp's PedCat enum
+struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh; int cat; };
+void forPeds(std::function<void(const PedFlags&)> cb);  // nearest first, within vis_ped_dist, at most 64
+bool pedEspOn();                                       // vis_ped is enabled
+int pedEspRange();                                     // vis_ped_dist
+}
+namespace ui {
+struct PanelLook {
+    uint32_t titleBar, crumbBar, panel, stripe, descBg, footerBg, track, text, textSel, textDim, textMuted, sel, shadow;
+    float titleH, crumbH, rowH, padX, footerRowH, textTitle, textRow, textDesc, textSmall, textFooter;
+};
+const PanelLook& panelLook();
+std::string fitText(const std::string& s, float maxW, float size);  // cut with "..." to fit
+void panelHGrad(float x, float y, float w, float h, uint32_t l, uint32_t r);
+float menuX();
+float menuY();
+float menuWidth();
+std::string padButtonName(int bit);           // 0.12.0: one button (XInput bit, kPadLT / kPadRT) in the labels of the pad in use  // "RB + Left" in the labels of the pad in use; "RB+Left" for settings.ini
+}
+
+namespace pads {void keepCameraPad(bool); bool cameraPadKept();}
+namespace ui {float textWidth(const std::string&,float);}
+
+namespace mx {void logUse(const ui::Item&);void capture(const ui::Item&);}
+namespace remember {util::Ini snapshot();int applyProfile(const util::Ini&);bool setValue(ui::Item&,const std::string&);std::string value(const ui::Item&);}

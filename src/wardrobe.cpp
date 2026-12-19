@@ -22,6 +22,8 @@
 #include <map>
 #include <set>
 
+namespace nativeWardrobe { void open(); }
+
 namespace wardrobe {
 namespace {
 // name: the key the code uses (kPlaces, kParts); group 0 clothing, 1 hair & body; male / female: what the menu calls it on
@@ -2896,6 +2898,8 @@ int buildMenu() {
         reload();
         if (g_cOk) rememberOriginal();
         header(m);
+        m.action("Wardrobe Anywhere", "Open the original game wardrobe here as Jason or Lucia in free roam, including outfits and trunk storage (experimental).",
+                 nativeWardrobe::open).exp();
         static const std::vector<std::string> kWho = {"Automatic", "Jason", "Lucia"};
         m.list("Character", &g_who, kWho, "Whose wardrobe: automatic is the story character you are (or were before a model change).",
                [] { ui::refresh(); })
@@ -3000,7 +3004,7 @@ int buildMenu() {
             m.action(l,
                      util::fmt("%s. Item 0x%08X.%s", i18n::tr(worn ? "Wearing it now (select to take it off)" : has ? "Select to put it on" : mango ? "Wear through Mango. Not stored in the game."
                                                                                                                     : "Not in the wardrobe yet: select to add it and put it on").c_str(),
-                               idv, i18n::tr(c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : "").c_str()) + flagNote(c),
+                               idv, i18n::tr(c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : "").c_str()) + (mango || has ? "" : flagNote(c)),
                      [idv, l, worn] { setPiece(idv, l, !worn); })
                 .val([worn, has, mango] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : mango ? "Mango" : "Add"); });
         }
@@ -3620,3 +3624,60 @@ void testStoryLook(int index) { g_liveMode = Live::Story; liveLook(index); }
 int testStoryLastLook() { return game::exists(persPed()) ? lastLook(persPed()) : -1; }
 
 }  // namespace wardrobe
+
+namespace wardrobe {
+int mangoStudio(){
+ int page=ui::create("Outfit Studio","mx_looks");
+ ui::get(page).remember=false;
+ ui::get(page).rebuild=[](ui::Menu& m){
+  g_liveMode=Live::Self;
+  util::Ini file,names;file.load(outfitsPath());auto path=util::dataDir()+L"outfit_names.ini";names.load(path);
+  m.action("Wardrobe Anywhere","Original wardrobe in free roam.",nativeWardrobe::open).exp();
+  static int rotation=0;
+  m.integer("Turn Around",&rotation,-180,180,15,"%d deg","Rotate your character.",[]{
+    if(game::exists(game::me())&&!game::vehicle().valid())ENTITY::SET_ENTITY_HEADING(game::me(),float(rotation)*.017453293f);
+  });
+  for(int n=1;n<=slotCount(file,"slots");n++){
+   auto slot=readSlot(file,n);auto k=slotKey(n);
+   auto save=[n]{jobs::post("Saving look",[n]{
+    std::string why;if(!game::exists(game::me())||!saveOutfit(game::me(),n,&why))return util::notify("Save failed %s",why.c_str());
+    util::notify("Saved look %d",n);if(ui::isOpen())ui::refresh();
+   });};
+   if(slot.empty())m.action(util::fmt("Save Look %d",n),"Save current pieces.",save);
+   else {
+    auto title=names.get(k,util::fmt("Look %d",n));
+    m.action(title,slotSummary(slot),[n]{g_liveMode=Live::Self;wearSlot(n);})
+    .right([path,k,title]{ui::textInput("Rename",title,[k,path](auto name){if(name.empty())return;util::Ini f;f.load(path);f.set(k,name.substr(0,40));if(f.save(path,"# Mango outfits\n"))ui::refresh();});},"Rename")
+    .val([slot]{return slotWho(slot);});
+   }
+  }
+ };
+ return page;
+}
+}
+namespace mx {int closet(){return wardrobe::mangoStudio();}}
+
+#include "mango_share.h"
+
+namespace wardrobe {
+void exportRows(ui::Menu& m){
+ util::Ini ini,names;ini.load(outfitsPath());names.load(util::dataDir()+L"outfit_names.ini");
+ for(int n=1;n<=slotCount(ini,"slots");n++){
+  auto slot=readSlot(ini,n);if(slot.empty())continue;
+  auto title=names.get(slotKey(n),util::fmt("Look %d",n));
+  m.action(title,slotSummary(slot),[slot,title]{
+   util::Ini f;f.set("look",slot.id+"|"+encode(slot.o));mx::pack(f,"look",title);
+  });
+ }
+}
+bool importLook(const util::Ini& f){
+ auto raw=f.get("look");if(raw.size()>16384||raw.find_first_of("\r\n")!=raw.npos)return false;
+ util::Ini one;one.set(slotKey(1),raw);auto slot=readSlot(one,1);
+ if(slot.empty()||!mx::safeName(slot.id)||slot.id+"|"+encode(slot.o)!=raw||slot.o.look>2048||slot.o.exact.size()>128||slot.model!=game::modelOf(game::me()))return false;
+ util::Ini ini;ini.load(outfitsPath());
+ for(int i=1;i<=slotCount(ini,"slots");i++)if(ini.get(slotKey(i)).empty()){
+  ini.set(slotKey(i),raw);saveOutfits(ini);return true;
+ }
+ return false;
+}
+}

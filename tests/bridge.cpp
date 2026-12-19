@@ -109,6 +109,13 @@ static unsigned weatherHash=0, clockHour=99;
 // No chapter or unlock flags are supplied. Simulate an entry animation followed
 // by the driver's seat, a passenger, a deleted car and a separate spawned car.
 static unsigned carPhase=0, doorCalls=0, startA=0, startB=0;
+static unsigned repairMask=0;
+static float garageFX[]={1,0,0,1,1,1};
+VH_API float testGarageFX(int i,float health){
+    if(i==0)garageFX[0]=health;
+    return garageFX[i];
+}
+VH_API unsigned testRepair(){unsigned mask=repairMask;repairMask=0;return mask;}
 VH_API unsigned testCar(unsigned phase) {
     if (phase==0) doorCalls=startA=startB=0;
     carPhase=phase;
@@ -119,6 +126,7 @@ static unsigned care=0;
 VH_API unsigned testCare(){unsigned mask=care;care=0;return mask;}
 // Model inventory and two independent copies of one vehicle for store tests.
 // Exercise the same cell layout used by the public ViceHook API.
+static bool bayCamera=false,mappedCatalog=false;
 static uint32_t equipped=0, fitted=0, carPaint=0x100;
 // Different catalogs, two local IDs for a suppressor, one partial match.
 // A carried slot can become unavailable between preview and application.
@@ -150,6 +158,9 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==10)character=uint32_t(value);
     if(op==11)return writes;
     if(op==12)blockDraw=value!=0;
+    if(op==13)return carPaint;
+    if(op==14)return bayCamera;
+    if(op==15)mappedCatalog=value!=0;
     return fitted;
 }
 // Distinct protagonist ranks behind one shared handle. The game can reuse
@@ -209,10 +220,62 @@ VH_API int testFocus(int cap,int value){
     if(cap>=0){focusCap=cap;focusValue=value;focusCalls=0;}
     return cap==-2?focusCalls:focusValue;
 }
+#include "parody.h"
+static SpoofGame spoof{};
+VH_API SpoofGame* testSpoof(){return &spoof;}
+VH_API bool testCopy(const wchar_t* text){
+    for(auto& obj:g_building)if(obj.kind==TEXT_ && obj.str.find(text)!=std::wstring::npos)return true;
+    return false;
+}
+VH_API int testBanner(){
+    if(!testCopy(L"SPOOF") || !testCopy(L"AD"))return 0;
+    bool top=true,bottom=true,left=true,right=true;
+    for(const auto& item:g_building){
+        top &= item.y+item.h<.16f;
+        bottom &= item.y>.84f;
+        left &= item.x+item.w<.2f;
+        right &= item.x>.8f;
+    }
+    return top?1:bottom?2:left?3:right?4:0;
+}
+// Contact sheet of 16 real overlay frames, only in the offline test DLL.
+VH_API int testAdSheet(int i){
+    static std::vector<Item> sheet;
+    static std::vector<std::wstring> brands;
+    if(i==16){
+        if(brands.size()!=16)return 0;
+        g_building.swap(sheet);return 1;
+    }
+    if(!i){sheet.clear();brands.clear();}
+    if(g_building.size()<8 || !testBanner())return 0;
+    const auto& origin=g_building.at(1);
+    const int n=i/2;
+    const bool tall=(i%2)!=0;
+    const float x=(tall?21+240*(n%8):72+960*(n%2))/1920.f;
+    const float y=(tall?48:490+138*(n/2))/1080.f;
+    bool found=false;
+    for(auto obj:g_building){
+        if(!found && obj.kind==TEXT_ && obj.str!=L"AD"){
+            if(std::find(brands.begin(),brands.end(),obj.str)!=brands.end())return 0;
+            brands.push_back(obj.str);found=true;
+        }
+        obj.x+=x-origin.x; obj.y+=y-origin.y;
+        sheet.push_back(std::move(obj));
+    }
+    return found;
+}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
     closetCall(r);
+    if(current==0x817D5675EEA93911ull)garageFX[4]=float(args[0]);
+    if(current==0xB1C924780BB2BB92ull)garageFX[5]=float(args[0]);
+    if(args[0]==100){
+      if(current==0x81CC3E91BDEEC47Aull||current==0xBC4DDF7E6F240053ull||current==0x92AF6741E1A564CAull)memcpy(r,garageFX,4);
+      if(current==0xAD41E5E73182066Bull)memcpy(garageFX+1,args+2,4);
+      if(current==0x8B353295CA526C73ull)memcpy(garageFX+2,args+2,4);
+      if(current==0x4B9B99EE3A1262A6ull)garageFX[3]=float(args[2]);
+    }
     if(args[0]==42 && args[2]==0){
         if(current==0xA062B76B21937A68ull)r[0]=focusCap>0;
         if(current==0xCB46515410D66217ull){
@@ -249,7 +312,11 @@ VH_API uint64_t* nativeCall(){
     if(current==0xD1F0E9882BD42914ull)
         r[0]=args[0]==42 || (args[0]==100 && carPhase && carPhase!=4) || args[0]==101;
     if(current==0xA8DDB87144F9D4D4ull)r[0]=(carPhase==1);
+    if(testModel && current==0x15B993B9A8320786ull)r[0]=63;
+    if(testModel && current==0x1B6BD1B0CCD7EE98ull)bayCamera=args[0]!=0;
+    if(testModel && current==0x3AC92C60BBEA0759ull && args[0]==63)r[0]=bayCamera;
     if(testModel && (args[0]==100 || args[0]==101)){
+        if(current==0xBAF45734DD937C4Eull && args[2]==carPaint)carPaint=0;
         if(current==0x6DEF2C9A2589560Cull)r[0]=testModel;
         if(current==0x5F92584040AFFA8Bull)r[0]=args[2]==0xFDB508CB?carPaint:0;
         if(current==0xF8D9720AB9633C40ull && args[2]!=0xBAD)carPaint=uint32_t(args[2]);
@@ -274,7 +341,16 @@ VH_API uint64_t* nativeCall(){
         if(current==0xEA6BBD45D8A1E164ull && (args[0]==equipped || (carriedMask && slot(uint32_t(args[0]))<3))){
             auto list=*reinterpret_cast<uint64_t**>(args[1]);
             if(!list || list[1]>>32<3 || list[2]!=8) return r;
-            if(carriedMask && args[0]==wheel[1]){list[1]|=3;list[5]=8;list[6]=2;list[7]=16;}
+            if(mappedCatalog && args[0]==0x298D4E30){
+                constexpr uint32_t ids[]={0x2336101C,0x243920D3,0xD153FD0F,0x11944648,0x40330E34,
+                    0x70CA9182,0xBC411168,0xEF7470ED,0x92EB24FB,0x86290B77,0x325B0ED4};
+                if(list[1]>>32<std::size(ids))return r;
+                list[1]|=std::size(ids);
+                for(unsigned i=0;i<std::size(ids);++i)list[5+i]=ids[i];
+            }else if(mappedCatalog){
+                list[1]|=6;list[5]=0xB4E5A4D7;list[6]=0x02ABC062;list[7]=0x7DDBD62F;
+                list[8]=0x9113FF9A;list[9]=0x5C42CB37;list[10]=0x4ADF86B1;
+            }else if(carriedMask && args[0]==wheel[1]){list[1]|=3;list[5]=8;list[6]=2;list[7]=16;}
             else if(carriedMask && args[0]==wheel[2]){list[1]|=1;list[5]=1;}
             else {list[1]|=3;list[5]=1;list[6]=2;list[7]=4;}
             r[0]=1;
@@ -293,6 +369,13 @@ VH_API uint64_t* nativeCall(){
             }
         }
     }
+    if(args[0]==100){
+        if(current==0x562E51A9867EED7Dull)repairMask|=1;
+        if(current==0x74B9AB107423A466ull)repairMask|=2;
+        if(current==0x0D73985FAA33551Bull)repairMask|=4;
+        if(current==0x1C4136B3954D6E71ull)repairMask|=8;
+        if(current==0x116EA2F58A73CB9Full)repairMask|=16;
+    }
     if(current==0x27C85A0306D96E51ull && carPhase==1)r[0]=100;
     if(current==0xE5D157829F6B52FEull && carPhase>=2 && carPhase<=4)r[0]=100;
     if(current==0x8F49AC9944BF22DDull && args[0]==100)r[0]=carPhase==2 ? 42 : 43;
@@ -309,8 +392,8 @@ VH_API uint64_t* nativeCall(){
     if(current==0x04D21127C5AD3A60ull)clockHour=(unsigned)args[0];
     if(current==0x01F6A4A5A6E8B0E5ull && args[1]==1 && args[2]==1)weatherHash=(unsigned)args[0];
     if(current==0x09D5557CAEFDE2C9ull || current==0x4358CD16B414BD51ull)r[0]=weatherHash;
-    if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x29EB8AE0||args[0]==0x362C337E||args[0]==0x29E48687);
-    if(current==0xAE6600DA1235EB35ULL) r[0]=args[0]==0x29E48687 ? 0xD49321D4 : 0x18D5FA97;
+    if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x298D4E30||args[0]==0x29EB8AE0||args[0]==0x362C337E||args[0]==0x29E48687);
+    if(current==0xAE6600DA1235EB35ULL) r[0]=args[0]==0x29E48687 ? 0xD49321D4 : args[0]==0x298D4E30 ? 0x39D5C192 : 0x18D5FA97;
     if(street.key){
         auto& s=street;
         const auto id=args[0];
@@ -420,9 +503,45 @@ VH_API uint64_t* nativeCall(){
             }else ++s.wrong;
         }
     }
+    if(spoof.active){
+        if(current==0x465FE2ABC5781BB4ull && args[0]==42){
+            *reinterpret_cast<uint64_t*>(args[2])=spoof.weapon;r[0]=1;
+        }
+        if(current==0xAE6600DA1235EB35ull)r[0]=spoof.group;
+        if(current==0x2A060376D68F6D60ull)spoof.fire=args[1]!=0;
+        if(current==0xF863094301664992ull)spoof.muted=unsigned(args[1]);
+        if(current==0xE224B6D0A7FBE8EFull)r[0]=spoof.pressed && args[1]==spoof.pressed;
+        if(current==0xE2049E25B51B006Eull)r[0]=spoof.jacking;
+        if(current==0x14E9193CDDCCA2CFull)r[0]=spoof.stolen;
+        if(current==0x5ACC207E04945AEFull)memcpy(r,&spoof.speed,sizeof(float));
+    }
     return r;
 }
+static mango_inspect::Pointer simulated{960,540,1920,1080};
+VH_API HWND mangoInspectPointer(mango_inspect::Pointer* sample,unsigned size){
+    if(!sample || size!=sizeof(*sample))return nullptr;
+    *sample=simulated;simulated.wheel=0;
+    return reinterpret_cast<HWND>(intptr_t(-1));
+}
+VH_API void testPoint(int x,int y,int wheel,int press){
+    simulated={x,y,1920,1080,wheel,unsigned(press==2),unsigned(press==3)};
+}
 VH_API void testBegin(){overlayBeginFrame();}
+VH_API int testWorkshop(int field){
+    int scenes=0,texts=0;
+    for(const auto& item:g_building){
+        if(item.kind==TEXT_)++texts;
+        if(item.kind==RECT_ && item.w*item.h>.085f)return -1;
+        if(!item.workshop)continue;
+        if(field==4)return item.align;
+        if(field==1)return int(item.workshop->socket);
+        if(field==5)return int(item.workshop->panX*1000);
+        if(field==6)return int(item.workshop->panY*1000);
+        if(field==2)return int(item.workshop->scale*100+.5f);
+        ++scenes;
+    }
+    return field==3?texts:scenes;
+}
 VH_API int testSave(const wchar_t* file, int w, int h){
     static ID2D1Factory* d2d=nullptr;
     static IDWriteFactory* dw=nullptr;
@@ -464,14 +583,30 @@ VH_API int testSave(const wchar_t* file, int w, int h){
         if (!bytes || bytes>24u*1024u*1024u) return 0;
         puts("PASS gallery bitmap budget and reload by ID");
     }
+    // Route a deterministic drag through the normal texture decoder and
+    // pin renderer. No system input, game window or live navigation required.
+    if(wcsstr(file,L"WorkbenchDrag")){
+        for(auto& row:g_building)if(row.workshop && row.align>=0){
+            auto path=g_textures.at(row.align).path;
+            auto split=path.find(L'#');
+            if(split==std::wstring::npos)return 0;
+            mango_scene::Drag drag;
+            drag.move(true,150,240,h);drag.move(true,299,347,h);drag.move(false,299,347,h);
+            const int pose=drag.pose(0)+mango_scene::Turn::fine;
+            row.align=int(g_textures.size());
+            g_textures.push_back({std::to_wstring(pose)+path.substr(split)});
+            auto bp=texture(rt,wic,row.align);
+            if(!bp || bp->GetPixelSize().width!=1600 || g_textures[row.align].pins.empty())return 0;
+        }
+    }
     rt->BeginDraw(); paintArea(rt,dw,wic,g_building,nullptr,w,h,{0,0,float(w),float(h)});
     HRESULT hr=rt->EndDraw();
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
     const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
     WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 795 : wcsstr(file,L"Powers.") ? 716 : 965)};
-    if(wcsstr(file,L"Workbench"))area={26,33,1214,751};
-    if(wcsstr(file,L"VehicleShop"))area={26,33,1214,708};
+    if(wcsstr(file,L"Workbench")||wcsstr(file,L"Spoof"))area={0,0,w,h};
+    if(wcsstr(file,L"VehicleShop"))area={26,33,1214,760};
     if(wcsstr(file,L"ModAll"))area={26,33,1214,637};
     if(wcsstr(file,L"ModAllParts"))area={26,33,1214,588};
     if (wcsstr(file,L"UnlockAll"))area={26,33,550,709};

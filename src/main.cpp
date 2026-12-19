@@ -78,7 +78,7 @@ void frameEnd(double now) {
     } while (0)
 
 #include "mango_home.inc"
-// Six top-level pages. Reuse the native menu callbacks and preferences.
+// Main pages. Reuse the native menu callbacks and preferences.
 void buildMenus() {
     const int home = ui::create("Main Menu", "main_menu");  // id 0: where the menu opens
     const int wardrobeM = wardrobe::buildMenu();
@@ -121,19 +121,58 @@ void buildMenus() {
         .link("Visuals",visualsM,"HUD, markers and reticle.")
         .link("Mission",mission,"Mission controls.");
     const int funPage=fun::buildMenu();
+    const int loadouts=ui::create("Loadouts","mango_loadouts");
+    const int cars=vsaved::buildMenu();
+    ui::get(loadouts).link("Cars",cars,"Saved builds and favorites.")
+        .link("Guns",mangoTarget(weaponsM,"Loadouts"),"Weapon sets and attachments.")
+        .link("Accessory Presets",mangoTarget(weaponsM,"Accessory Presets"),"Individual weapon builds.");
+    const int editor=spooner::buildMenu();
+    const int scene=spooner::scenes();
+    const int path=freecam::tracks();
+    const int garage=vsaved::personal(), drive=mx::driveMenu(), crew=mx::crewMenu(), studio=mx::closet();
+    const int challenges=mx::challenges();
+    mx::addFun(funPage);
+    const int workshop=mx::workshop();
+    const int createM=ui::create("Mango Creator","mx_creator");
+    ui::get(createM).link("Scene Editor",editor,"Ctrl+G to place, move and attach.")
+      .link("Scene Library",scene,"Save, restore and direct NPCs.")
+      .link("Free Camera",creator,"Set up your camera.")
+      .link("Camera Tracks",path,"Record and play camera moves.")
+      .link("Animations",animsM,"Preview and select a scenario.")
+      .link("Workshop",workshop,"Share scenes and presets.");
+    ui::get(editor).link("Scene Library",scene,"Save, load and direct.");
+    ui::get(explore).link("Mango Creator",createM,"Scenes and camera tracks.")
+      .link("Squad & Convoy",crew,"Crew cars, escorts and a personal driver.");
+    ui::get(vehicleM).link("Personal Garage",garage,"Delivery, parking and test drives.")
+      .link("Driving",drive,"Handling, controls, neon and time trials.");
+    auto& vehicleRows=ui::get(vehicleM).items;
+    std::rotate(vehicleRows.begin()+6,vehicleRows.end()-2,vehicleRows.end());
+    int perf=mangoTarget(vehicleM,"Performance");
+    if(perf>=0)ui::get(mangoTarget(drive,"Handling")).link("Performance",perf,"Power, speed, grip and braking.");
+    ui::get(loadouts).link("Outfit Studio",studio,"Turn, dress, save and rename.")
+      .link("Workshop",workshop,"Import and export data packs.");
+    auto& outfits=ui::get(mangoTarget(playerM,"Outfits"));
+    outfits.link("Outfit Studio",studio,"Original wardrobe and named slots.");
+    std::iter_swap(outfits.items.end()-1,outfits.items.end()-2);
     const int credits=ui::create("Lorkydey","mango_credits");
     for (const auto& entry : mango::contacts)
         ui::get(credits).info(entry.label,"",[address=entry.address]{return std::string(address);});
+    const int quick=mx::quickMenu();
+    ui::get(quick).link("Mango Creator",createM,"Place objects, record shots and build scenes.")
+      .link("Workshop",workshop,"Local packs and community catalog.")
+      .link("Challenges",challenges,"One-minute events.");
     ui::get(home).rebuild = [=](ui::Menu& m) {
         if (updates::hasAlert())
             m.action(updates::alertLabel, "Open the release on GitHub in your browser.", updates::openRelease)
              .val(updates::latestText).noSave();
         m.link("Player",playerM,"Fly, health, ammo and money.")
          .link("Vehicles",vehicleM,"Spawn, unlock and customize.")
-         .link("Weapons",weaponsM,"Inventory and loadouts.")
+         .link("Weapons",weaponsM,"Inventory and attachments.")
+         .link("Loadouts",loadouts,"Cars and guns.")
          .link("World",explore,"Time, weather and teleport.")
          .link("FUN",funPage,"Meteors, jet guns and superpowers.")
          .link("Settings",settingsM,"Controls and appearance.")
+         .link("Quick Access",quick,"Ctrl+F search  /  Ctrl+P pin  /  Alt+X wheel.")
          .link(mango::byline,credits,"View links.");
     };
 }
@@ -194,6 +233,8 @@ void uiMain() {
             perf::frameStart();
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
+                spooner::recoverAfterReload();
+                sandbox::recoverAfterReload();
                 noclip::recoverAfterReload();
                 recovered = true;
             }
@@ -214,6 +255,8 @@ void uiMain() {
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::learnRotationUnits", game::learnRotationUnits());
             PERF("game::trackAim", game::trackAim(now));
+            PERF("mx::tick", mx::tick(now));
+            PERF("sandbox::tick", sandbox::tick(now));
             PERF("fun::tick", fun::tick(now));
             PERF("player::tick", player::tick(now));
             PERF("criminal::tick", criminal::tick(now));
@@ -236,12 +279,14 @@ void uiMain() {
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
+            PERF("spooner::tick", spooner::tick(now,dt));
             PERF("firstperson::tick", firstperson::tick(now));
             PERF("selftest::tick", selftest::tick(now));
             PERF("lab::tick", lab::tick(now));
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("addons::tick", addons::tick(now, dt));
             PERF("npc::drawHud", npc::drawHud());
+            PERF("spooner::drawHud", spooner::drawHud());
             PERF("freecam::drawHud", freecam::drawHud());
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("visuals::draw", visuals::draw());
@@ -268,6 +313,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        if(!reserved)ui::releaseArmory();
+        spooner::shutdown();
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)

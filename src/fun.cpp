@@ -3,16 +3,21 @@
 #include "mango_motion.h"
 #include <array>
 #include <cstdlib>
+#include <algorithm>
+#include <random>
 
 namespace fun {
 namespace {
 struct Options {
     bool shower = false, jets = false, meteorGun = false, sprint = false, quake = false, disco = false;
+    bool ea = false, ads = false;
     int form = 0, traffic = 0;
     int count() const {
-        return shower + jets + meteorGun + sprint + quake + disco + (form != 0) + (traffic != 0);
+        return ea + ads + shower + jets + meteorGun + sprint + quake + disco + (form != 0) + (traffic != 0);
     }
 } opt;
+
+#include "mango_parody.inc"
 
 struct Run {
     Ped owner{};
@@ -285,6 +290,7 @@ void releaseRun() {
         PED::SET_PED_MOVE_RATE_OVERRIDE(run.owner, 1.f);
 }
 void suspend() {
+    parody::suspend();
     if (run.owner.valid() && runSpeed() > 1.f) releaseRun();
     clearPowers();
     run = {};
@@ -347,7 +353,8 @@ void tick(double now) {
     const Vector3 at = game::coords(p);
     if (!sane(at)) { suspend(); return; }
     if (!planes.empty()) ageJets(now);
-    shoot(p, at, now);
+    if (!parody::tick(p, now)) shoot(p, at, now);
+    else run.shooting = false;
     if (opt.shower) rain(at, now);
     if (opt.shower || opt.meteorGun || opt.form==2) meteors(at, now);
     powers(p, at, now);
@@ -417,8 +424,10 @@ int buildMenu() {
          if (!ready(p)) { util::notify("Return to gameplay"); return; }
          pulse(p, game::coords(p), Pulse::Slam, 19.f, 115.f);
      })
-     .action("Stop All", "Stop FUN and clear its jets and meteors.", [] {
-         reset();
+     .toggle("EA Mod", &opt.ea, "Fake paywalls. Enter accepts, Backspace declines.", parody::resetShop)
+     .toggle("Mobile Ads", &opt.ads, "Spoof banners. Backspace skips an ad. No links.", parody::resetAds)
+     .action("Stop All", "Clear all effects, passes and ads.", [] {
+         reset();mx::funReset();
          util::notify("FUN off");
      }).val([] { return util::fmt("%d active", opt.count()); });
     return page;

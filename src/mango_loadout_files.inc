@@ -1,0 +1,113 @@
+// The first two columns are the legacy format. A missing attachment
+// record means "leave as fitted", an explicit '-' requests no parts.
+uint32_t parseId(std::string text){
+    text=util::trim(text);
+    if(text.size()>2 && (text.substr(0,2)=="0x" || text.substr(0,2)=="0X"))text.erase(0,2);
+    if(text.empty() || text.size()>8 || text.find_first_not_of("0123456789abcdefABCDEF")!=text.npos)return 0;
+    return uint32_t(strtoul(text.c_str(),nullptr,16));
+}
+bool includes(const Setup& v,uint32_t h){return std::find(v.begin(),v.end(),h)!=v.end();}
+void loadSaved(){
+    if(g_savedLoaded)return;
+    g_savedLoaded=true;
+    for(auto line:util::readLines(loadoutPath())){
+        line=util::trim(line);
+        if(line.empty() || line[0]=='#')continue;
+        auto f=util::split(line,'|');
+        if(f.size()<2 || util::trim(f[0]).empty())continue;
+        Loadout lo{util::trim(f[0]),{}};
+        for(auto& text:util::split(f[1],','))if(auto h=parseId(text))
+            if(!includes(lo.weapons,h))lo.weapons.push_back(h);
+        if(lo.weapons.empty())continue;
+        if(f.size()>2 && includes(lo.weapons,parseId(f[2])))lo.drawn=parseId(f[2]);
+        if(f.size()>3)for(auto& data:util::split(f[3],';')){
+            auto pair=util::split(data,':');
+            if(pair.size()!=2 || pair[1].empty())continue;
+            auto h=parseId(pair[0]);
+            if(!includes(lo.weapons,h))continue;
+            Setup pieces;
+            bool valid=true;
+            if(pair[1]!="-")for(auto& text:util::split(pair[1],',')){
+                auto id=parseId(text);
+                if(!id || includes(pieces,id) || pieces.size()>=40){valid=false;break;}
+                pieces.push_back(id);
+            }
+            if(valid && (!pieces.empty() || pair[1]=="-"))lo.parts[h]=pieces;
+        }
+        g_saved.push_back(lo);
+    }
+}
+std::string ids(const Setup& list){
+    std::string s;
+    for(auto h:list)s+=util::fmt("%s%08X",s.empty()?"":",",h);
+    return s;
+}
+bool saveSaved(){
+    std::string out="# Mango | name|weapons|drawn|attachments\n";
+    for(auto& lo:g_saved){
+        out+=lo.name+"|"+ids(lo.weapons)+util::fmt("|%08X|",lo.drawn);
+        bool first=true;
+        for(auto& it:lo.parts){
+            if(!includes(lo.weapons,it.first))continue;
+            out+=util::fmt("%s%08X:",first?"":";",it.first);
+            out+=it.second.empty()?"-":ids(it.second);
+            first=false;
+        }
+        out+="\n";
+    }
+    const auto temp=loadoutPath()+L".tmp";
+    if(util::writeFile(temp,out) && MoveFileExW(temp.c_str(),loadoutPath().c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return true;
+    g_saved.clear();g_savedLoaded=false;loadSaved();
+    util::notify("Cannot save loadouts.txt");
+    return false;
+}
+void saveCarried(std::string name,int index=-1){
+    if(g_applying || jobs::busy() || busyBench())return util::notify("Wait for the current job");
+    auto p=game::me();
+    Carrier actor{p,game::modelOf(p)};
+    if(!actor.valid())return;
+    Loadout snapshot=current(p,name);
+    if(snapshot.weapons.empty())return util::notify("Nothing carried");
+    g_applying=jobs::post("Reading loadout",[=]()mutable{
+        ReleaseLoadout release;
+        // Only a drawn weapon has a readable parts list. Do not give or
+        // remove any weapon while taking the snapshot.
+        size_t missed=0;
+        for(auto h:snapshot.weapons){
+            if(!actor.valid())return util::notify("Character changed. Save cancelled.");
+            if(kindOf(h)!=kLong && kindOf(h)!=kHand)continue;
+            if(!actor.draw(h)){++missed;continue;}
+            Setup parts;
+            bool read=false;
+            for(int i=0;i<18 && actor.valid();++i){
+                WAIT(0);
+                if(actor.valid() && snapshotParts(h,parts)){read=true;break;}
+            }
+            if(read)snapshot.parts[h]=parts;else ++missed;
+        }
+        if(!actor.valid())return util::notify("Character changed. Save cancelled.");
+        if(snapshot.drawn==kUnarmed)WEAPON::SET_CURRENT_PED_WEAPON(p,kUnarmed,TRUE,0,FALSE,FALSE,0);
+        else if(snapshot.drawn)actor.draw(snapshot.drawn);
+        if(!actor.valid())return;
+        if(index<0)g_saved.push_back(snapshot);
+        else if(index<int(g_saved.size()) && g_saved[index].name==snapshot.name){
+            for(auto& entry:g_saved[index].parts)if(includes(snapshot.weapons,entry.first))snapshot.parts.insert(entry);
+            g_saved[index]=snapshot;
+        }else return util::notify("Loadout changed. Save again.");
+        if(saveSaved()){
+            util::notify(missed?"Saved %s. Some parts unavailable.":"Saved %s",snapshot.name.c_str());
+            if(ui::isOpen())ui::refresh();
+        }
+    });
+}
+void loadoutCard(ui::Item& row,const Loadout& lo){
+    uint32_t lead=find(lo.drawn)?lo.drawn:0;
+    for(auto h:lo.weapons)if(!lead && find(h))lead=h;
+    if(!lead)return;
+    showWeapon(row,lead,lo.parts.count(lead)?lo.parts.at(lead):Setup{});
+    row.studioTitle=lo.name;
+    row.studioSummary="ON THE WHEEL";
+    row.studioParts.clear();
+    for(auto h:lo.weapons)if(find(h))
+        row.studioParts.emplace_back(shownName(h),lo.parts.count(h)?util::fmt("%zu parts",lo.parts.at(h).size()):"");
+}

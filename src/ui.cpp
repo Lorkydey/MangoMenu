@@ -364,6 +364,12 @@ static void refreshThemeLists(const std::vector<std::string>& names) {
             if (it.i == &settings.accent) it.opts = names;
 }
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
+const Item* focused(){
+    if(!g_open || g_nav.empty())return nullptr;
+    auto& frame=g_nav.back();
+    auto& rows=get(frame.menu).items;
+    return size_t(frame.sel)<rows.size()?&rows[frame.sel]:nullptr;
+}
 std::string pageName(int id) {
     if (id < 0 || id >= int(g_menus.size())) return std::string();
     const Menu& m = g_menus[size_t(id)];
@@ -622,6 +628,7 @@ void push(int id) {
     g_snap = true;
 }
 void pop() {
+    if(!g_nav.empty() && get(g_nav.back().menu).image=="weapon_workbench")releaseArmory();
     if (g_nav.size() > 1) {
         g_nav.pop_back();
         runRebuild(g_nav.back().menu);
@@ -666,6 +673,8 @@ void editLayout() {
 }
 bool editingLayout() { return draft.active; }
 void close() {
+    releaseArmory();
+    vshop::endPreview();
     draft.active = false;
     game::focusVehicle(0,0.);
     g_open = false;
@@ -684,6 +693,7 @@ bool hidden() { return settings.cleanMode && !g_open; }
 namespace {
 bool g_down[256];
 int g_presses[256];       // presses since last frame (a tap shorter than a frame still counts)
+int g_arrowCount[4]{}; // preserve quick repeated steps inside the workshop
 bool g_pressedNow[256];   // this frame's view
 int g_pressMods[256];     // the modifiers held when each key was last pressed (kModCtrl | kModAlt | kModShift)
 int g_capturedMods = 0;   // the modifiers held with the key a capture got (captureAnyKey)
@@ -1363,6 +1373,7 @@ static void overlayWatch(double now, bool open) {
 static void updateInput(double now) {
     overlayWatch(now, isOpen());
     pollPad();
+    for(int key=VK_LEFT;key<=VK_DOWN;++key)g_arrowCount[key-VK_LEFT]=std::clamp(g_presses[key],0,16);
     for (int k = 0; k < 256; ++k) {
         g_pressedNow[k] = g_presses[k] > 0;
         g_presses[k] = 0;
@@ -1819,6 +1830,7 @@ bool gateExperimental(const Item& it) {
 void adjust(Item& it, int dir) {
     usedNew(it);
     if (!gateExperimental(it)) return;
+    mx::logUse(it); mx::capture(it);
     bool changed = false;
     switch (it.type) {
     case Type::Toggle: *it.b = !*it.b; changed = true; break;
@@ -1857,6 +1869,7 @@ void adjust(Item& it, int dir) {
 }
 
 void activate(Item& it) {
+    if(!it.adjustable())mx::logUse(it);
     usedNew(it);
     switch (it.type) {
     case Type::Action:
@@ -1886,6 +1899,48 @@ void activate(Item& it) {
 
 #include "mango_editor.inc"
 
+// Horizontal arrows always browse. A secondary action (including removing
+// a favourite) needs a distinct, deliberate press, even on a one-row list.
+bool carRow(const Item& it){
+    return it.onRight && it.mangoImage.rfind("cars/",0)==0 && !it.browse && !it.adjustable();
+}
+bool carArrows(const Item& it){
+    return it.partSlot || it.focusSlot || it.carGroup || it.galleryVehicle || carRow(it);
+}
+void stepVehicle(Frame& frame,int delta,uint32_t slot=0,uint32_t installed=0){
+    const auto& rows=get(frame.menu).items;
+    const int n=int(rows.size());
+    if(!n || frame.sel<0 || frame.sel>=n || !delta)return;
+    const auto& current=rows[frame.sel];
+    const bool opening=slot!=0;
+    if(!slot)slot=current.partSlot;
+    // In Advanced some pages only contain manual kit parts. Browsing them
+    // must still move the selection, without making those parts auto-fit.
+    const bool manual=slot && !current.candidate && std::none_of(rows.begin(),rows.end(),
+        [slot](const Item& row){return row.partSlot==slot && row.candidate;});
+    auto match=[&](const Item& row){
+        if(slot)return row.partSlot==slot && (row.candidate || (manual && row.partChoice));
+        if(current.carGroup)return row.carGroup;
+        if(current.galleryVehicle)return row.galleryVehicle;
+        return carRow(row);
+    };
+    int index=frame.sel;
+    if(opening){
+        index=delta>0?-1:n;
+        for(int i=0;i<n;++i)if(match(rows[i]) && rows[i].partChoice==installed){index=i;break;}
+    }
+    const int step=delta<0?-1:1;
+    for(int t=0;t<std::abs(delta);++t){
+        bool found=false;
+        for(int i=0;i<n;++i){
+            index=(index+step+n)%n;
+            if(match(rows[index])){frame.sel=index;found=true;break;}
+        }
+        if(!found)break;
+    }
+    clampScroll(frame,n);
+}
+bool armoryInput(Frame&,double);
 void navigate() {
     if (g_nav.empty()) return;
     Frame& f = g_nav.back();
@@ -1911,7 +1966,32 @@ void navigate() {
             done(f.menu, f.sel);
             return;
         }
-        if (it.onRight && g_btn[B_RIGHT].pressed && !g_btn[B_SELECT].pressed) {
+        const bool models=carRow(it);
+        if(models && !g_pick && !g_btn[B_SELECT].pressed && !g_btn[B_LEFT].fired && !g_btn[B_RIGHT].fired &&
+           (keyPressed(VK_SPACE) || keyPressed(VK_GAMEPAD_X))){
+            if(gateExperimental(it)){auto action=it.onRight;action();}
+            return;
+        }
+        if(!g_pick && carArrows(it) && (g_btn[B_LEFT].fired || g_btn[B_RIGHT].fired)){
+            int step=(g_btn[B_RIGHT].fired?std::max(1,g_arrowCount[VK_RIGHT-VK_LEFT]):0)
+                    -(g_btn[B_LEFT].fired?std::max(1,g_arrowCount[0]):0);
+            if(!step)return;
+            if(it.focusSlot && it.type==Type::Link){
+                // Enter the actual slot page, starting next to the fitted part.
+                // Never fit or save a candidate until Select.
+                auto slot=it.focusSlot,own=it.fittedPart;
+                int target=it.target;
+                activate(it);
+                if(!g_nav.empty() && g_nav.back().menu==target)stepVehicle(g_nav.back(),step,slot,own);
+            }else stepVehicle(f,step);
+            return;
+        }
+        if(it.browse && (g_btn[B_LEFT].fired || g_btn[B_RIGHT].fired)) {
+            auto step=it.browse;
+            step(g_btn[B_LEFT].fired?-1:1);
+            return;
+        }
+        if (!models && it.onRight && g_btn[B_RIGHT].pressed && !g_btn[B_SELECT].pressed) {
             if (gateExperimental(it)) {
                 auto action = it.onRight;  // a copy: the action may rebuild the menu, which replaces this item
                 action();
@@ -2337,8 +2417,10 @@ void edges(float x, float y, float w, float bh) {
 }  // namespace xmas
 
 #include "mango_preview.inc"
+#include "mango_pointer.inc"
+#include "mango_armory_ui.inc"
 #include "mango_vitals.inc"
-void drawMenu() {
+void drawMenu(double frameTime) {
     if (g_nav.empty()) return;
     ensureTheme();
     watchTheme();
@@ -2349,6 +2431,9 @@ void drawMenu() {
     Frame& f = g_nav.back();
     // A live theme change can increase the number of rows between tick and draw.
     clampScroll(f,int(get(f.menu).items.size()));
+    if(!draft.active && !g_text.active && get(f.menu).image=="weapon_workbench" && drawArmory(f,frameTime)){
+        g_alpha=menuScale=1.f;return;
+    }
     const auto box = bounds(f);
     menuScale = box.scale;
     g_hl = std::min(g_hl, float(box.rows-1));
@@ -2538,13 +2623,13 @@ void drawMenu() {
 
     // 5. Description
     const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
-    if (settings.previews && cur && !g_text.active && !draft.active) mangoPreview(*cur,x,menuTop,w);
+    if (settings.previews && cur && !g_text.active && !draft.active && !vshop::inspecting()) mangoPreview(*cur,x,menuTop,w);
     std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
     // Compact hints for browsing. Keep the detailed help available in Settings.
     if (!settings.fullHelp && cur) {
         if (!cur->storeRow && !cur->mangoImage.empty() && cur->mangoImage.rfind("groups/",0)!=0) {
             desc = cur->mangoImage.rfind("cars/",0)==0 ?
-                (cur->onRight ? "Enter to spawn. Right for versions." : "Spawn this version.") :
+                "Enter to spawn. Use arrows to browse." :
                 "Enter to equip. Right to modify in store.";
         } else if (cur->key=="Noclip") {
             desc=keyName(hotkey(Hotkey::Noclip))+" Fly   •   Space up   •   Ctrl down   •   Shift boost";
@@ -2599,9 +2684,15 @@ void drawMenu() {
     if (settings.showHints || draft.active) {
         bool adj = cur && cur->adjustable();
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
+        const bool cars=cur && !g_pick && carArrows(*cur);
         const bool alternate = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
-        bool page = !adj && !alternate && n > visibleLimit();
+        adj = adj || cars;
+        bool page = !cars && !adj && !alternate && n > visibleLimit();
+        const auto carLabel=[&](bool pad)->std::string{
+            if(carRow(*cur))return (pad?"X   ":"Space   ")+i18n::tr(rightHint);
+            return std::string(pad?"D-Pad L/R   ":"← →   ")+(cur->partSlot || cur->focusSlot?"Preview":"Browse");
+        };
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
         if (g_look.footer >= 0) menuImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
@@ -2613,15 +2704,15 @@ void drawMenu() {
             footerCell(g_usingPad ? "A   Save" : "Enter   Save",x,w*.5f,r2,true);
             footerCell(g_usingPad ? "B   Cancel" : "Backspace   Cancel",x+w*.5f,w*.5f,r2,true);
         } else if (!g_usingPad) {
-            footerCell("↑ ↓   Browse", x, w * 0.5f, r1, true);
-            footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : std::string(page ? "← →   Page" : "← →   Adjust")).c_str(),
+            footerCell(cars && alternate?"← →   Browse":"↑ ↓   Browse", x, w * 0.5f, r1, true);
+            footerCell((cars ? carLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : std::string(page ? "← →   Page" : "← →   Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(g_pick ? "Enter   Bind" : "Enter   Select", x, w / 3.f, r2, !creditPage);
             footerCell("⌫   Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + "   Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
             footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
+            footerCell((cars ? carLabel(true) : alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
             // position: the bottom button selects, as A does on Xbox). The translated Xbox labels with the button swapped.
@@ -2723,6 +2814,7 @@ void hideFromCapture(bool on) {
 }
 int captureState() { return g_capState; }
 
+void releaseArmory(){benchPointer.end();bench={};}
 void tick(double now, float dt) {
     displayCaptureTick(now);
     updateInput(now);
@@ -2734,12 +2826,16 @@ void tick(double now, float dt) {
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (draft.active) editFrame(now,dt);
-        else if (g_open) navigate();
+        else if (g_open) {
+            if(g_nav.empty() || get(g_nav.back().menu).image!="weapon_workbench" ||
+               !armoryInput(g_nav.back(),now))navigate();
+        }
         newTick(now);
         // Every key while a hotkey is being set, and (0.11.0) while the Esc that cleared one is held and half a second
         // after: Esc is the game's pause menu.
         if (g_swallowUp == VK_ESCAPE && g_down[VK_ESCAPE]) g_keepAllUntil = std::max(g_keepAllUntil, now + 0.25);
-        const bool keepAll = draft.active || g_capturing || now < g_keepAllUntil;
+        const bool inspection=g_open && !g_nav.empty() && get(g_nav.back().menu).image=="weapon_workbench";
+        const bool keepAll = draft.active || g_capturing || inspection || now < g_keepAllUntil;
         if (g_open || keepAll || (g_blockLinger && anyMenuKeyHeld())) {
             // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
             // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
@@ -2749,6 +2845,8 @@ void tick(double now, float dt) {
         }
     }
 
+    if(!g_open || g_nav.empty() || get(g_nav.back().menu).image!="weapon_workbench")
+        releaseArmory();
     // Animation
     float target = g_open ? 1.f : 0.f, step = dt / 0.075f;
     g_fade = g_fade < target ? std::min(target, g_fade + step) : std::max(target, g_fade - step);
@@ -2769,7 +2867,21 @@ void tick(double now, float dt) {
         if (size_t(f.sel) < rows.size()) focus = rows[f.sel].vehiclePreview;
     }
     game::focusVehicle(focus,now);
-    if (g_fade > 0.001f) drawMenu();
+    if (g_fade > 0.001f) drawMenu(now);
 }
 
 }  // namespace ui
+
+namespace ui {
+float menuX(){return settings.x;} float menuY(){return settings.y;} float menuWidth(){return settings.width;}
+const PanelLook& panelLook(){
+ static PanelLook s;
+ s={th::TitleBar,th::CrumbBar,th::Panel,th::RowStripe,th::DescBg,th::FooterBg,th::Track,th::Text,th::TextSel,th::TextDim,th::TextMuted,accent(),th::Shadow,th::TitleH,th::CrumbH,th::RowH,th::PadX,th::FooterRowH,th::TextTitle,th::TextRow,th::TextDesc,th::TextSmall,th::TextFooter};
+ return s;
+}
+std::string fitText(const std::string& s,float w,float size){return fit(s,w,size);}
+void panelHGrad(float x,float y,float w,float h,uint32_t a,uint32_t b){hgrad(x,y,w,h,a,b);}
+std::string padButtonName(int bit){return padComboName(bit);}
+}
+
+namespace ui {float textWidth(const std::string& s,float size){return estW(s,size);}}

@@ -26,10 +26,17 @@
 // Translations (0.10.0): weapon and category names in the selected language, by xuanwoa (github.com/xuanwoa, pull
 // request #15).
 #include "kerosene.h"
+#include "mango_mounts.h"
 
 #include "weapons_default.inc"
 
 namespace weapons {
+using Setup=std::vector<uint32_t>;
+static bool busyBench();
+static void editSavedGun(uint32_t hash);
+static bool restoreParts(uint32_t hash,const Setup& parts);
+static bool snapshotParts(uint32_t hash,Setup& out);
+static void showWeapon(ui::Item&,uint32_t,const Setup&);
 namespace {
 struct Weapon {
     uint32_t hash;
@@ -88,6 +95,16 @@ void validate() {
         if (!WEAPON::IS_WEAPON_VALID(w.hash)) continue;
         g_all.push_back({w.hash, w.name, WEAPON::GET_WEAPONTYPE_GROUP(w.hash)});
     }
+    // Spec IDs present in the archive's weapon builds but missing from the
+    // localized names. Only expose those accepted by the running game.
+    for(const auto& item: {std::pair<uint32_t,const char*>{0x5DDF8E20u,"Hauners H-AT (variant)"},
+                           {0xA120AF7Bu,"Binoculars"}}){
+        if(std::find(seen.begin(),seen.end(),item.first)!=seen.end())continue;
+        seen.push_back(item.first);
+        if(WEAPON::IS_WEAPON_VALID(item.first))
+            g_all.push_back({item.first,item.second,WEAPON::GET_WEAPONTYPE_GROUP(item.first)});
+    }
+    if(g_all.empty()){g_validated=false;return;}
     // Same display name twice (Golf Club x5, Wrench x3...): number them so each stays reachable.
     std::vector<std::string> base;
     for (const Weapon& w : g_all) base.push_back(w.name);
@@ -194,6 +211,7 @@ bool g_applying = false;
 void classify() {
     if (g_kindsReady) return;
     validate();
+    if(g_all.empty())return;
     g_kindsReady = true;
     g_class.assign(g_all.size(), -1);
     g_kind.assign(g_all.size(), kOther);
@@ -225,7 +243,6 @@ int indexOf(uint32_t h) {
     return -1;
 }
 int kindOf(uint32_t h) { classify(); const int i = indexOf(h); return i < 0 ? kOther : g_kind[size_t(i)]; }
-int classOf(uint32_t h) { classify(); const int i = indexOf(h); return i < 0 ? -1 : g_class[size_t(i)]; }
 std::string nameOf(uint32_t h) { const Weapon* w = find(h); return w ? w->name : util::fmt("0x%08X", h); }
 // The name the menu shows: the selected language's (nameOf is the English, for the log).
 std::string shownName(uint32_t h) { return i18n::nameHash("weapon", h, nameOf(h)); }
@@ -259,14 +276,11 @@ std::vector<uint32_t> carriedAll(const Ped& p) {
         if (onBody(p, w.hash)) out.push_back(w.hash);
     return out;
 }
-bool waitOnBody(const Ped& p, uint32_t w, int frames) {
-    for (int i = 0; i < frames && !onBody(p, w); ++i) WAIT(0);
-    return onBody(p, w);
-}
-
 struct Loadout {
     std::string name;
-    std::vector<uint32_t> weapons;  // any order; sorted into places by kind when applied
+    std::vector<uint32_t> weapons;
+    uint32_t drawn=0;
+    std::map<uint32_t,Setup> parts;
 };
 
 // The weapons of a loadout that this build has, per kind, capped to the places the body has.
@@ -299,115 +313,11 @@ std::string describe(const std::vector<uint32_t>& weapons) {
     return out.empty() ? i18n::tr("None of its weapons are in this game build.") : out;
 }
 
-// Remove everything of one kind from your body. True when none is left. Worker fiber.
-bool clearKind(const Ped& p, int kind, std::string* note) {
-    for (int attempt = 0; attempt < 6; ++attempt) {
-        const std::vector<uint32_t> mine = carriedOfKind(p, kind);
-        if (mine.empty()) return true;
-        int cls = -1;
-        for (uint32_t h : mine) {
-            const int c = classOf(h);
-            if (c >= 1 && c <= 3) { cls = c; break; }
-        }
-        if (cls < 0) {
-            util::log("weapons: loadout: %s has no carry class the game can remove by", nameOf(mine[0]).c_str());
-            return false;
-        }
-        const std::vector<uint32_t> before = carriedAll(p);
-        vh::invoke<uint64_t>(0xEA2BB98924C11E6Cull, p, cls);  // _REMOVE_PED_WEAPONS_OF_TYPE(ped, carry class)
-        std::vector<uint32_t> gone;
-        for (int f = 0; f < 45 && gone.empty(); ++f) {
-            WAIT(0);
-            for (uint32_t h : before)
-                if (!onBody(p, h)) gone.push_back(h);
-        }
-        if (gone.empty()) {
-            util::log("weapons: loadout: removing carry class %d took nothing away", cls);
-            return false;
-        }
-        for (uint32_t h : gone) {
-            if (kindOf(h) == kind) continue;
-            // Not the kind we're clearing: give it straight back.
-            util::log("weapons: loadout: removing class %d also took %s; giving it back", cls, nameOf(h).c_str());
-            std::string why;
-            giveOne(p, h, Fit::Keep, &why);
-            if (!waitOnBody(p, h, 30) && note) *note += (note->empty() ? "" : ", ") + util::fmt("%s went to your inventory", shownName(h).c_str());
-            return false;
-        }
-    }
-    return carriedOfKind(p, kind).empty();
-}
-
-// Put one weapon on your body. Worker fiber.
-bool carryOne(const Ped& p, uint32_t w) {
-    if (onBody(p, w)) return true;
-    std::string why;
-    giveOne(p, w, Fit::Keep, &why);
-    if (waitOnBody(p, w, 30)) return true;
-    // No room after all (the place didn't clear): the game picks what to replace, and removes it instead of dropping it.
-    util::log("weapons: loadout: %s didn't fit (%s); replacing", nameOf(w).c_str(), why.empty() ? "no room" : why.c_str());
-    why.clear();
-    giveOne(p, w, Fit::SwapRemove, &why);
-    return waitOnBody(p, w, 30);
-}
-
-// keepRest: fill the places the loadout leaves open with what you already carry of that kind (the builder's "Keep").
-void apply(Loadout lo, bool keepRest) {
-    if (g_applying || jobs::busy()) { util::notify("Still working on the last request"); return; }
-    g_applying = true;
-    jobs::post("Equipping loadout", [lo, keepRest] {
-        Ped p = game::me();
-        if (!p.valid()) { g_applying = false; util::notify("No player character right now"); return; }
-        classify();
-        std::vector<uint32_t> want[kKinds];
-        std::string extra, note;
-        plan(lo.weapons, want, &extra);
-        std::vector<std::string> failed;
-        int changed = 0;
-        for (int k : {kLong, kHand, kMelee}) {
-            if (want[k].empty()) continue;
-            const std::vector<uint32_t> have = carriedOfKind(p, k);
-            std::vector<uint32_t> fin = want[k];
-            if (keepRest)
-                for (uint32_t h : have)
-                    if (int(fin.size()) < kKindCap[k] && std::find(fin.begin(), fin.end(), h) == fin.end()) fin.push_back(h);
-            bool removeNeeded = false;
-            for (uint32_t h : have)
-                if (std::find(fin.begin(), fin.end(), h) == fin.end()) removeNeeded = true;
-            if (removeNeeded) {
-                ++changed;
-                if (!clearKind(p, k, &note)) util::log("weapons: loadout: %s not fully cleared; giving anyway", kKindName[k]);
-            }
-            for (uint32_t h : fin) {
-                if (onBody(p, h)) continue;
-                ++changed;
-                if (!carryOne(p, h)) failed.push_back(shownName(h));
-            }
-            for (uint32_t h : fin) fillAmmo(p, h);
-        }
-        for (uint32_t h : want[kThrow]) {  // throwables: added where there's room, else replacing (removed, not dropped)
-            if (!onBody(p, h)) { ++changed; if (!carryOne(p, h)) failed.push_back(shownName(h)); }
-            fillAmmo(p, h);
-        }
-        uint32_t hand = !want[kLong].empty() ? want[kLong][0] : !want[kHand].empty() ? want[kHand][0] : 0;
-        if (hand && onBody(p, hand)) WEAPON::SET_CURRENT_PED_WEAPON(p, hand, TRUE, 0, FALSE, FALSE, 0);
-        g_applying = false;
-        g_bodyAt = -1;  // the rows read again
-        std::string msg = changed ? util::fmt("Loadout ready: %s", lo.name.c_str()) : util::fmt("You already carry %s", lo.name.c_str());
-        if (!failed.empty()) {
-            std::string f;
-            for (const std::string& s : failed) f += (f.empty() ? "" : ", ") + s;
-            msg += util::fmt(". The game didn't take: %s", f.c_str());
-        }
-        if (!extra.empty()) msg += util::fmt(". No room for: %s", extra.c_str());
-        if (!note.empty()) msg += ". " + note;
-        util::notify("%s", msg.c_str());
-        util::log("weapons: loadout \"%s\": %d changes, %zu failed", lo.name.c_str(), changed, failed.size());
-    });
-}
+#include "mango_loadout_apply.inc"
 
 Loadout current(const Ped& p, const std::string& name) {
     Loadout lo{name, {}};
+    lo.drawn=currentWeapon(p);
     for (int k : {kLong, kHand, kMelee, kThrow}) {
         std::vector<uint32_t> c = carriedOfKind(p, k);
         if (int(c.size()) > kKindCap[k]) c.resize(size_t(kKindCap[k]));
@@ -429,7 +339,7 @@ const struct { const char* name; uint32_t w[6]; } kPresets[] = {
 };
 Loadout preset(size_t i) {
     Loadout lo{i18n::tr(kPresets[i].name), {}};
-    for (uint32_t h : kPresets[i].w) lo.weapons.push_back(h);
+    for (uint32_t h : kPresets[i].w) if(h)lo.weapons.push_back(h);
     return lo;
 }
 
@@ -439,32 +349,12 @@ bool g_savedLoaded = false;
 int g_savedSel = -1;
 double g_deleteArmed = 0;
 std::wstring loadoutPath() { return util::dataDir() + L"loadouts.txt"; }
-void loadSaved() {
-    if (g_savedLoaded) return;
-    g_savedLoaded = true;
-    for (const std::string& raw : util::readLines(loadoutPath())) {
-        const std::string line = util::trim(raw);
-        if (line.empty() || line[0] == '#') continue;
-        const std::vector<std::string> f = util::split(line, '|');
-        if (f.size() < 2 || util::trim(f[0]).empty()) continue;
-        Loadout lo{util::trim(f[0]), {}};
-        for (const std::string& h : util::split(f[1], ','))
-            if (uint32_t v = uint32_t(strtoul(util::trim(h).c_str(), nullptr, 16))) lo.weapons.push_back(v);
-        g_saved.push_back(lo);
-    }
-}
-void saveSaved() {
-    std::string out = "# Kerosene loadouts: name|weapon hashes (hex), any order. Edit freely while the game is closed.\n";
-    for (const Loadout& lo : g_saved) {
-        out += lo.name + "|";
-        for (size_t i = 0; i < lo.weapons.size(); ++i) out += util::fmt("%s%08X", i ? "," : "", lo.weapons[i]);
-        out += "\n";
-    }
-    if (!util::writeFile(loadoutPath(), out)) util::notify("Couldn't save loadouts.txt");
-}
+#include "mango_loadout_files.inc"
+
 std::string cleanName(std::string s, const std::string& fallback) {
     for (char& c : s) if (c == '|' || c == '\r' || c == '\n') c = ' ';
     s = util::trim(s);
+    if(!s.empty() && s.front()=='#')s.front()='_';
     return s.empty() ? fallback : s;
 }
 
@@ -482,7 +372,10 @@ uint32_t slotHash(int s) {
     const auto& c = g_choices[kSlotKind[s]];
     return (g_slot[s] > 0 && g_slot[s] <= int(c.size())) ? c[size_t(g_slot[s] - 1)] : 0;
 }
-void setSlots(const std::vector<uint32_t>& weapons) {
+Loadout g_builderSource;
+void setSlots(const Loadout& source) {
+    g_builderSource=source;
+    const auto& weapons=source.weapons;
     buildChoices();
     for (int& v : g_slot) v = 0;
     std::vector<uint32_t> want[kKinds];
@@ -500,14 +393,18 @@ void setSlots(const std::vector<uint32_t>& weapons) {
 Loadout builderLoadout() {
     Loadout lo{i18n::tr("your loadout"), {}};
     for (int s = 0; s < 6; ++s)
-        if (uint32_t h = slotHash(s)) lo.weapons.push_back(h);
+        if (uint32_t h = slotHash(s); h && !includes(lo.weapons,h)) {
+            lo.weapons.push_back(h);
+            if(h==g_builderSource.drawn)lo.drawn=h;
+            if(g_builderSource.parts.count(h))lo.parts[h]=g_builderSource.parts.at(h);
+        }
     return lo;
 }
 
 int g_loadoutsMenu = -1, g_builderMenu = -1, g_savedMenu = -1;
 
 void buildLoadoutMenus() {
-    g_loadoutsMenu = ui::create("Loadouts", "loadouts");
+    g_loadoutsMenu = ui::create("Guns", "loadouts");
     g_builderMenu = ui::create("Build a Loadout", "loadout_builder");
     ui::get(g_builderMenu).remember = false;  // its picks follow what you carry; loadouts.txt keeps saved loadouts
     g_savedMenu = ui::create("Loadout", "loadout_saved");
@@ -516,34 +413,28 @@ void buildLoadoutMenus() {
         validate();
         classify();
         loadSaved();
-        for (int k : {kLong, kHand, kMelee, kThrow}) {
-            m.info(i18n::tr(kKindName[k]), util::fmt("What you carry: %d place%s on your body.", kKindCap[k], i18n::plural(kKindCap[k])),
-                   [k] { return carriedNames(k); });
-        }
-        m.link("Build a Loadout", g_builderMenu,
-               "Pick each place yourself: 2 long guns, 2 handguns, a melee weapon and a throwable. Starts from what you carry.",
-               [] { setSlots(current(game::me(), "").weapons); });
-        m.action("Save What I Carry...", "Keep your current weapons as a loadout of your own (Kerosene\\loadouts.txt).", [] {
-            ui::textInput("Name this loadout:", util::fmt("Loadout %zu", g_saved.size() + 1), [](const std::string& s) {
-                Loadout lo = current(game::me(), cleanName(s, util::fmt("Loadout %zu", g_saved.size() + 1)));
-                if (lo.weapons.empty()) return util::notify("You aren't carrying any weapons to save");
-                g_saved.push_back(lo);
-                saveSaved();
-                util::notify("Saved \"%s\"", lo.name.c_str());
-                ui::refresh();
+        m.link("Build a Loadout",g_builderMenu,"Choose up to six weapons.",[]{setSlots(current(game::me(),""));});
+        m.action("Save What I Carry...","Reads each gun and its fitted parts.",[]{
+            ui::textInput("Loadout name",util::fmt("Loadout %zu",g_saved.size()+1),[](auto name){
+                saveCarried(cleanName(name,util::fmt("Loadout %zu",g_saved.size()+1)));
             });
         });
-        for (size_t i = 0; i < std::size(kPresets); ++i) {
-            const Loadout lo = preset(i);
-            m.action(lo.name, util::fmt("Equip: %s Replaces what you carry of those kinds; nothing is dropped.", describe(lo.weapons).c_str()),
-                     [i] { apply(preset(i), false); })
-                .val([] { return i18n::tr("Preset"); });
+        for(size_t i=0;i<g_saved.size();++i){
+            auto& lo=g_saved[i];
+            m.link(lo.name,g_savedMenu,"Enter to manage. Right to equip.",[i]{g_savedSel=int(i);g_deleteArmed=0;})
+                .right([lo]{apply(lo,false);},"Equip")
+                .val([n=lo.weapons.size()]{return util::fmt(n==1?"%zu weapon":"%zu weapons",n);});
+            loadoutCard(m.items.back(),lo);
         }
-        for (size_t i = 0; i < g_saved.size(); ++i) {
-            const int idx = int(i);
-            m.link(g_saved[i].name, g_savedMenu, describe(g_saved[i].weapons), [idx] { g_savedSel = idx; })
-                .val([] { return i18n::tr("Yours"); });
+        for(size_t i=0;i<std::size(kPresets);++i){
+            auto lo=preset(i);
+            m.action(lo.name,"Enter to equip. Right to edit.",[lo]{apply(lo,false);})
+                .right([lo]{setSlots(lo);ui::push(g_builderMenu);},"Edit")
+                .val([]{return std::string("Preset");});
+            loadoutCard(m.items.back(),lo);
         }
+        m.info("Last result","Verified on your weapon wheel.",[]{return report.empty()?std::string("Ready"):report;});
+        for(int k:{kLong,kHand,kMelee,kThrow})m.info(i18n::tr(kKindName[k]),"On your wheel",[k]{return carriedNames(k);});
     };
 
     ui::get(g_builderMenu).rebuild = [](ui::Menu& m) {
@@ -552,7 +443,11 @@ void buildLoadoutMenus() {
             std::vector<std::string> opts{"Keep"};
             for (uint32_t h : g_choices[kSlotKind[s]]) opts.push_back(shownName(h));
             m.list(kSlotName[s], &g_slot[s], opts,
-                   "Keep leaves whatever you carry there. Weapons are sorted into places the way the game carries them.");
+                   "Left or Right to choose. Keep leaves this slot alone.",[s]{
+                       if(slotHash(s))for(int j=0;j<6;++j)if(j!=s && slotHash(j)==slotHash(s))g_slot[j]=0;
+                       ui::refresh();
+                   });
+            if(auto h=slotHash(s))showWeapon(m.items.back(),h,g_builderSource.parts.count(h)?g_builderSource.parts.at(h):Setup{});
         }
         m.action("Equip This Loadout", "Puts these weapons on your body with full ammo. What they replace is removed, not dropped.",
                  [] { apply(builderLoadout(), true); });
@@ -562,12 +457,12 @@ void buildLoadoutMenus() {
                 Loadout lo = builderLoadout();
                 lo.name = cleanName(s, util::fmt("Loadout %zu", g_saved.size() + 1));
                 g_saved.push_back(lo);
-                saveSaved();
+                if(!saveSaved())return;
                 util::notify("Saved \"%s\"", lo.name.c_str());
             });
         });
         m.action("Start From What I Carry", "Fill the places with your current weapons.", [] {
-            setSlots(current(game::me(), "").weapons);
+            setSlots(current(game::me(), ""));
             ui::refresh();
         });
         m.action("Clear Choices", "Every place back to Keep.", [] {
@@ -581,34 +476,41 @@ void buildLoadoutMenus() {
         m.title = g_saved[size_t(g_savedSel)].name;
         m.action("Equip", "Put this loadout on your body with full ammo. What it replaces is removed, not dropped.",
                  [] { apply(g_saved[size_t(g_savedSel)], false); });
-        m.link("Edit in Builder", g_builderMenu, "Load it into Build a Loadout.", [] { setSlots(g_saved[size_t(g_savedSel)].weapons); });
+        m.link("Edit in Builder", g_builderMenu, "Load it into Build a Loadout.", [] { setSlots(g_saved[size_t(g_savedSel)]); });
         m.action("Overwrite With What I Carry", "Replace its weapons with your current ones.", [] {
-            Loadout lo = current(game::me(), g_saved[size_t(g_savedSel)].name);
-            if (lo.weapons.empty()) return util::notify("You aren't carrying any weapons to save");
-            g_saved[size_t(g_savedSel)] = lo;
-            saveSaved();
-            util::notify("Updated \"%s\"", lo.name.c_str());
-            ui::refresh();
+            saveCarried(g_saved[size_t(g_savedSel)].name,g_savedSel);
         });
         m.action("Rename...", "Give it a new name.", [] {
             ui::textInput("New name:", g_saved[size_t(g_savedSel)].name, [](const std::string& s) {
                 if (g_savedSel < 0 || g_savedSel >= int(g_saved.size())) return;
+                if(g_applying)return util::notify("Wait for the current loadout");
                 g_saved[size_t(g_savedSel)].name = cleanName(s, g_saved[size_t(g_savedSel)].name);
                 saveSaved();
                 ui::refresh();
             });
         });
         m.action("Delete", "Press twice to delete this loadout.", [] {
+            if(g_applying)return util::notify("Wait for the current loadout");
             const double t = util::now();
             if (t > g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
             g_deleteArmed = 0;
             const std::string n = g_saved[size_t(g_savedSel)].name;
             g_saved.erase(g_saved.begin() + g_savedSel);
             g_savedSel = -1;
-            saveSaved();
+            if(!saveSaved()){ui::pop();return;}
             util::notify("Deleted \"%s\"", n.c_str());
             ui::pop();
         });
+        auto& saved=g_saved[size_t(g_savedSel)];
+        for(auto& row:m.items)loadoutCard(row,saved);
+        for(auto hash:saved.weapons)if(find(hash)){
+            auto parts=saved.parts.count(hash)?saved.parts.at(hash):Setup{};
+            m.action(shownName(hash),"Open this weapon in the workshop.",[hash]{editSavedGun(hash);})
+                .val([parts,known=bool(saved.parts.count(hash))]{
+                    return known?util::fmt(parts.size()==1?"%zu part":"%zu parts",parts.size()):std::string("Keep parts");
+                });
+            showWeapon(m.items.back(),hash,parts);
+        }
         m.info("Weapons", "", [] {
             if (g_savedSel < 0 || g_savedSel >= int(g_saved.size())) return std::string();
             std::string s;
@@ -731,6 +633,38 @@ std::string inventory(const Ped& p) {
 }
 
 #include "mango_workbench.inc"
+static bool busyBench(){return workbench::multi::batch.running;}
+static void editSavedGun(uint32_t hash) {
+    if(g_savedSel<0 || g_savedSel>=int(g_saved.size()))return;
+    if(!includes(g_saved[g_savedSel].weapons,hash))return;
+    workbench::open(hash,0,g_savedSel);
+}
+static bool snapshotParts(uint32_t hash,Setup& out){
+    auto menu=workbench::catalog(hash);
+    if(menu.empty())return false;
+    auto obj=workbench::held(hash);
+    if(!obj.valid())return false;
+    out=workbench::readParts(obj,menu);
+    return out.size()<=workbench::limit;
+}
+static bool restoreParts(uint32_t hash,const Setup& parts){
+    const auto owner=game::me();
+    for(int i=0;i<40 && game::me()==owner;++i){
+        auto obj=workbench::held(hash);
+        if(obj.valid()){
+            WAIT(0);
+            if(game::me()!=owner)return false;
+            if(workbench::held(hash)==obj){
+                workbench::multi::manualEdit(hash);
+                return workbench::fit({hash,shownName(hash),parts});
+            }
+        }else WAIT(0);
+    }
+    return false;
+}
+static void showWeapon(ui::Item& row,uint32_t h,const Setup& parts){
+    workbench::art(row,{h,shownName(h),parts});
+}
 
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
@@ -796,7 +730,7 @@ int buildMenu() {
                 });
             });
             m.right([h]{workbench::open(h);},"Modify in Store");
-            m.items.back().mangoImage = util::fmt("items/%08X", h);
+            m.items.back().mangoImage = workbench::artwork(h);
             m.items.back().mangoFamily = cat;
         }
     };
@@ -819,7 +753,7 @@ int buildMenu() {
 }
 
 void tick(double now) {
-    workbench::multi::tick(now);
+    if(!g_applying)workbench::multi::tick(now);
     Ped p = game::me();
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
@@ -839,3 +773,79 @@ void tick(double now) {
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
 bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
 }  // namespace weapons
+
+namespace weapons {
+bool longGun(uint32_t w) { return kindOf(w) == kLong; }
+// Into p's hands, waiting until it's there: right after a give, or while a gun is being put away, the game ignores the
+// first SET_CURRENT_PED_WEAPON (bodyguards, 0.14.0: the first guard of every arming, and every melee guard, stayed
+// unarmed in game). Asked again every 15 frames, half a second at most. Worker fiber.
+bool equip(const Ped& p, uint32_t w) {
+    if (!game::exists(p) || !carried(p, w)) return false;
+    for (int i = 0; i < 4; ++i) {
+        WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, FALSE, FALSE, 0);
+        for (int f = 0; f < 15; ++f) {
+            if (currentWeapon(p) == w) return true;
+            WAIT(0);
+        }
+    }
+    return currentWeapon(p) == w;
+}
+bool clearGuns(const Ped& p) {
+ if(!game::exists(p)||p==game::me())return false;
+ for(int k:{kLong,kHand})for(int count=0;count<6;++count){
+  auto list=carriedOfKind(p,k); if(list.empty())break;
+  int cls=carry::weaponClass(list.front()); if(cls<1||cls>3||!game::exists(p)||p==game::me())return false;
+  vh::invoke<uint64_t>(0xEA2BB98924C11E6Cull,p,cls);
+  for(int i=0;i<45&&game::exists(p)&&list==carriedOfKind(p,k);i++)WAIT(0);
+  if(!game::exists(p)||list==carriedOfKind(p,k))return false;
+ }
+ return carriedOfKind(p,kLong).empty() && carriedOfKind(p,kHand).empty();
+}
+}
+
+namespace weapons {void matching(ui::Menu& m,const std::string& f){
+ validate();for(auto& w:g_all){
+  auto h=w.hash;auto nm=shownName(h);if(util::lower(nm+" "+w.name).find(f)==std::string::npos)continue;
+  m.action(nm,"Equip weapon. Space to modify.",[h,nm]{jobs::post("Equipping",[h,nm]{if(give(game::me(),h,true))g_bodyAt=-1;else util::notify("Cannot equip %s",nm.c_str());});}).right([h]{workbench::open(h);},"Modify");
+  m.items.back().mangoImage=workbench::artwork(h);m.items.back().mangoFamily=groupName(w.group);
+ }
+}}
+
+#include "mango_share.h"
+
+namespace weapons {
+void exportRows(ui::Menu& m){
+ loadSaved();for(auto& lo:g_saved){
+  m.action(lo.name,"Export weapons and attachments.",[lo]{
+   util::Ini f;f.set("guns",ids(lo.weapons));f.set("drawn",util::fmt("%08X",lo.drawn));
+   for(auto& a:lo.parts)f.set(util::fmt("mod.%08X",a.first),a.second.empty()?"-":ids(a.second));
+   mx::pack(f,"guns",lo.name);
+  });loadoutCard(m.items.back(),lo);
+ }
+}
+bool importSet(const util::Ini& f){
+ validate();loadSaved();Loadout lo{f.get("title"),{}};
+ if(!mx::safeName(lo.name)||g_saved.size()>=256)return false;
+ int counts[kKinds]{};
+ for(auto& text:util::split(f.get("guns"),',')){
+  uint32_t h=parseId(text);if(!h||!find(h)||includes(lo.weapons,h)||lo.weapons.size()>=6)return false;
+  auto kind=kindOf(h);if(kind<0||kind>=kOther||++counts[kind]>kKindCap[kind])return false;
+  lo.weapons.push_back(h);auto line=f.get(util::fmt("mod.%08X",h));
+  if(!line.empty()){
+   auto& a=lo.parts[h];
+   if(line!="-"){
+    auto choices=workbench::catalog(h);
+    for(auto& word:util::split(line,',')){
+     auto id=parseId(word);if(!id||includes(a,id)||a.size()>=40||!workbench::contains(choices,id))return false;
+     a.push_back(id);
+    }
+   }
+  }
+ }
+ if(lo.weapons.empty())return false;
+ auto hand=parseId(f.get("drawn"));if(hand&&includes(lo.weapons,hand))lo.drawn=hand;
+ g_saved.push_back(lo);if(saveSaved())return true;g_saved.pop_back();return false;
+}
+}
+
+namespace weapons {std::string cover(uint32_t h){return workbench::artwork(h);}}

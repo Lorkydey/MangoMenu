@@ -9,6 +9,7 @@
 #include "kerosene.h"
 
 #include <map>
+namespace vcustom {void resetBoost();}
 #include <unordered_set>
 #include <algorithm>
 
@@ -55,11 +56,55 @@ bool g_spawnJob = false;
 
 // ---- options state ----
 bool g_god = false, g_autoRepair = false;
+Vehicle protectedCar{};
+void releaseProtection(){
+    if(game::exists(protectedCar)){
+        ENTITY::SET_ENTITY_INVINCIBLE(protectedCar,FALSE);
+        VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(protectedCar,TRUE);
+        VEHICLE::SET_VEHICLE_CAN_BREAK(protectedCar,TRUE);
+        VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(protectedCar,TRUE);
+    }
+    protectedCar={};
+}
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
+
+// Only clear the two overrides we actually applied to this vehicle. Handle
+// changes made by profiles and bindings just like changing the menu rows.
+struct PerformanceOverrides {
+    Vehicle vehicle{};
+    bool power = false;
+    int speed = 0;
+
+    void clear() {
+        if ((power || speed) && game::exists(vehicle)) {
+            if (power) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(vehicle, 0.f);
+            if (speed) VEHICLE::MODIFY_VEHICLE_TOP_SPEED(vehicle, 0.f);
+        }
+        *this = {};
+    }
+
+    void update(const Vehicle& v) {
+        if (vehicle != v) clear();
+        if (!v.valid()) return;
+        vehicle = v;
+        // The game adds the cheat value to 1. Stock means no addition.
+        const bool active = g_power > 0 && g_power < int(std::size(kPower));
+        if (active || power)
+            VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, active ? kPower[g_power] - 1.f : 0.f);
+        power = active;
+        const int requested = std::clamp(g_topSpeed, 0, 100);
+        if (speed != requested) {
+            VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(requested));
+            speed = requested;
+        }
+    }
+};
+PerformanceOverrides performance;
+
 float g_grip = 1.0f;   // Grip (0.11.0): 1 = stock
 int g_brake = 0;       // Brake Power (0.11.1): index into kBrakeNames
 const char* const kBrakeNames[] = {"Stock", "2x", "3x", "5x", "10x", "Instant"};
@@ -160,13 +205,18 @@ void brakes(const Vehicle& v) {
 // Auto Repair (issue #130): repairing an undamaged car every half second put a rotated turret back to the front and
 // undid what a preset had fitted to it. Now it repairs only a car with damage: engine, body or tank below full, or a
 // tyre burst.
+// 0.12.1 (issue #186 by TimxSan): a car standing still against a kerb or a step keeps losing a sliver of body health
+// where it touches, so it was "damaged" again half a second after every repair, and each repair resets the car (the
+// driver's hand and phone jumped twice a second). A scrape like that (every health at least 97.5%, no tyre burst) on a car
+// that isn't moving waits until it moves or the damage grows; real damage is still fixed at once.
 bool damaged(const Vehicle& v) {
-    if (VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) < 999.f || VEHICLE::GET_VEHICLE_BODY_HEALTH(v) < 999.f ||
-        VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v) < 999.f)
-        return true;
+    // The health getters report 1.0 at full health, even after repair() writes 1000.
+    const float worst = std::min({VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v), VEHICLE::GET_VEHICLE_BODY_HEALTH(v),
+                                  VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v)});
     for (int t = 0; t < 8; ++t)
         if (VEHICLE::IS_VEHICLE_TYRE_BURST(v, t, FALSE)) return true;
-    return false;
+    if (!(worst < 0.999f)) return false;
+    return worst < 0.975f || ENTITY::GET_ENTITY_SPEED(v) > 1.f;
 }
 
 // Vehicle Jump (0.11.0, Vehicle > Vehicle Jump and its hotkey; from Gamen0ut's pull request #72). The vehicle you drive hops
@@ -800,7 +850,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             const vpresets::Setup s = vpresets::decode(setup);
             pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
         }
-        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
+        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Space for versions."), [key, pretty, setup] { spawn(key, pretty, setup); })
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
@@ -918,7 +968,7 @@ int buildSpawner() {
     g_searchMenu = ui::create("All Vehicles", "vehicle_search");
     g_builds = ui::create("Special Builds", "vehicle_builds");
     ui::get(g_builds).rebuild = [](ui::Menu& m) {
-        // Additional kits are normally behind Right on a base model.
+        // Additional kits are available with Space on a base model.
         std::unordered_set<uint64_t> seen;
         for (const auto& model : models::list(models::VEHICLES)) {
             if (!shown(model) || !model.setup.empty() || !seen.insert(model.key).second) continue;
@@ -965,12 +1015,12 @@ int buildSpawner() {
 
     // Versions (0.11.1): every kit of a model and every preset of each, from the game files (data\vehicle_parts.txt). A
     // kit is a version the game sells (Police Lowline, Stanier G2 Taxi...); its presets differ by paint, trim, livery or
-    // department. Reached with Right on any vehicle in the lists.
+    // department. Reached with Space on any vehicle in the lists.
     g_versionsMenu = ui::create("Versions", "vehicle_spawner");
     ui::get(g_versionsMenu).remember = false;
     ui::get(g_versionsMenu).rebuild = [](ui::Menu& m) {
         const models::Model* mm = models::find(models::VEHICLES, g_versionsKey);
-        if (!mm) { m.info("No vehicle", "Press Right on a vehicle in the Spawner's lists."); return; }
+        if (!mm) { m.info("No vehicle", "Press Space on a vehicle in the Spawner's lists."); return; }
         const std::string title = models::vehicleName(g_versionsKey).empty() ? models::vehicleName(*mm) : models::vehicleName(g_versionsKey);
         m.title = title;
         const uint64_t key = g_versionsKey;
@@ -1010,10 +1060,10 @@ int buildSpawner() {
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
-            .link("Search All Vehicles", g_searchMenu, "Browse A-Z or search by name. Right opens versions.", [] {
+            .link("Search All Vehicles", g_searchMenu, "Browse A-Z or search by name. Space opens versions.", [] {
                 ui::get(g_searchMenu).filter.clear();
             })
-            .link("Aircraft", g_aircraft, "Planes and helicopters. Right opens versions.")
+            .link("Aircraft", g_aircraft, "Planes and helicopters. Space opens versions.")
             .link("Special Builds", g_builds, "Alternate models and liveries. Art shows the base model.")
 
             .action("Spawn by Model Name...",
@@ -1057,6 +1107,13 @@ int buildSpawner() {
                   [] { return util::fmt("%d / %zu", models::checked(models::VEHICLES), models::list(models::VEHICLES).size()); });
     };
     return id;
+}
+
+void resetPerformance() {
+    g_power = g_topSpeed = 0;
+    performance.clear();
+    g_grip=1.f;g_brake=0;g_autoRepair=g_god=false;
+    releaseProtection();vcustom::resetBoost();
 }
 
 int buildOptions() {
@@ -1149,16 +1206,9 @@ int buildOptions() {
             deleteVehicleJob(v, m ? models::vehicleName(*m) : i18n::tr("the vehicle"));
         });
     ui::get(perfM)
-        .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.", [] {
-            Vehicle v = game::vehicle();
-            if (g_power == 0 && v.valid()) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, 1.0f);
-        })
+        .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.")
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
-                 "Raises the top speed by this percentage, in every vehicle you get into (checked in game with the "
-                 "Speedometer's peak speed).", [] {
-            Vehicle v = game::vehicle();
-            if (v.valid()) VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(g_topSpeed));
-        })
+                 "Raises top speed by this percentage in every vehicle you drive.")
         .list("Brake Power", &g_brake, std::vector<std::string>(std::begin(kBrakeNames), std::end(kBrakeNames)),
               "Stronger brakes for the vehicle you drive: 2x, 3x, 5x or 10x the stopping power, or Instant (a dead stop "
               "the moment you brake). Braking is the left trigger or S, while rolling forward; reversing is left alone. "
@@ -1175,7 +1225,6 @@ int buildOptions() {
             g_topSpeed = 40;
             g_god = true;
             repair(v);
-            VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, 40.f);
             util::notify("Max performance");
         })
         .action("Speed Boost", "Adds 15 m/s in the direction you're facing.", [] {
@@ -1206,12 +1255,7 @@ int buildOptions() {
         .markNew("0.11.0");
     ui::get(protM)
         .toggle("Indestructible", &g_god, "Your vehicle can't be damaged and its tyres can't burst.", [] {
-            Vehicle v = game::vehicle();
-            if (!g_god && v.valid()) {
-                ENTITY::SET_ENTITY_INVINCIBLE(v, FALSE);
-                VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, TRUE);
-                VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, TRUE);
-            }
+            if(!g_god)releaseProtection();
         })
         .toggle("Auto Repair", &g_autoRepair, "Keeps the vehicle you're in repaired: fixed as soon as it takes damage (an "
                 "undamaged car is left alone, so turrets and fitted parts stay as they are).")
@@ -1281,23 +1325,33 @@ void tick(double now) {
         if (vehicleJump(now, &why) == VJumpNo::Other) util::notify("%s", why.c_str());
     }
     Vehicle v = game::vehicle();
+    performance.update(v);
+    if(protectedCar.valid()&&(!g_god||v!=protectedCar))releaseProtection();
     if (!v.valid()) { g_gripMs = g_brakeMs = -1; return; }
-    if (g_power > 0) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kPower[g_power]);
     downforce(v);
     brakes(v);
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
     if (g_god) {
+        protectedCar=v;
         ENTITY::SET_ENTITY_INVINCIBLE(v, TRUE);
         VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, FALSE);
+        VEHICLE::SET_VEHICLE_CAN_BREAK(v, FALSE);
         VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
     }
     if (g_autoRepair && damaged(v)) repair(v);
-    static Vehicle s_topApplied;
-    if (g_topSpeed > 0 && s_topApplied != v) {
-        VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(g_topSpeed));  // once per vehicle you get into
-        s_topApplied = v;
-    }
 }
 
 }  // namespace vehicles
+
+namespace vehicles {
+void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi) {
+ const auto f=footprint(game::modelOf(v));
+ lo=game::vec(-f.halfWid,-f.halfLen,-f.bottom); hi=game::vec(f.halfWid,f.halfLen,f.bottom);
+}
+}
+
+namespace vehicles {void matching(ui::Menu& m,const std::string& f) {
+ std::vector<int> all(models::list(models::VEHICLES).size());for(size_t i=0;i<all.size();++i)all[i]=int(i);
+ addModelItems(m,all,f);
+}}

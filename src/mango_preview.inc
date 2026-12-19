@@ -60,16 +60,19 @@ Orbit& illustration(const Item& it,bool car,bool native=false) {
     unsigned hash=2166136261u;
     for(char c:it.mangoImage) hash=(hash^uint8_t(c))*16777619u;
     const unsigned paints[]={0xDD533C,0x3784AF,0xFFA329,0x37A7A0,0x667488,0xCFD6D7,0x7C69B4,0xB42238};
-    unsigned base=it.studioPaint>=0?unsigned(it.studioPaint):car?paints[hash%8]:hash%3==0?0x967451:0x626F7D;
-    unsigned trim=it.studioTrim>=0?unsigned(it.studioTrim):car?0xD4D9DD:0xD69752;
+    unsigned base=it.studioPaint>=0?unsigned(it.studioPaint):car?paints[hash%8]:native?0x41474D:hash%3==0?0x967451:0x626F7D;
+    unsigned trim=it.studioTrim>=0?unsigned(it.studioTrim):car?0x88939F:0xD69752;
     const auto id=util::fmt("%02u_%06X_%06X_%02X_%u",kind,base&0xFFFFFF,trim&0xFFFFFF,it.studioFlags&15,(hash>>4)%8);
-    auto& o=index[native?it.mangoImage+"/"+id:id];
+    bool workshop=!it.kit.empty() && it.kit.front()=='-';
+    auto& o=index[native?it.mangoImage+"/"+it.kit+"/"+id:workshop?"workshop/"+id:id];
     if(o.file.empty()) {
         std::wstring folder=L"@studio\\";
         if(native) {
             folder=L"@game\\"+util::toWide(it.mangoImage)+L"\\";
             std::replace(folder.begin(),folder.end(),L'/',L'\\');
         }
+        if(!native && workshop)folder+=L"kit_-\\";
+        if(native && !it.kit.empty())folder+=L"kit_"+util::toWide(it.kit=="stock"?"":it.kit)+L"\\";
         o.file=util::dataDir()+L"gallery\\3d\\"+folder+util::toWide(id)+L".m3d";
         o.shape.room=car?1:2;
     }
@@ -92,13 +95,12 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     const bool car = it.galleryVehicle || it.mangoImage.rfind("cars/",0)==0;
     bool category = it.mangoImage.rfind("groups/",0)==0;
     static uint32_t previousRoom=0;
-    auto custom=settings.orbit && !it.studioDemo?&orbitFor(it.mangoImage):nullptr;
-    if(custom && custom->file.empty())custom=nullptr;
+    Orbit* custom=nullptr;
     PreviewImage pic;
     bool similar=false, demo=false, live=false;
-    // Keep the interactive accessory mock-ups for modified assemblies.
+    // The part list is part of the virtual texture path.
     // A clean install needs neither a gallery folder nor an extra download.
-    if(!custom && settings.orbit && !(it.studioDemo && it.studioFlags)) {
+    if(car || !it.studioDemo || !it.studioFlags) {
         if(auto entry=mango_native::find(util::toWide(it.mangoImage))) {
             auto& candidate=illustration(it,car,true);
             if(viewTexture(candidate,0)>=0) {
@@ -106,6 +108,10 @@ void mangoPreview(const Item& it, float x, float y, float width) {
                 similar=entry->similar;
             }
         }
+    }
+    if(!custom && settings.orbit && it.kit.empty() && !it.studioDemo){
+        auto& user=orbitFor(it.mangoImage);
+        if(!user.file.empty())custom=&user;
     }
     if(!custom && !it.studioDemo) {
         pic=galleryImage(it.mangoImage);
@@ -135,6 +141,7 @@ void mangoPreview(const Item& it, float x, float y, float width) {
         pic.id=viewTexture(o,live?angle+zoom*mango_scene::angles:0);
         if(pic.id<0)return;
     }
+    const bool baseOnly=it.galleryBase || (car && custom && it.studioDemo && it.studioFlags);
     auto title=it.studioTitle.empty()?it.label:it.studioTitle;
     const float screen = 1.f/menuScale;
     const float gap = PX(12.f);
@@ -149,7 +156,7 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     const float small = std::min(.013f,w*winAspect()*.06f);
     if (!live) {
         text(car ? "GARAGE" : "WORKBENCH",bx+pad,by+head*.55f,small,accent(),0);
-        text(demo ? "ILLUSTRATION" : category ? "CATEGORY" : similar ? "SIMILAR" : it.galleryBase ? "BASE MODEL" : pic.hd ? "HD" : "MODEL",
+        text(demo ? "ILLUSTRATION" : category ? "CATEGORY" : similar ? "SIMILAR" : baseOnly ? "BASE MODEL" : pic.hd ? "HD" : "MODEL",
              bx+w-pad,by+head*.55f,small,th::TextDim,2);
     }
     menuImage(pic.id,bx,by+head,w,h,g_alpha);
@@ -187,7 +194,7 @@ void mangoPreview(const Item& it, float x, float y, float width) {
         }
     }
     if(live) {
-        auto label=title+(demo ? "  /  Concept" : similar ? "  /  Similar" : it.galleryBase ? "  (base)" : "");
+        auto label=title+(demo ? "  /  Concept" : similar ? "  /  Similar" : baseOnly ? "  (base)" : "");
         text(fit(label,w-2*pad-PX(40),.018f),bx+pad,base+foot*.34f,.018f,0xFFF9F2FF,0);
         const char* keys=zoom==mango_scene::zooms-1 ?
             "Compare     Tab   Reset" :

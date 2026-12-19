@@ -25,6 +25,7 @@
 #include <cstring>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace vshop {
 namespace {
@@ -140,7 +141,7 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 }
 
 // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
-struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; bool remember = true; };
+struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; bool remember = true; uint32_t previous=0; uint64_t model=0; };
 struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; };
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
@@ -402,10 +403,13 @@ void fullUpgrade() {
     if (!n) util::notify(already ? i18n::tr("Already fully upgraded (%d slots)").c_str() : i18n::tr("The game lists no upgrade parts for this vehicle").c_str(), already);
 }
 
+std::vector<Vehicle> protectedTanks;
+bool protectTank(const Vehicle&, bool);
 void backToStock() {
     const Vehicle v = needCar();
     if (!v.valid()) return;
     Stock* s = stockOf(v, false);
+    if(std::find(protectedTanks.begin(),protectedTanks.end(),v)!=protectedTanks.end())protectTank(v,false);
     if (!s || s->items.empty()) return util::notify("Kerosene hasn't changed this vehicle's parts");
     const std::map<uint32_t, uint32_t> items = s->items;
     beginBatch(i18n::tr("Back to Stock"));
@@ -438,9 +442,50 @@ void randomLook() {
     endBatch();
 }
 
+// ---- Armour ------------------------------------------------------------------------------------------------------------
+// The game's own bulletproof parts (#240), from vehicle_metadata.rpf of build 1.0.2.1. Two of their slots have no name of
+// their own in _common/modtypes, so they were numbers under Advanced: body_armour (76694229) and tyre_armour (C496B855);
+// the glass is a part in the Windows slot (its feature is joaat("feature_bulletproof_glass")). A part's protection is in
+// its features: damage zones (veh_body_metal, veh_chassis, veh_engine for the body armour; veh_wheel_tyre for the tyres)
+// and damage factors. Of body_armour's five parts, part 4 (06F8B9A9: factors 0 to 0.2) is the strongest; 1 to 3 range
+// from 0.8 down to 0.1, and part 5 (46564C08, on no vehicle) leaves out the engine and body zones. The body armour also
+// covers the engine. Vehicles that come with them: the Emancipator Stallion (glass, tyres, body 2), Bourbon Windsor,
+// Black Moth Patriot, Beast Chino, Devil's Rope Gauntlet (glass only), Tsunami Zorrusso (tyres only) and more. Fitted
+// like any part through the game's own add routine (anyPart), so they go on any car; Back to Stock takes them off.
+constexpr uint32_t kSlotBodyArmour = 0x76694229, kSlotTyreArmour = 0xC496B855, kSlotWindows = 0xBF7DCC43;
+constexpr uint32_t kBodyArmour[5] = {0xCDFB47AB, 0xDB37E224, 0xF9951EE2, 0x06F8B9A9, 0x46564C08};
+constexpr uint32_t kBulletproofTyres = 0x814A5969, kBulletproofGlass = 0xB8F23806;
+
+// The fuel tank is no damage zone of any part (the zones the parts list: body materials, chassis, engine, interior,
+// rotor, rubber, wheel hub, tyres); the game keeps it apart, as its petrol tank health. Two natives switch its damage
+// and its fires off on one vehicle, for as long as that vehicle exists (not kept in the save like a part).
+constexpr uint64_t kTankDamage = 0x5DFFE3EBA86A0418ull, kTankFires = 0xE64FB50048F67954ull;
+bool protectTank(const Vehicle& v, bool on) {
+    if (!game::nativeOk(kTankDamage) || !game::nativeOk(kTankFires)) return false;
+    VEHICLE::SET_DISABLE_VEHICLE_PETROL_TANK_DAMAGE(v, on ? TRUE : FALSE);
+    VEHICLE::SET_DISABLE_VEHICLE_PETROL_TANK_FIRES(v, on ? TRUE : FALSE);
+    protectedTanks.erase(std::remove_if(protectedTanks.begin(),protectedTanks.end(),[v](auto car){return car==v||!game::exists(car);}),protectedTanks.end());
+    if(on){VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH(v, 1000.f);protectedTanks.push_back(v);}
+    util::log("mod shop: fuel tank protection %s", on ? "on" : "off");
+    return true;
+}
+
+void fitArmour(const char* what, std::initializer_list<std::pair<uint32_t, uint32_t>> parts) {
+    const Vehicle v = needCar();
+    if (!v.valid()) return;
+    beginBatch(i18n::tr(what));
+    for (const auto& [slot, item] : parts) {
+        util::log("mod shop: %s: slot %08X item %08X", what, slot, item);
+        fit(v, slot, item, true);
+    }
+    endBatch();
+}
+
 // ---- pages -----------------------------------------------------------------------------------------------------------
-int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1;
+int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1;
 int g_group = 0;
+int g_advanced=-1, g_fullGroup=-1;
+bool g_fullSlot=false;
 bool g_everything = false;  // Show Every Slot: slots this car doesn't list too, and Every Part in the Game
 bool g_bulletproof = false;
 
@@ -487,14 +532,27 @@ void shopPage(ui::Menu& m,void(*build)(ui::Menu&)) {
     build(m);
     decorateShop(m);
 }
+#include "mango_bay.inc"
+
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
-         if (v.valid()) fit(v, slot, item, anyPart);
+         if(v.valid() && v==g_car.v && game::modelOf(v)==g_car.model){
+             if(!anyPart && bay::confirm(v,slot,item))return;
+             bay::restore();
+             fit(v,slot,item,anyPart);
+         }else util::notify("Reopen the workshop for this vehicle");
      })
-        .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+        .val([slot, item] { return current(slot) == int64_t(item) ?
+            (bay::sample.v.valid() && bay::sample.slot==slot && bay::sample.preview==item ?
+              std::string("Preview") : i18n::tr("Fitted")) : std::string(); });
     m.items.back().partSlot=slot;
     m.items.back().partChoice=item;
+    if(!anyPart) {
+        auto& row=m.items.back();
+        row.candidate=true;
+        row.desc="Arrows to preview. Enter to fit. Back to cancel.";
+    }
 }
 
 void buildSlot(ui::Menu& m) {
@@ -510,25 +568,30 @@ void buildSlot(ui::Menu& m) {
             m.action(util::fmt(i18n::tr("Stock: %s").c_str(), itemName(own).c_str()), "What this vehicle had in this slot before "
                      "Kerosene changed it.", [own] {
                 const Vehicle v = needCar();
-                if (v.valid()) fit(v, g_slot, own, true);
+                bay::restore();if (v.valid() && v==g_car.v) fit(v, g_slot, own, true);
             });
             m.items.back().partSlot=g_slot;
             m.items.back().partChoice=own;
         }
-    m.action("Remove", "Takes the part in this slot off, leaving the slot empty (some slots, like the body or the rims, "
-             "need a part: the game may put one back).", [] {
-         const Vehicle v = needCar();
-         if (v.valid()) fit(v, g_slot, 0, false);
-     })
-        .val([] { return current(g_slot) == 0 ? i18n::tr("Empty") : std::string(); });
-    m.items.back().partSlot=g_slot;
+    if(g_fullSlot){
+        m.action("Remove", "Remove this component. Required parts can reset automatically.", [] {
+            const Vehicle v=needCar();
+            bay::restore();
+            if(v.valid() && v==g_car.v)fit(v,g_slot,0,false);
+        }).val([] {return current(g_slot)==0 ? i18n::tr("Empty") : std::string();});
+        m.items.back().partSlot=g_slot;
+    }
     // Named parts first (in the game's order), then colours, then the model's own parts with no name in the game's files.
     std::vector<uint32_t> order = parts;
     std::stable_sort(order.begin(), order.end(), [](uint32_t a, uint32_t b) {
         auto rank = [](uint32_t i) { return named(i) ? 0 : colourOf(i) >= 0 ? 1 : 2; };
         return rank(a) < rank(b);
     });
-    for (uint32_t item : order) partRow(m, g_slot, item, false, "A part the game lists for this vehicle. On at once, as in a mod shop.");
+    for(uint32_t item:order)if(item)listedOption(m,g_slot,item);
+    if(!g_fullSlot){
+        if(m.items.empty())m.info("No parts available","Reopen Modify in the current vehicle.");
+        return;
+    }
     size_t more = 0;
     for (uint32_t item : modelParts(g_slot)) more += std::find(parts.begin(), parts.end(), item) == parts.end() ? 1 : 0;
     if (parts.empty()) {
@@ -614,17 +677,37 @@ void buildEveryPart(ui::Menu& m) {
 }
 
 // A group's slots: the car's own, or every slot of the group with Show Every Slot.
-std::vector<uint32_t> groupSlots(int g) {
+// Match the original catalog names, before localization. Only expose
+// everyday controls when this particular car actually offers alternatives.
+bool everyday(const SlotInfo& slot) {
+    static const std::unordered_set<std::string> common={
+        "Engine","Brakes","Transmission","Suspension","Nitrous / Boost","Engine Tune","Induction",
+        "Air Intakes","Performance Exhaust","Drivetrain",
+        "Hood","Trunk","Front Bumper","Rear Bumper","Side Skirts","Spoiler","Fenders","Roof",
+        "Doors","Aero","Bull Bars","Snorkel","Truck Bed","Exhaust","Bodywork","Styling",
+        "Rims","Wheel Size","Rim Size","Wheel Width","Tires","Tires (Rear)","Tire Grip",
+        "Tire Lettering","Brake Discs","Calipers","Rim Paint Type","Rim Colorway",
+        "Primary Paint","Secondary Paint","Pearlescent / Third Paint","Factory Paint","Paint Type",
+        "Livery / Wrap","Livery Layer 2","Trim","Stickers","Sun Strip","Bike Colorway","Boat Paint Layout",
+        "Headlights","Rim Lights","Roof Lights","Headlight Tint","Tail Light Tint",
+        "Window Tint (Front)","Window Tint (Rear)","Windscreen Tint","Rear Windscreen Tint",
+        "Interior","Seats","Steering Wheel","Speakers","Radio","Interior Colorway","Plate Text","Plate Style"
+    };
+    return common.count(slot.name) &&
+        std::any_of(listed(slot.hash).begin(),listed(slot.hash).end(),[](auto id){return id!=0;});
+}
+
+std::vector<uint32_t> groupSlots(int g,bool full=false) {
     std::vector<uint32_t> out;
     load();
     for (const SlotInfo& s : g_slots)
-        if (groupOf(s.hash) == g && (hasSlot(s.hash) || g_everything)) out.push_back(s.hash);
+        if (groupOf(s.hash)==g && (full ? (hasSlot(s.hash) || g_everything) : everyday(s))) out.push_back(s.hash);
     for (uint32_t s : g_car.slots)  // a slot the game lists that vehicle_parts.txt doesn't know: Advanced
-        if (!g_slotIndex.count(s) && g == kAdvanced) out.push_back(s);
+        if (full && !g_slotIndex.count(s) && g == kAdvanced) out.push_back(s);
     return out;
 }
 
-void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
+void slotLinks(ui::Menu& m, std::vector<uint32_t> slots,bool full=false) {
     // Slots with parts the game lists first (in the Mod Shop's order), the rest after them.
     std::stable_sort(slots.begin(), slots.end(), [](uint32_t a, uint32_t b) { return !listed(a).empty() && listed(b).empty(); });
     for (uint32_t s : slots) {
@@ -632,8 +715,10 @@ void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
         const size_t n = listed(s).size();
         std::string desc = hasSlot(s) ? util::fmt(i18n::tr("%zu parts listed for this vehicle.").c_str(), n)
                                       : i18n::tr("This vehicle doesn't list this slot: parts go on with the game's add routine and may not show.");
-        m.link(slotName(s), g_slotPage, desc, [s] { g_slot = s; })
+        m.link(slotName(s), g_slotPage, desc, [s,full] { g_slot = s;g_fullSlot=full; })
             .val([cur] { return cur > 0 ? itemName(uint32_t(cur)) : cur == 0 ? i18n::tr("None") : std::string(); });
+        m.items.back().focusSlot=s;
+        m.items.back().fittedPart=cur>0?uint32_t(cur):0;
         if (!hasSlot(s)) m.exp();
     }
 }
@@ -642,9 +727,26 @@ void buildGroup(ui::Menu& m) {
     const Car& c = car(true);
     m.title = kGroups[g_group];
     if (!game::exists(c.v)) { m.info("Get in a vehicle", "The Mod Shop shows the vehicle you're in."); return; }
-    const std::vector<uint32_t> slots = groupSlots(g_group);
-    if (slots.empty()) m.info("Nothing here", "This vehicle has no slot of this kind (Show Every Slot lists the ones it doesn't have).");
-    slotLinks(m, slots);
+    const bool full=&m==&ui::get(g_fullGroup);
+    const auto slots=groupSlots(g_group,full);
+    if(slots.empty())m.info("No parts available","Reopen Modify in the current vehicle.");
+    slotLinks(m,slots,full);
+}
+
+void buildAdvanced(ui::Menu& m){
+    const Car& c=car(true);
+    if(!game::exists(c.v)){m.info("Get in a vehicle","Choose the vehicle you want to modify.");return;}
+    for(int g=0;g<kGroupCount;++g){
+        const auto n=groupSlots(g,true).size();
+        if(!n)continue;
+        m.link(g==kAdvanced?"Other Slots":kGroups[g],g_fullGroup,
+               "All slots, factory parts and alternate kits. Some items may not fit.",[g]{g_group=g;})
+            .val([n]{return countText(n);});
+        m.items.back().carGroup=true;
+    }
+    m.action("Full Upgrade","Fit the best listed performance parts.",fullUpgrade)
+     .action("Random Look","Randomize exterior parts, wheels and lighting.",randomLook)
+     .toggle("Show Every Slot",&g_everything,"Include slots from other vehicles in Advanced only.",[]{ui::refresh();}).exp();
 }
 
 void buildWheels(ui::Menu& m) {
@@ -662,15 +764,52 @@ void buildWheels(ui::Menu& m) {
             if (!game::exists(v)) return util::notify("Get in a vehicle first");
             for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
             util::notify("Tires fixed");
-        })
-        .toggle("Show Every Slot", &g_everything, "Also the wheel and tire slots this vehicle doesn't list (wheel size, camber, "
-                "width... on any car), and Every Part in the Game: the game's add routine puts them on without the shop's "
-                "check, so some may not show.", [] { ui::refresh(); })
-        .exp();
+        });
+}
+
+void buildArmour(ui::Menu& m) {
+    if (!game::exists(game::vehicle())) {
+        m.info("Get in a vehicle", "Armour goes on the vehicle you're in.");
+        return;
+    }
+    m.action("Full Armour", "Bulletproof glass, bulletproof tires, the strongest body armour (it also covers the engine) and "
+             "a protected fuel tank, on this vehicle.", [] {
+        fitArmour("Full Armour", {{kSlotWindows, kBulletproofGlass}, {kSlotTyreArmour, kBulletproofTyres},
+                                  {kSlotBodyArmour, kBodyArmour[3]}});
+        const Vehicle v = game::vehicle();
+        if (game::exists(v)) protectTank(v, true);
+    }).exp();
+    m.action("Bulletproof Glass", "The windows part with the game's bulletproof glass.",
+             [] { fitArmour("Bulletproof Glass", {{kSlotWindows, kBulletproofGlass}}); }).exp();
+    m.action("Bulletproof Tires", "The game's tire armour part.",
+             [] { fitArmour("Bulletproof Tires", {{kSlotTyreArmour, kBulletproofTyres}}); }).exp();
+    m.action("Body Armour", "The game's strongest body armour (part 4 of 5, damage factors 0 to 0.2). It also covers the chassis and the engine.",
+             [] { fitArmour("Body Armour", {{kSlotBodyArmour, kBodyArmour[3]}}); }).exp();
+    m.action("Protected Fuel Tank", "The fuel tank takes no damage and catches no fire (the game's own switches). "
+             "Holds while this vehicle exists: set it again after a load or for a new car.", [] {
+        const Vehicle v = needCar();
+        if (!v.valid()) return;
+        util::notify(protectTank(v, true) ? i18n::tr("Fuel tank protected").c_str() : i18n::tr("This game build doesn't have the fuel tank natives").c_str());
+    }).exp();
+    m.action("Remove Armour", "Restore stock glass, body and tires. Remove tank protection.", [] {
+        const Vehicle v=needCar();
+        if (!game::exists(v)) return;
+        protectTank(v,false);
+        const Stock* s=stockOf(v,false);
+        if (!s) return;
+        const auto parts=s->items;
+        beginBatch("Remove Armour");
+        for (auto slot:{kSlotBodyArmour,kSlotTyreArmour,kSlotWindows}){
+            const auto part=parts.find(slot);
+            if(part!=parts.end()) fit(v,slot,part->second,true);
+        }
+        endBatch();
+    }).exp();
 }
 
 void buildRoot(ui::Menu& m) {
     load();
+    m.title=i18n::tr("Modify");
     const Car& c = car(true);
     if (!game::exists(c.v)) {
         m.info("Get in a vehicle", "The Mod Shop changes the vehicle you're in: every slot it has and every part the game lists "
@@ -680,32 +819,25 @@ void buildRoot(ui::Menu& m) {
     if (g_missing)
         m.info("vehicle_parts.txt is missing", "Copy Kerosene's whole data folder into mods\\Kerosene (not only Kerosene.asi): "
                "without it the Mod Shop can't name or group the parts.");
-    m.info(carName(), c.readable ? util::fmt(i18n::tr("%zu slots read from the game.").c_str(), c.slots.size())
-                                 : i18n::tr("Limited part data. Only confirmed changes are saved."));
+    if(c.readable)m.title+="   /   "+carName();
+    else m.info(carName(),"Limited part data. See Advanced for more options.");
+    static const char* descriptions[]={
+        "Engine, transmission, suspension and brakes.","Bumpers, hood, skirts, spoiler and exhaust.",
+        "Rims, tires, sizing and brakes.","Paint finishes, trim and liveries.","Headlights, tint and accents.",
+        "Glass, seats, steering wheel and interior trim.","","Plate style and lettering."
+    };
+    for(int g:{0,1,kWheels,3,4,5,7}){
+        const auto n=groupSlots(g).size();
+        if(!n && g!=kWheels)continue;
+        m.link(kGroups[g],g==kWheels?g_wheels:g_groupPage,descriptions[g],[g]{g_group=g;})
+            .val([n]{return countText(n);});
+        m.items.back().carGroup=true;
+    }
+    m.link("Armour",g_armour,"Glass, tires, body and fuel tank.");
+    m.link("Advanced",g_advanced,"All slots, alternate kits, special vehicles and experimental parts.");
     vsaved::favoriteRow(m);
     m.link("Favorite Vehicles",vsaved::favoriteMenu(),"Browse saved builds or remove a favorite.");
-    m.action("Full Upgrade", "The best engine, brakes, gearbox, suspension, intake and engine parts the game lists for this "
-             "vehicle (the highest stage or level by name). The looks stay as they are.", [] { fullUpgrade(); })
-        .action("Back to Stock", "Puts back every part Kerosene changed on this vehicle (the last six vehicles you changed).",
-                [] { backToStock(); })
-        .action("Random Look", "A random part the game lists in every body, rim, tire, livery and light slot. Again for another "
-                "look; Back to Stock undoes it.", [] { randomLook(); });
-    for (int g = 0; g < kGroupCount; ++g) {
-        size_t n = 0;
-        for (uint32_t s : c.slots) n += groupOf(s) == g ? 1 : 0;
-        if (!n && !g_everything) continue;
-        if (g == kWheels) {
-            m.link(kGroups[g], g_wheels, "Rims, tires, wheel and rim size, width, camber, track width, offset, ride height, "
-                   "tire grip, sidewall and tread, brake discs and calipers; Bulletproof Tires.")
-                .val([n] { return countText(n); });
-            continue;
-        }
-        m.link(kGroups[g], g_groupPage, util::fmt(i18n::tr("%zu slots on this vehicle.").c_str(), n), [g] { g_group = g; })
-            .val([n] { return countText(n); });
-    }
-    m.toggle("Show Every Slot", &g_everything, "Also the slots this vehicle doesn't list, so any part can go on any car: "
-             "the game's add routine puts them on without the shop's check, so some may not show.", [] { ui::refresh(); })
-        .exp();
+    m.action("Back to Stock","Restore original parts changed in this workshop.",backToStock);
 }
 }  // namespace
 
@@ -776,19 +908,26 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool reme
     }
     util::log("mod shop: %s %s: %08llX -> %08X (%s)", slotName(slot).c_str(), item ? partName(item).c_str() : "off",
               (unsigned long long)(cur < 0 ? 0 : cur), item, added ? "the game's add" : item ? "fit native" : "removed");
-    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch, remember});
+    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch, remember, cur>0?uint32_t(cur):0, game::modelOf(v)});
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
 }
 
 int buildMenu() {
     if (g_root >= 0) return g_root;
-    g_root = ui::create("Modify in Store", "vehicle_shop");
-    g_groupPage = ui::create("Modify in Store", "vehicle_shop");
+    g_root = ui::create("Modify", "vehicle_shop");
+    g_groupPage = ui::create("Modify", "vehicle_shop");
+    g_advanced=ui::create("Advanced","vehicle_shop_advanced");
+    g_fullGroup=ui::create("All Slots","vehicle_shop_slots");
+    ui::get(g_advanced).remember=ui::get(g_fullGroup).remember=false;
+    ui::get(g_advanced).rebuild=[](ui::Menu& m){shopPage(m,buildAdvanced);};
+    ui::get(g_fullGroup).rebuild=[](ui::Menu& m){shopPage(m,buildGroup);};
     g_slotPage = ui::create("Slot", "vehicle_shop");
     g_moreParts = ui::create("Parts for This Vehicle", "vehicle_shop");
     g_everyPart = ui::create("Every Part in the Game", "vehicle_shop");
     g_wheels = ui::create("Wheels & Tires", "vehicle_wheels");
+    g_armour = ui::create("Armour", "vehicle_shop");
+    ui::get(g_armour).rebuild = buildArmour;
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
     ui::get(g_root).rebuild = [](ui::Menu& m){shopPage(m,buildRoot);};
@@ -805,7 +944,13 @@ int wheelsMenu() {
     return g_wheels;
 }
 
+void listedOption(ui::Menu& menu,uint32_t slot,uint32_t part){
+    partRow(menu,slot,part,false,"Arrows to preview. Enter to fit. Back to cancel.");
+}
+void endPreview(){bay::leave();}
+bool inspecting(){return bay::cam>=0 && bay::rendered;}
 void tick(double now) {
+    bay::tick(now);
     if (g_catalogState == 1) {  // the catalog by the game's slot native, a thousand a frame
         for (int k = 0; k < 1000 && g_classifyAt < g_catalog.size(); ++k, ++g_classifyAt) {
             const uint32_t h = g_catalog[g_classifyAt].hash;
@@ -822,7 +967,7 @@ void tick(double now) {
     for (size_t i = 0; i < g_pending.size();) {
         Pending& p = g_pending[i];
         if (now < p.at) { ++i; continue; }
-        if (!game::exists(p.v)) {
+        if (!game::exists(p.v) || (p.model && game::modelOf(p.v)!=p.model)) {
             finish(p.batch, false);
             g_pending.erase(g_pending.begin() + long(i));
             continue;
@@ -838,6 +983,9 @@ void tick(double now) {
             continue;
         }
         if (!took) {
+            // A refused fit can leave the old slot empty. Don't overwrite a
+            // different part installed in the meantime, or save a refusal.
+            if(p.item && p.previous && got==0)nativeFit(p.v,p.previous);
             util::log("mod shop: %s: %s (%08X) didn't show in its slot (it holds %08llX)", slotName(p.slot).c_str(),
                       partName(p.item).c_str(), p.item, (unsigned long long)got);
             if (!p.batch && !g_saidRefused) {
@@ -854,11 +1002,11 @@ void tick(double now) {
     // One capture after the last result of a batch, never during restoration.
     for(size_t i=0;i<dirty.size();) {
         auto car=dirty[i];
-        if(std::any_of(g_pending.begin(),g_pending.end(),[&](const Pending& p){return p.v==car;})) {++i;continue;}
+        if(bay::sample.v==car || std::any_of(g_pending.begin(),g_pending.end(),[&](const Pending& p){return p.v==car;})) {++i;continue;}
         vsaved::shopChanged(car);
         if(ui::isOpen() && g_car.v==car && game::exists(car)) {
             const int page=ui::currentMenu();
-            if(page==g_root || page==g_groupPage || page==g_slotPage || page==g_moreParts ||
+            if(page==g_root || page==g_advanced || page==g_fullGroup || page==g_groupPage || page==g_slotPage || page==g_moreParts ||
                page==g_everyPart || page==g_wheels) {
                 // Re-read the swatch without re-sorting the catalog or moving the cursor.
                 decorateShop(ui::get(page));
@@ -876,3 +1024,9 @@ void tick(double now) {
 }
 
 }  // namespace vshop
+
+#include "mango_share.h"
+
+namespace vshop {
+bool known(uint32_t slot,uint32_t id){load();return (!slot||g_slotIndex.count(slot))&&(!id||g_parts.count(id));}
+}

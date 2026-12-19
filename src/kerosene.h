@@ -217,6 +217,13 @@ const std::vector<PaintItem>& paints();
 const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the closest colour for that slot, or null
 // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
 bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
+// KERS boost state on CVehiclePowertrainComponent (CVehicleECS_C12, 1.0.2.1 only): +0xB0 level, +0xB4 capacity,
+// +0xB8 active (mirrors nitrous at +0xA4/+0xA8/+0xAC; no script native exposes KERS on 1.0.2.1).
+struct KersState { float level = 0.f, capacity = 0.f; bool active = false; };
+bool kersAvailable();                                        // true on 1.0.2.1 when the C12 accessor matches (or simulator KERS is on)
+bool readKers(const Entity& veh, KersState* out);            // false off 1.0.2.1 or without a powertrain component
+bool setKersLevel(const Entity& veh, float normalized);      // sets level = clamped(0..1) * capacity when capacity > 0
+void simKers(bool on, float capacity, float level, bool active);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
@@ -226,6 +233,9 @@ void tick(double now);
 // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
 // the game lists for it, its other kits' parts and every part in the game; names from data\vehicle_parts.txt.
 namespace vshop {
+void endPreview();
+void listedOption(ui::Menu& menu,uint32_t slot,uint32_t part);
+bool inspecting();
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
 void tick(double now);
@@ -344,6 +354,7 @@ bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 namespace vehicles {
+void resetPerformance();
 int buildSpawner();
 int buildOptions();
 void tick(double now);
@@ -792,3 +803,83 @@ bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 int slot();
 }
+
+namespace sandbox { int buildMenu(); void tick(double now); void reset(); void recoverAfterReload(); }
+namespace spooner {
+int buildMenu();
+void tick(double now, float dt);  // after freecam::tick
+void drawHud();
+bool active();
+void off();                       // leave Spooner Mode now
+void recoverAfterReload();
+void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
+bool browserShown();              // 0.12.0: the object browser is open (Spooner Mode on, the menu closed)
+}
+
+namespace vengine {
+int build();
+void tick();
+void reset();
+void setRunning(Vehicle v, bool on);
+void repairOnly(Vehicle v);
+}
+
+namespace vwindows {
+int build();
+void tick();
+void reset();
+}
+
+
+namespace game {
+bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
+bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); 0.12.0, Spawn by Hash
+bool groundZ(Vector3 at, float* z);
+// What the last aimedPed() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
+struct AimInfo {
+    BOOL free = FALSE;
+    Entity freePed;
+    BOOL lock = FALSE;
+    Entity lockPed;
+    BOOL cone = FALSE;
+    Entity conePed;
+    Entity nearestPed;
+    float nearestDist = 60.f;                  // metres from the camera; cone range until a nearest ped is seen
+    float nearestAngle = 0.f;                  // degrees from the camera's forward direction
+    Entity ped;                                // the first valid ped in the chain
+    int how = 0;
+};
+Entity aimedEntity();                          // what the player is free-aiming at (any entity)
+Entity aimedPed(int* how, bool cone);          // a ped: free aim, then lock-on, then (cone) a narrow cone; #90
+const AimInfo& lastAim();                      // diagnostics from the last aimedPed() probe
+bool rotUnitsKnown();                          // learnRotationUnits has decided (until then rotIsDegrees guesses degrees)
+}
+namespace weapons {
+bool longGun(uint32_t weapon);                     // carried as a long gun (rifle, shotgun, SMG...), not a handgun
+bool equip(const Ped& p, uint32_t weapon);         // worker fiber: into p's hands, waiting until it's there (false: it isn't)
+bool clearGuns(const Ped& p);                      // worker fiber: every gun on p's body taken off (no drops); false: some stayed
+}
+namespace vehicles {void bodyBounds(const Vehicle& v,Vector3& lo,Vector3& hi);}
+namespace player {inline bool isRidingBike(const Ped& p){return PED::IS_PED_ON_ANY_BIKE(p)!=FALSE;}}
+namespace vspawn {bool object(uint64_t,Vector3,Object*,std::string*);bool lastTimedOut();}
+
+namespace vspawn {bool giveItemRawTo(const Ped&,const uint64_t*,uint32_t,uint64_t,uint64_t,uint64_t,std::string*);}
+namespace mx {
+int quickMenu(); int workshop(); int driveMenu(); int crewMenu(); int closet(); int challenges();
+
+void tick(double); void reset(); void driveTick(double); void driveReset(); void funTick(double); void funReset();
+void addFun(int); void crewTick(double); void crewReset();
+void workshopTick(double);
+}
+namespace vsaved {int personal(); void serviceTick(double);void serviceReset();}
+namespace spooner {int scenes();void sceneTick(double);void sceneStop();}
+namespace freecam {int tracks();void trackTick(double);void trackStop();}
+namespace vehicles {void matching(ui::Menu&,const std::string&);}
+namespace peds {void matching(ui::Menu&,const std::string&);}
+namespace anims {void matching(ui::Menu&,const std::string&);}
+namespace weapons {void matching(ui::Menu&,const std::string&);}
+
+
+namespace anims {void lastOn(const Ped&);}
+
+namespace bodyguards {uint64_t driverModel(int index);}

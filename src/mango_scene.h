@@ -1,5 +1,6 @@
 #pragma once
 #include "mango_studio.h"
+#include "mango_inspect.h"
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -13,6 +14,7 @@ using mango_studio::Pixel;
 using mango_studio::channel;
 using mango_studio::sat;
 constexpr int W=800, H=440, N=W*H, angles=36, zooms=4;
+constexpr int inspectionAngles=2*angles;
 struct Header {
     char magic[4];
     uint32_t room;
@@ -118,11 +120,11 @@ inline std::vector<Pixel> room(bool air) {
     }
     return image;
 }
-inline void soften(std::vector<float>& src,std::vector<float>& tmp,int radius) {
+inline void soften(std::vector<float>& src,std::vector<float>& tmp,int radius,int width=W,int height=H) {
     const float inv=1.f/(2*radius+1);
     for(int pass=0;pass<2;pass++) {
-        const int pitch=pass?1:W, step=pass?W:1, len=pass?H:W;
-        for(int i=0;i<(pass?W:H);i++){
+        const int pitch=pass?1:width, step=pass?width:1, len=pass?height:width;
+        for(int i=0;i<(pass?width:height);i++){
             int base=i*pitch;
             float sum=0;
             for(int j=0;j<len+radius;j++){
@@ -187,14 +189,73 @@ inline void backdrop(std::vector<Pixel>& output,const std::vector<Pixel>& plate,
         }
     }
 }
+// Distinct from legacy page-key angles. The three-digit file views stay
+// backwards compatible. Encode a two-axis turntable in a bounded pose grid.
+struct Turn {
+    static constexpr int fine=50000;
+    static constexpr int first=1000,steps=360,limit=65,end=first+steps*(2*limit+1);
+    static_assert(end<fine && end+fine<100000);
+    float a=1,b=0,pitch=0;
+    explicit Turn(int id){
+        if(id<first || id>=end)return;
+        id-=first;
+        constexpr float step=6.283185307f/steps;
+        a=std::cos((id%steps)*step);b=std::sin((id%steps)*step);
+        pitch=(id/steps-limit)*step;
+    }
+    void apply(float& x,float& y)const{
+        float right=x*a-y*b;
+        y=x*b+y*a;x=right;
+    }
+};
+struct Drag {
+    float horizontal=0,vertical=0,vx=0,vy=0;
+    int x=0,y=0;
+    bool held=false,turned=false;
+    void stop(){vx=vy=0;held=false;}
+    void spin(float dx,float dy){
+        horizontal=std::remainder(horizontal+dx,360.f);
+        vertical=std::clamp(vertical+dy,-float(Turn::limit),float(Turn::limit));
+        if(std::abs(vertical)>=Turn::limit)vy=0;
+        turned=true;
+    }
+    void move(bool pressed,int u,int v,int height,float seconds=1.f/60){
+        // Pixel motion is direct. Estimate release speed over ~40 ms. Integrate
+        // exponential drag analytically so throws match at 30, 60 and 120 Hz.
+        const float dt=std::clamp(seconds,.001f,.10f);
+        if(pressed && !held)vx=vy=0;
+        else if(pressed && height>0){
+            float dx=float(u-x)*248.f/height,dy=float(v-y)*168.f/height;
+            float weight=1-std::exp(-dt*27.f);
+            vx+=weight*(std::clamp(dx/dt,-420.f,420.f)-vx);
+            vy+=weight*(std::clamp(dy/dt,-255.f,255.f)-vy);
+            if(dx||dy)spin(dx,dy);
+        }else if(std::abs(vx)+std::abs(vy)>2.f){
+            const float fall=std::exp(-12.f*dt);
+            spin(vx*(1-fall)/12.f,vy*(1-fall)/12.f);
+            vx*=fall;vy*=fall;
+        }else vx=vy=0;
+        x=u;y=v;held=pressed;
+    }
+    int pose(int fallback)const{
+        if(!turned)return fallback;
+        return Turn::first+(Turn::limit+int(std::round(vertical)))*Turn::steps+
+            (int(std::round(horizontal))+Turn::steps)%Turn::steps;
+    }
+};
+#include "mango_finish.inc"
+#include "mango_inspect_mesh.inc"
 struct Model {
+    bool triangles=false,highDetail=false;
     FlightCamera fitted{};
     Header h{};
     std::vector<unsigned char> data;
+    Coatings coat;
     std::wstring key;
+    std::vector<mango_inspect::Anchor> anchors;
     bool load(const std::wstring& path) {
         if(path==key && !data.empty())return true;
-        key.clear();
+        key.clear();anchors.clear();triangles=highDetail=false;coat={};
         std::ifstream in(path,std::ios::binary);
         if(!header(in,h))return false;
         data.resize(size_t(h.count)*stride);
@@ -203,31 +264,50 @@ struct Model {
         key=path;
         return true;
     }
-    bool project(int view,std::vector<Pixel>& output,const std::vector<Pixel>* plate=nullptr) const {
-        if(view<0 || view>=angles*zooms || key.empty())return false;
+    bool project(int view,std::vector<Pixel>& output,const std::vector<Pixel>* plate=nullptr,
+                 std::vector<mango_inspect::Point>* pins=nullptr) const {
+        if(pins)pins->clear();
+        const bool fine=view>=Turn::fine;
+        if(fine)view-=Turn::fine;
+        const bool drag=view>=Turn::first && view<Turn::end;
+        if(view<0 || (view>=angles*zooms && !drag) || key.empty())return false;
+        const Turn turn(view);
         const bool air=h.room==1;
         const float span=h.span(), floor=-h.y*.5f/span;
-        const int stop=view/angles;
+        const bool inspectGun=!air && key.find(L"\\kit_")!=key.npos;
+        const bool floating=inspectGun && key.find(L"\\kit_-")!=key.npos;
+        if((drag || fine) && !floating)return false;
+        // Render directly at the display resolution after the player stops
+        // moving the model. The same pose and normalized anchors are reused.
+        const int resolution=fine && triangles?2:1;
+        const int W=mango_scene::W*resolution,H=mango_scene::H*resolution,N=W*H;
+        const int stop=floating?0:view/angles;
         const bool compare=stop==zooms-1;
         const float zoom[]={1.f,1.26f,1.64f,1.f};
-        const float yaw=(air?-2.40f:-.18f)+(view%angles)*(6.2831853f/angles);
+        const int steps=floating?inspectionAngles:angles;
+        const float yaw=(air?-2.40f:inspectGun?0.f:-.18f)+(drag?0:view%steps)*(6.2831853f/steps);
         const float c=std::cos(yaw),s=std::sin(yaw);
         FlightCamera camera=air && compare ? FlightCamera::compare(h) : fitted;
         camera.focal*=zoom[stop];
-        const float ct=air?camera.ct:std::cos(1.13f),st=air?camera.st:std::sin(1.13f);
+        const float tilt=inspectGun?1.50f+turn.pitch:1.13f;
+        const float ct=air?camera.ct:std::cos(tilt),st=air?camera.st:std::sin(tilt);
         float scale=camera.focal/camera.eye, cx=0,cy=0;
         if(!air) {
             float minX=2,maxX=-2,minY=2,maxY=-2;
             for(uint32_t i=0;i<h.count;i++) {
                 Sample p{};std::memcpy(&p,data.data()+size_t(i)*stride,stride);
-                float a=(p.x*c-p.z*s)/60000.f,b=((p.x*s+p.z*c)*st-p.y*ct)/60000.f;
+                float vx=p.x,vy=p.y;
+                turn.apply(vx,vy);
+                float a=(vx*c-p.z*s)/60000.f,b=((vx*s+p.z*c)*st-vy*ct)/60000.f;
                 minX=std::min(minX,a);maxX=std::max(maxX,a);
                 minY=std::min(minY,b);maxY=std::max(maxY,b);
             }
-            scale=compare ? 200.f*span : std::min({596.f/std::max(.01f,maxX-minX),
+            scale=compare ? 200.f*span : std::min({(inspectGun?705.f:596.f)/std::max(.01f,maxX-minX),
                   235.f/std::max(.01f,maxY-minY),995.f})*zoom[stop];
+            if(drag)scale=std::min(scale,std::min(705.f*span/h.x,235.f*span/h.z));
+            scale*=resolution;
             cx=W*.5f-scale*(minX+maxX)*.5f;
-            cy=231.f-scale*(minY+maxY)*.5f;
+            cy=(floating?H*.5f:231.f)-scale*(minY+maxY)*.5f;
         }
         const int fixedSize=std::clamp(int(std::ceil(scale*1.29f/h.density)),2,5);
         const float groundStart=wideBay(h,view)?206.f:191.f;
@@ -236,19 +316,38 @@ struct Model {
         else if (air) {
             static const auto fallback=room(true);
             output=fallback;
+        } else if(floating) {
+            output.assign(N,Pixel{0,0,0,0});
+        } else if(inspectGun) {
+            output.resize(N);
+            for(int y=0;y<H;++y)for(int x=0;x<W;++x){
+                float k=fall((x-397)/326.f)*fall((y-217)/178.f);
+                float line=(x%40==0 || y%40==0)?4.f:0.f;
+                output[y*W+x]=Color{18+33*k+line,23+36*k+line,28+41*k+line}.pixel();
+            }
         } else {
             static const auto counterImage=room(false);
             output=counterImage;
         }
-        std::vector<float> z(N,-4.f),shadow(N),contact(N),tmp(N);
-        std::vector<uint32_t> visible(N);
+        // Only the diffuse silhouette shadow needs filtering in the free
+        // viewer. Blur it on a half-size plane and interpolate at composite.
+        const bool reduced=floating && triangles;
+        const int sw=reduced?W/2:W,sh=reduced?H/2:H;
+        std::vector<float> z(N,-4.f),shadow(sw*sh),contact(reduced?0:N),tmp(sw*sh);
+        std::vector<uint32_t> visible(triangles?0:N);
         // Mirror samples across the actual floor. Only the points close
         // to the concrete contribute to its diffuse, low-contrast reflection.
         std::vector<float> bounce(air?N:0);
         const float k=scale/60000.f;
-        for(uint32_t i=0;i<h.count;i++) {
+        std::vector<Sample> surfaces;
+        std::vector<uint8_t> coverage;
+        if(triangles)
+            inspectMesh(data,coat,cx,cy,k,c,s,ct,st,z,surfaces,coverage,air?&camera:nullptr,turn,floating?resolution:0);
+        // Keep contact and cast shadows, using mesh vertices as shadow taps.
+        if(!triangles || !floating)for(uint32_t i=0;i<h.count;i++) {
             Sample p{};std::memcpy(&p,data.data()+size_t(i)*stride,stride);
-            float right=p.x*c-p.z*s, nearZ=p.x*s+p.z*c;
+            float vx=p.x,vy=p.y;turn.apply(vx,vy);
+            float right=vx*c-p.z*s, nearZ=vx*s+p.z*c;
             float px,py,depth,dist;
             int sx,sy,ax,ay,size=fixedSize;
             if(air) {
@@ -272,8 +371,8 @@ struct Model {
                     }
                 }
             } else {
-                px=cx+right*k;py=cy+(nearZ*st-p.y*ct)*k;
-                depth=(nearZ*ct+p.y*st)/60000.f;
+                px=cx+right*k;py=cy+(nearZ*st-vy*ct)*k;
+                depth=(nearZ*ct+vy*st)/60000.f;
                 dist=std::max(0.f,p.y*k-floor*scale);
                 sx=int(px+dist*.43f);sy=int(py+dist*(ct+st*.32f));
                 ax=int(px);ay=int(py+dist*ct);
@@ -286,6 +385,7 @@ struct Model {
                 int j=ay*W+ax;
                 contact[j]=std::max(contact[j],fall(dist/(air?23.f:17.f)));
             }
+            if(triangles)continue;
             int x0=int(px)-size/2,y0=int(py)-size/2;
             if(x0<0 || x0>W-size || y0<0 || y0>H-size)continue;
             for(int dy=0;dy<size;dy++)for(int dx=0;dx<size;dx++){
@@ -293,11 +393,35 @@ struct Model {
                 if(depth>z[j]){z[j]=depth;visible[j]=i;}
             }
         }
-        soften(shadow,tmp,air?12:5); soften(shadow,tmp,air?9:4);
-        soften(contact,tmp,4);soften(contact,tmp,3);
+        if(reduced){
+            for(int y=0;y<sh;++y)for(int x=0;x<sw;++x){
+                int j=2*(y*W+x);
+                shadow[y*sw+x]=.25f*((z[j]>-3)+(z[j+1]>-3)+(z[j+W]>-3)+(z[j+W+1]>-3));
+            }
+            for(int i=0;i<2;++i)soften(shadow,tmp,3*resolution,sw,sh);
+        }else if(floating){
+            // A soft contact edge belongs to the silhouette. No opaque
+            // backdrop or floor reflection in the hand-held inspection view.
+            for(int j=0;j<N;++j)shadow[j]=coverage.empty()?(z[j]>-3?1.f:0.f):coverage[j]*.25f;
+            for(int i=0;i<2;++i)soften(shadow,tmp,6*resolution,W,H);
+        }else{
+            soften(shadow,tmp,air?12:5); soften(shadow,tmp,air?9:4);
+            soften(contact,tmp,4);soften(contact,tmp,3);
+        }
         if(air)soften(bounce,tmp,7);
         for(int j=0;j<N;j++) {
             if(z[j]<-3){
+                if(floating){
+                    if(j>=6*resolution*W){
+                        const int q=j-6*resolution*W;
+                        if(reduced){
+                            int x=q%W,y=q/W,a=(y/2)*sw+x/2;
+                            int dx=(x&1) && x+1<W,dy=((y&1) && y+1<H)?sw:0;
+                            output[j].a=uint8_t(38.5f*(shadow[a]+shadow[a+dx]+shadow[a+dy]+shadow[a+dx+dy]));
+                        }else output[j].a=uint8_t(154*sat(shadow[q]));
+                    }
+                    continue;
+                }
                 Pixel p=output[j];
                 float shade=1.f-.63f*shadow[j]-.8f*contact[j];
                 if(air) {
@@ -307,9 +431,12 @@ struct Model {
                 output[j]=(Color{float(p.r),float(p.g),float(p.b)}*std::max(.085f,shade)).pixel();
                 continue;
             }
-            Sample p{};std::memcpy(&p,data.data()+size_t(visible[j])*stride,stride);
-            float nx=(p.nx*c-p.nz*s)/127.f,n=(p.nx*s+p.nz*c)/127.f;
-            float ny=n*st-p.ny*ct/127.f,nz=n*ct+p.ny*st/127.f;
+            Sample p{};
+            if(!surfaces.empty())p=surfaces[j];
+            else std::memcpy(&p,data.data()+size_t(visible[j])*stride,stride);
+            float vx=p.nx,vy=p.ny;turn.apply(vx,vy);
+            float nx=(vx*c-p.nz*s)/127.f,n=(vx*s+p.nz*c)/127.f;
+            float ny=n*st-vy*ct/127.f,nz=n*ct+vy*st/127.f;
             if(nz<0) {nx=-nx;ny=-ny;nz=-nz;}
             float diffuse=sat(-.52f*nx-.73f*ny+.46f*nz);
             float cool=sat(.76f*nx-.62f*ny+.18f*nz);
@@ -321,13 +448,17 @@ struct Model {
             float spec=sat(-.31f*nx-.44f*ny+.84f*nz);
             spec=sq(sq(sq(sq(sq(spec)))));
             float occlusion=1;
-            for(int d:{4,13,4*W,13*W})for(int off:{-d,d})
+            for(int d:{4*resolution,13*resolution,4*resolution*W,13*resolution*W})for(int off:{-d,d})
                 if(j+off>=0 && j+off<N && (z[j+off]-z[j])*scale>(d%W?d:d/W)*1.28f)occlusion-=.043f;
             float sheen=gloss*(spec*.75f+strip*(air?.59f:.23f))+.09f*rim;
             Color base{float(p.r),float(p.g),float(p.b)};
             Color color=base*(.48f+diffuse*.74f+cool*.26f)+
                 Color{238,157,72}*(warm*(.22f+.4f*gloss))+
                 Color{174,222,255}*(sheen+.11f*sq(cool));
+            if(floating){
+                // Soft studio lighting keeps dark finishes readable on night scenes.
+                color=color*1.08f+Color{146,178,205}*(.055f+.23f*rim+.095f*strip);
+            }
             if (air) {
                 // Soft daylight from the high windows at left, warm glancing
                 // highlights on the upper surfaces, darker undersides.
@@ -338,18 +469,100 @@ struct Model {
                     Color{255,201,146}*(.26f*warm+.14f*sq(sky)*gloss)+
                     Color{203,221,238}*(reflection+.082f*rim+.075f*sq(cool));
             }
+            const float alpha=coverage.empty()?1.f:coverage[j]*.25f;
+            if(air && triangles){
+                const float sky=sat(-.68f*nx-.69f*ny+.24f*nz),top=sat(-.95f*ny+.30f*nz);
+                // Softbox ribbons and sky reflection on the clear coat. The
+                // narrow rim belongs to paint and glass, not rubber or fabric.
+                float horizon=fall((ry-.27f-.08f*nx)*24.f);
+                float softbox=fall((ry+.13f-.26f*nx)*12.f);
+                float panel=fall((nx+.56f*ny-.35f)*26.f);
+                const bool window=p.gloss==249;
+                const float fresnel=.12f+.88f*sq(1-sat(nz));
+                color=base*(.29f+sky*.68f+top*.24f+cool*.26f)+
+                    Color{255,217,182}*(.19f*warm+gloss*(.24f*panel+.12f*sq(sky)))+
+                    Color{211,232,255}*(gloss*(spec*.53f+strip*.43f+horizon*.28f+softbox*.16f+fresnel*.42f)+.048f*rim);
+                if(window){
+                    color=base*(.29f-.19f*rim)+Color{12,23,36}+
+                        Color{149,182,214}*(.04f+fresnel*.36f+strip*.34f+.16f*sat(ry)+.11f*panel);
+                }else if(p.gloss==248){
+                    color=base*(.69f-.4f*rim)+Color{201,222,239}*(.045f+.27f*fresnel+.33f*strip+.28f*panel+.19f*spec);
+                }else if(p.gloss==202){
+                    // Two broad studio cards, a dark horizon and clear coat.
+                    const float band=fall((ry-.57f+.13f*nx)*6.f);
+                    const float floorCard=fall((ry+.59f-.11f*nx)*6.f);
+                    color=base*(.26f+sky*.59f+top*.24f+cool*.26f+.12f*warm-.07f*floorCard)+
+                        Color{255,220,192}*(.13f*warm+.14f*panel+.09f*spec)+
+                        Color{210,231,255}*(.15f*band+.31f*strip+.12f*horizon+.12f*softbox+.38f*fresnel+.07f*floorCard);
+                }
+            }
+            if(triangles && !air){
+                // Short shadows between adjacent metal pieces. Let the
+                // finish carry detail without losing the underlying shape.
+                for(int d:{2*resolution,6*resolution,2*resolution*W,6*resolution*W})for(int off:{-d,d})
+                    if(j+off>=0 && j+off<N && z[j+off]>z[j]+.007f)occlusion-=.026f;
+                color=color*.93f+Color{215,226,240}*(gloss*(.2f*strip+.08f*fall(ny*15.f)));
+                if(!coat.maps.empty()){
+                    // Short, neutral reflections on brushed metal and much
+                    // softer light on the rubber grip and black polymer.
+                    float soft=fall((ry-.22f-.13f*nx)*6.f);
+                    float edge=fall((ry+.60f-.16f*nx)*18.f);
+                    color=color*.88f+Color{241,233,218}*(gloss*(.22f*soft+.32f*edge+.24f*rim));
+                }
+            }
+            if(alpha<1 && !floating){
+                Pixel bg=output[j];
+                output[j]=(color*(occlusion*alpha)+Color{float(bg.r),float(bg.g),float(bg.b)}*(1-alpha)).pixel();
+                continue;
+            }
             output[j]=(color*occlusion).pixel();
+            if(alpha<1){
+                auto& q=output[j];
+                q.a=uint8_t(std::ceil(255*alpha));
+                q.b=uint8_t(q.b*alpha);q.g=uint8_t(q.g*alpha);q.r=uint8_t(q.r*alpha);
+            }
         }
-        // Blend isolated bright samples on edges without smearing panel detail.
-        for(int j=W+1;j<N-W-1;++j) {
+        // The triangle view has already resolved its subpixel coverage.
+        if(surfaces.empty())for(int j=W+1;j<N-W-1;++j) {
             if(z[j]<-3)continue;
             const auto& p=output[j];
             const Pixel a=output[j-1],b=output[j+1],d=output[j-W],e=output[j+W];
+            if(floating && (a.a<255 || b.a<255 || d.a<255 || e.a<255)){
+                // Keep filtered RGB premultiplied at the silhouette.
+                output[j]={uint8_t((4*p.b+a.b+b.b+d.b+e.b)/8),
+                           uint8_t((4*p.g+a.g+b.g+d.g+e.g)/8),
+                           uint8_t((4*p.r+a.r+b.r+d.r+e.r)/8),
+                           uint8_t((4*p.a+a.a+b.a+d.a+e.a)/8)};
+                continue;
+            }
             int l=(a.g+b.g+d.g+e.g)/4;
             if(std::abs(l-p.g)<52)continue;
             output[j]={uint8_t((4*p.b+a.b+b.b+d.b+e.b)/8),
                        uint8_t((4*p.g+a.g+b.g+d.g+e.g)/8),
                        uint8_t((4*p.r+a.r+b.r+d.r+e.r)/8),255};
+        }
+        if(floating && pins){
+            // Use the very same pose and framing as the projected samples.
+            // Empty mounts sometimes sit a few pixels off the body. Snap to
+            // its nearest visible surface, never to an unrelated screen point.
+            for(const auto& a:anchors){
+                float vx=a.x,vy=a.y;turn.apply(vx,vy);
+                float x=cx+(vx*c-a.z*s)*scale;
+                float y=cy+((vx*s+a.z*c)*st-vy*ct)*scale;
+                if(!std::isfinite(x) || !std::isfinite(y) || x<0 || y<0 || x>=W || y>=H)continue;
+                int bx=-1,by=-1;
+                const int radius=26*resolution;
+                float best=float(radius*radius);
+                for(int r=0;r<=radius && r*r<=best+2;++r){
+                    for(int v=std::max(0,int(y)-r);v<=std::min(H-1,int(y)+r);++v)
+                        for(int u=std::max(0,int(x)-r);u<=std::min(W-1,int(x)+r);++u){
+                            if(std::max(std::abs(v-int(y)),std::abs(u-int(x)))!=r || z[v*W+u]<-3)continue;
+                            float d=sq(u-x)+sq(v-y);
+                            if(d<best){bx=u;by=v;best=d;}
+                        }
+                }
+                if(bx>=0)pins->push_back({a.slot,(bx+.5f)/W,(by+.5f)/H});
+            }
         }
         return true;
     }

@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.16
+# Mango Menu 1.1.0-beta.17
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -22,9 +22,20 @@ mods/
 
 ## Upgrading from an earlier beta
 
-Close the game and back up your mod folder. Replace both `mods/MangoMenu.asi` and `mods/ViceHook.dll` from the same ZIP. Keep your existing `mods/MangoMenu/settings.ini` and gallery. You can remove the unused `mods/MangoMenu/MangoUpdate.exe` left over from older versions.
+Close the game and back up your existing mods folder and story saves. Replace **both** `mods/MangoMenu.asi` and `mods/ViceHook.dll` with the pair in the same ZIP. Merge the packaged `mods/MangoMenu/` resources, including `objects.txt`, into your existing folder. Keep your personal `settings.ini`, gallery, presets, scenes and other saved data. You can remove the unused `MangoUpdate.exe` left by earlier betas.
+
+To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 17
+
+* **Quick Access**. Search with **Ctrl + F** and pin an action with **Ctrl + P**. Close F11, hold **Alt + X**, choose a favorite with the arrows and release to run it. Undo applies to supported settings only.
+* **Loadouts**. Manage cars, guns and accessory presets. Save outfits in **Outfit Studio**. Share data packs from **Workshop**.
+* **Vehicles**. Park a favorite in **Personal Garage**. Under **Driving → Time Trial**, set start and finish points at least 25 m apart and try **Race Ghost**.
+* **World → Squad & Convoy**. Deploy guards, set a waypoint for a personal driver or get in the lead vehicle and select **Send Convoy**. Escort navigation is experimental. Drivers can lose formation away from roads, including on runways. Try **Update Orders** or dismiss the vehicles.
+* **World → Mango Creator**. Open **Scene Editor** to place objects and use **Scene Library** to save them. In detached free camera, add at least two positions under **Camera Tracks**, then select **Play**.
+* **FUN**. Try **Chaos Mode**, **Sandbox** and **Challenges**. EA Mod and Mobile Ads are jokes with no real payments. Use **Stop All** to end effects.
 
 ## GitHub updates
 
@@ -112,13 +123,13 @@ Open **Player → Physique** as Jason or Lucia. Check the character name in the 
 * **Fine Tune** adjusts chest, arms, core, back, hips and legs separately. A global slider replaces the corresponding regional values. **Reset Physique** restores muscle and fat while keeping your face, clothing and other settings. Keep **MangoMenu/bodyshape.ini** when upgrading.
 * **Strength**, **Stamina**, **Melee Stamina** and **Grit** edit game ranks for the active character. The menu reads each change back. Keep a separate save because the game may retain these changes. **Restore Ranks** undoes this session’s changes on the same character while leaving ranks that have since changed in game alone. It cannot restore a previous session or a different character instance.
 
-## Modify in Store
+## Workshops
 
 ### Weapons
 
 * In **Weapons → Modify in Store** choose **Equipped Weapon** or a model. You can also press **Right** on a weapon under **Give Weapons**.
-* Mango asks the game for compatible parts. Select a row to toggle a part in your draft. If only a part ID is available, press **Right** on it to set a local name. A named optic, suppressor, magazine or light can change the illustrated model. The real appearance depends on the equipped weapon.
-* **Apply & Inspect** equips the weapon and checks the fitted parts. Equipping can replace a carried weapon. Turn on **Live Inspect** for immediate changes to that equipped weapon. It starts off each time you open the workbench. **Read Equipped** replaces the draft with the currently fitted parts. **Clear Selection** removes them immediately only in live mode.
+* Select a part with **↑ / ↓**. Use **← / →** to preview or **Enter** to browse choices. Drag with the left mouse button to rotate or the right button to pan. Zoom with the wheel and reset with **Tab**.
+* Choose **Apply** to equip the draft. Equipping can replace a carried weapon. Open **Tools** with **Space** to manage the setup.
 * **Save As...** creates a named preset. **Add to Favorites** saves the current selection and stars it. From **Accessory Presets** or **Favorite Presets**, press **Enter** to equip or **Right** to edit, update, unstar or delete. Use **Mod All Weapons** to reuse a setup across models. **Loadouts** controls your inventory.
 * Unsupported weapons show **No accessories**. An incompatible combination may be rejected. Mango checks the result and tries to put the previous parts back if application fails.
 
@@ -137,7 +148,7 @@ Automatic matching uses identical component IDs first. If two IDs differ, name t
 ### Vehicles
 
 * Use **Vehicles → Favorite Vehicles → Favorite Current Vehicle** while seated. You can also press **Right** on a spawner model to see versions, then **Right** on a version to bookmark its factory setup.
-* Press **Enter** on a favorite to spawn it or **Right** to remove it. Select **Vehicles → Modify in Store** while seated to browse available parts. Highlight a paint, rim, tint or spoiler for a representative view. Press **Enter** on a part to fit it to the actual vehicle. Performance changes have no visual effect on the illustration.
+* Select **Vehicles → Modify** while seated. Choose a category, preview parts with **← / →** and press **Enter** to confirm. Open **Advanced** for extra slots. What you can see and fit varies by vehicle.
 * Mango saves confirmed shop edits to the favorite you just created or spawned. A different car of the same model stays separate. If the game cannot report the full setup, check the notification. **Saved Vehicles** still maintains independent snapshots.
 
 Keep `mods/MangoMenu/weapon_presets.ini` and `mods/MangoMenu/vehicle_favorites.ini` when upgrading. Mango creates them on the first write. Each list holds up to 200 entries. Personal files stay local.
@@ -163,4 +174,4 @@ Use your own PNGs in `MangoMenu/gallery/cars/<model>.png` or `MangoMenu/gallery/
 
 If the menu stays closed, check the native mod setting and look for `plugin MangoMenu.asi loaded` in `mods/ViceHook.log`. Check for a second loader or a conflicting hotkey. Pressing F11 in the launcher itself does nothing.
 
-To uninstall, close the game and move `MangoMenu.asi` and the `MangoMenu` folder out of `mods`. Remove ViceHook only if you installed it for Mango alone. Restore any earlier files from your backup. Removing the plugin does not undo changes made to a save.
+To uninstall, close the game and move `MangoMenu.asi` and the `MangoMenu` folder out of `mods`. Remove the optional `mods/PhoneSDK/apps/mango_mechanic/` folder if installed. Remove ViceHook only if you installed it for Mango alone. Restore any earlier files from your backup. Removing the plugin does not undo changes made to a save.

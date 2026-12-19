@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "../../../src/mango_inspect.h"
 #include "MinHook.h"
 #include "core.h"
 #include "../sdk/inc/main.h"
@@ -279,6 +280,54 @@ void inputStart() {
 }
 
 bool keyDownRaw(int vk) { return g_key(vk) < 0; }
+// The host filters the mouse from gameplay while a menu is open.
+// Let the weapon viewer observe only its primary drag button.
+VH_API BOOL mangoInspectLeft() { return keyDownRaw(VK_LBUTTON); }
+
+// GetAsyncKeyState has no wheel. Listen to removed wheel messages on our
+// own foreground window's thread for the lifetime of the inspector only.
+namespace {
+struct ViewerInput {
+    HHOOK filter=nullptr;
+    std::atomic<HWND> window{};
+    std::atomic<int> wheel{};
+    static LRESULT CALLBACK message(int code,WPARAM mode,LPARAM pointer);
+    void detach(){
+        window=nullptr;
+        if(filter)UnhookWindowsHookEx(filter);
+        filter=nullptr;wheel=0;
+    }
+} viewer;
+LRESULT CALLBACK ViewerInput::message(int code,WPARAM mode,LPARAM pointer){
+    if(code==HC_ACTION && mode==PM_REMOVE){
+        auto& m=*reinterpret_cast<MSG*>(pointer);
+        auto hwnd=viewer.window.load();
+        if(hwnd && m.hwnd==hwnd && m.message==WM_MOUSEWHEEL && GetForegroundWindow()==hwnd){
+            viewer.wheel.fetch_add(GET_WHEEL_DELTA_WPARAM(m.wParam));
+            m.message=WM_NULL;
+        }
+    }
+    return CallNextHookEx(nullptr,code,mode,pointer);
+}
+}
+VH_API HWND mangoInspectPointer(mango_inspect::Pointer* sample,unsigned size){
+    if(!sample || size!=sizeof(*sample)){viewer.detach();return nullptr;}
+    HWND hwnd=GetForegroundWindow();
+    DWORD pid=0,thread=hwnd?GetWindowThreadProcessId(hwnd,&pid):0;
+    RECT rc{};POINT point{};
+    if(!thread || pid!=GetCurrentProcessId() || !GetClientRect(hwnd,&rc) ||
+       rc.right<320 || rc.bottom<180 || !GetCursorPos(&point) || !ScreenToClient(hwnd,&point)){
+        viewer.detach();return nullptr;
+    }
+    if(viewer.window!=hwnd){
+        viewer.detach();
+        viewer.window=hwnd;
+        viewer.filter=SetWindowsHookExW(WH_GETMESSAGE,ViewerInput::message,nullptr,thread);
+    }
+    *sample={int(point.x),int(point.y),int(rc.right),int(rc.bottom),viewer.wheel.exchange(0),
+             unsigned(keyDownRaw(VK_LBUTTON)),unsigned(keyDownRaw(VK_RBUTTON))};
+    return hwnd;
+}
 
 WORD padButtonsRaw() {
     pollPads();

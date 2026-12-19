@@ -15,11 +15,15 @@
 **Compatibility** · GTA VI Xbox Series build **1.0.2.1** running under **VODKA** with native mods enabled. Windows x64 only. You need your own game and runtime. This is an experimental, unofficial menu for single-player use.
 
 <p align="center">
-  <img src="docs/home.png" width="44%" alt="Mango home showing the six sections and live stats">
+  <img src="docs/home.png" width="44%" alt="Mango home showing the main sections and live stats">
   <img src="docs/player.png" width="44%" alt="Player shortcuts with flight, health, Focus Max and money controls">
 </p>
 
 *Screenshots from the offline test harness. The example stats are simulated.*
+
+## New in [beta 17](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.17)
+
+Build a scene with props, characters and cars, then record camera positions to play back a moving shot. Customize your ride, save weapon presets and pin actions to your favorites wheel. [Controls, upgrade steps and experimental features](INSTALL.md#new-in-beta-17).
 
 ## Start here
 
@@ -30,10 +34,12 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | Page | Controls |
 | --- | --- |
 | Player | Health, armor, flight, physique, strength, stamina, wanted level, money and character profiles |
-| Vehicles | Model search, spawning, part previews, repairs and favorites |
+| Vehicles | Instant Repair, Modify, Personal Garage, Driving and time trials |
 | Weapons | Inventory, ammo, loadouts, presets and Mod All Weapons |
-| World | Time, weather, teleportation and free camera |
-| FUN | Atlas and Ember, meteor showers, Jet Gun, traffic tricks and shockwaves |
+| Loadouts | Cars, guns, accessory presets, Outfit Studio and Workshop |
+| World | Bodyguards, Squad & Convoy, Mango Creator, time, weather and teleportation |
+| Quick Access | Search, favorites wheel, recent actions, profiles and undo |
+| FUN | Atlas and Ember, meteor showers, Jet Gun, Sandbox, Challenges, Chaos Mode and parody ads |
 | Settings | Appearance, controls and detailed help |
 
 In **F11 → FUN**, choose **Become Atlas** or **Become Ember** and close the menu. Face an empty parked car and press **H** to lift it. Hold **H** again to charge, then release to throw. Use **Shift + H** to lower it in front of you. [All controls and limits](INSTALL.md#fun).
@@ -63,9 +69,9 @@ Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare u
 
 **Vehicles → Spawn Vehicle** includes an A–Z search, 23 aircraft and a Special Builds page for 60 additional kit presets. Press **Right** on a model for all of its versions.
 
-**Vehicles → Favorite Vehicles** saves your current build. Choose **Modify in Store** to preview and fit parts. Mango remembers confirmed shop changes on that exact vehicle. Press **Right** on a version in the spawner to bookmark it before spawning.
+**Vehicles → Favorite Vehicles** saves your current build. Choose **Vehicles → Modify** to preview and fit parts. Mango remembers confirmed shop changes on that exact vehicle. Press **Right** on a version in the spawner to bookmark it before spawning.
 
-**Weapons → Modify in Store** opens the workbench. Select parts, use **Apply & Inspect** to equip the result, then **Save As...** or **Add to Favorites**. Use **Right** on a saved preset to edit it. [Store controls and persistence](INSTALL.md#modify-in-store).
+**Weapons → Modify in Store** opens the workbench. Preview attachments with **← / →** and choose **Apply** to equip the result. Open **Tools** with **Space** to manage presets. Use **Right** on a saved preset to edit it. [Workshop controls](INSTALL.md#workshops).
 
 <p align="center">
   <img src="docs/garage.png" width="48%" alt="Modify in Store showing a painted vehicle and favorite controls">

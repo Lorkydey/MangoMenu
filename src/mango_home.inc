@@ -78,9 +78,12 @@ void mangoVehicles(int veh, int spawn) {
         util::notify(vnokey::unlock(car) ? "Vehicle unlocked." : "Unlock unavailable.");
     });
     top.link("Favorite Vehicles",vsaved::favoriteMenu(),"Save, spawn or remove a favorite.");
-    top.link("Modify in Store",vshop::buildMenu(),"Preview parts and customize your current ride.");
+    top.link("Modify",vshop::buildMenu(),"Preview parts and customize your current ride.");
     v.items.erase(std::remove_if(v.items.begin(),v.items.end(),[](auto& row){return row.key=="Mod Shop";}),v.items.end());
     v.items.insert(v.items.begin(),top.items.begin(),top.items.end());
+    // Keep the original action and its bindings when adding Mango's shortcuts.
+    auto repair=std::find_if(v.items.begin(),v.items.end(),[](const auto& row){return row.key=="Instant Repair";});
+    if(repair!=v.items.end())std::rotate(v.items.begin(),repair,repair+1);
     v.title="Vehicles";
     mangoHint(veh,"Instant Repair","Repair and wash your vehicle.");
     mangoHint(veh,"Wheels & Tires","Style, fit and grip.");

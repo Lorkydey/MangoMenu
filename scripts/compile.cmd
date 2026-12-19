@@ -24,9 +24,11 @@ out\test\gallery-test.exe || exit /b 1
 rem The test DLL has no access to the game. Keep it outside the production package.
 cl /nologo /O2 /MT /std:c++17 /utf-8 /EHa /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD /Foout\test\ tests\bridge.cpp /link out\hook\flight.res out\hook\miniz_tinfl.obj shell32.lib user32.lib gdi32.lib ole32.lib /OUT:out\test\ViceHook.dll /IMPLIB:out\test\ViceHook.lib || exit /b 1
 cl %CXX% /Foout\test\ /c tests\menu.cpp || exit /b 1
+rem Use the offline slot list only for the test executable.
+cl %CXX% /DMANGO_SIM_VEHICLES /Foout\test\ /c src\vehmods.cpp || exit /b 1
 pushd out\obj
 rem Simulate the release feed and the browser in menu tests.
-dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj" >..\test\objects.txt
-link /nologo @..\test\objects.txt ..\test\menu.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
+dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj vehmods.obj" >..\test\objects.txt
+link /nologo @..\test\objects.txt ..\test\menu.obj ..\test\vehmods.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
 popd
 exit /b 0

@@ -15,6 +15,7 @@
 // you're in when it's the same model.
 // Slots: 10 to start, Add More Slots gives 10 more, up to 200 (as Saved NPCs).
 #include "kerosene.h"
+#include "phone_sdk.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -233,13 +234,14 @@ void putOnCurrent(int slot) {
 }
 
 std::string describe(const Saved& s) {
-    return util::fmt(i18n::tr("%s: %zu slots and %zu parts saved 1:1. Select to spawn it; Right: put it on the vehicle you're in "
+    return util::fmt(i18n::tr("%s: %zu slots and %zu parts saved 1:1. Select to spawn it. Use Space to apply it to the vehicle you're in "
                               "(same model).").c_str(), s.model.c_str(), s.slots.size(), s.parts.size());
 }
 
 int g_page = -1, g_saveAs = -1, g_rename = -1, g_delete = -1;
 
 void buildPage(ui::Menu& m) {
+    m.link("Favorite Vehicles",favoriteMenu(),"Auto-saved custom builds.");
     m.action("Save Current Vehicle", util::fmt(i18n::tr("Saves the vehicle you're in, exactly as it is (model, version, paint, wrap, "
              "every part, wheels and tires), into the first free slot of %d. You name it.").c_str(), slots()),
              [] { saveInto(0, true); });
@@ -253,7 +255,14 @@ void buildPage(ui::Menu& m) {
         ++n;
         const Saved s = decode(v);
         m.action(util::fmt("%d. %s", i, s.name.c_str()), describe(s), [i] { spawnSlot(i); })
-            .right([i] { putOnCurrent(i); }, "Put On This Vehicle");
+            .right([i] { putOnCurrent(i); }, "Apply");
+        auto& row=m.items.back();
+        row.storeRow=true;
+        vshop::studio(row,s.key,s.slots);
+        row.studioTitle=s.name;
+        row.studioSummary="SAVED PARTS";
+        for(auto& part:s.slots)if(part.second && row.studioParts.size()<5)
+            row.studioParts.emplace_back(vshop::slotName(part.first),vshop::partName(part.second));
     }
     if (!n) m.info("No Saved Vehicles", "Sit in a vehicle and press Save Current Vehicle: everything on it is saved 1:1.");
     m.link("Rename a Slot...", g_rename, "Gives a saved vehicle a new name.")
@@ -306,6 +315,7 @@ void buildPicker(ui::Menu& m, int kind) {
 }  // namespace
 
 #include "mango_garage.inc"
+#include "mango_service.inc"
 
 std::string usedText() {
     const int n = used();
@@ -327,3 +337,24 @@ int buildMenu() {
 }
 
 }  // namespace vsaved
+
+#include "mango_share.h"
+
+namespace vsaved {
+void exportRows(ui::Menu& m){
+ openGarage();for(auto& it:garage){auto s=it.second;
+ m.action(s.name,"Export favorite and installed parts.",[s]{util::Ini f;f.set("build",encode(s));mx::pack(f,"car",s.name);});
+ m.items.back().storeRow=true;vshop::studio(m.items.back(),s.key,s.slots);
+ }}
+bool importCar(const util::Ini& f){
+ auto raw=f.get("build");auto s=decode(raw);
+ if(!s.key||!mx::safeName(s.name)||!mx::safeName(s.model)||!std::isfinite(s.dirt)||s.dirt < -1||s.dirt>100||s.slots.size()>1024||s.parts.size()>2048||encode(s)!=raw)return false;
+ auto model=models::find(models::VEHICLES,s.key);
+ if(!model||!game::modelIsVehicle(s.key)||util::lower(model->name)!=util::lower(s.model))return false;
+ for(auto& sl:s.slots)if(!vshop::known(sl.first,sl.second))return false;
+ for(auto part:s.parts)if(!vshop::known(0,part))return false;
+ bool ok=!s.preset;
+ for(auto& kit:vshop::kitsOf(s.model))if(std::find(kit.presets.begin(),kit.presets.end(),s.preset)!=kit.presets.end())ok=true;
+ return ok&&addFavorite(s)>0;
+}
+}
