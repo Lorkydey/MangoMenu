@@ -21,7 +21,9 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 18](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.18)
+## New in [beta 19](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.19)
+
+**Apply** now translates 3D previews into inventory attachments for 52 weapon variants. If the game returns an incomplete parts list, Mango checks the weapon in your hands. Drawing a weapon from the workbench keeps existing parts in the other slots.
 
 Click **Apply** in the top right of the weapon workbench to equip the build you see, including the attachment you’re previewing. Mango waits for the weapon to be in hand and checks the fitted parts before confirming. [Workshop controls](INSTALL.md#workshops)
 

@@ -1,4 +1,4 @@
-// Weapon shop. Uses ViceHook's script thread only. No fixed component list:
+// Weapon shop. Uses ViceHook's script thread only.
 // compatibility and fitted state belong to this particular weapon and build.
 namespace workbench {
 using Parts=std::vector<uint32_t>;
@@ -77,14 +77,10 @@ bool change(const Entity& obj,const Parts& before,const Parts& want) {
     for(auto id:want)if(!contains(before,id))in.hashes[in.count++]=id;
     return !in.count || vh::invoke<BOOL>(addMods,obj,&in);
 }
-// Never trust a user-edited file as the source of compatible hashes. Read
-// back every changed part. A refused mix gets a best-effort rollback.
-bool fit(const Preset& p) {
-    auto menu=catalog(p.weapon);
-    if(!compatible(p,menu))return false;
-    auto obj=held(p.weapon);
-    if(!obj.valid())return false;
-    auto before=readParts(obj,menu);
+Parts heldChoices(uint32_t weapon,const Entity& obj);
+// Read back every changed part. A refused mix gets a best-effort rollback.
+bool fitChecked(const Preset& p,const Entity& obj,const Parts& menu,const Parts& before) {
+    if(!compatible(p,menu) || !obj.valid() || !(held(p.weapon)==obj))return false;
     if(before.size()>limit)return false;
     if(same(before,p.parts))return true;
     const bool ok=change(obj,before,p.parts);
@@ -97,9 +93,15 @@ bool fit(const Preset& p) {
     }
     return false;
 }
+bool fit(const Preset& p) {
+    auto obj=held(p.weapon);
+    if(!obj.valid())return false;
+    auto menu=heldChoices(p.weapon,obj);
+    return fitChecked(p,obj,menu,readParts(obj,menu));
+}
 int bench=-1,saved=-1,stars=-1,choose=-1,editId=0;
 Preset draft;
-bool live=false,previewOnly=false;
+bool live=false,previewOnly=false,mergeOnDraw=false;
 Parts available;
 namespace multi { bool locked(); void manualEdit(uint32_t hash); }
 unsigned benchSession=0;
@@ -193,19 +195,79 @@ void resolveArtwork(uint32_t hash,const Entity& object){
         return;
     }
 }
-// Archive models can be examined before a weapon is equipped. This list
-// never authorizes a game write: fit() re-reads the live compatibility list.
-Parts archiveChoices(const mango_native::Listing* model){
+// An archive drawable identifies a mesh, NOT an inventory modification.
+// Store only the latter in drafts, saves and native requests. Convert to a
+// model only at the preview boundary. The same mesh can have different mods
+// on different weapons (or even multiple variants on one weapon).
+struct Component { uint32_t weapon,mod,model; };
+constexpr Component components[]={
+#include "mango_components.inc"
+};
+auto firstComponent(uint32_t weapon){
+    return std::lower_bound(std::begin(components),std::end(components),weapon,
+        [](const Component& c,uint32_t h){return c.weapon<h;});
+}
+uint32_t previewModel(uint32_t weapon,uint32_t id){
+    auto first=firstComponent(weapon);
+    for(auto c=first;c!=std::end(components) && c->weapon==weapon && c->mod<=id;++c)
+        if(c->mod==id)return c->model;
+    return id;
+}
+const mango_native::Mount* partMount(uint32_t weapon,uint32_t id){
+    return mango_native::mountFor(listing(weapon),previewModel(weapon,id));
+}
+Parts archiveChoices(uint32_t weapon){
     Parts ids;
+    auto model=listing(weapon);
     if(!model || !model->count || model->similar)return ids;
-    auto base=model->pieces[0];
-    for(auto m=mango_native::firstMount(base);m!=std::end(mango_native::mounts) && m->base==base;++m)
-        if(!contains(ids,m->id))ids.push_back(m->id);
+    for(auto c=firstComponent(weapon);c!=std::end(components) && c->weapon==weapon;++c)
+        if(mango_native::mountFor(model,c->model))ids.push_back(c->mod);
     return ids;
+}
+// Old setups can contain drawable IDs. Only migrate a unique choice for
+// this exact weapon, never a guess based on an accessory's label or slot.
+void migrate(Preset& p,const Parts& menu){
+    for(auto& id:p.parts){
+        if(contains(menu,id))continue;
+        uint32_t found=0;
+        for(auto candidate:menu)if(previewModel(p.weapon,candidate)==id){
+            if(found){found=0;break;}
+            found=candidate;
+        }
+        if(found && !contains(p.parts,found))id=found;
+    }
+}
+// The item catalog may be absent or partial after a draw. Ask the game
+// about the actual inventory copy, not the drawable. No yield or writes
+// during discovery. Discard results if the instance changes under us.
+bool inventoryChoices(uint32_t weapon,const Entity& obj,Parts& menu){
+    constexpr uint64_t getInventory=0x5C09919CEC2DCB5Dull, getGuid=0xC498B5E24B6DE1D7ull,
+                       accepts=0xD7FA81D97726E299ull;
+    if(!obj.valid() || !game::nativeOk(getInventory) || !game::nativeOk(getGuid) ||
+       !game::nativeOk(accepts) || !(held(weapon)==obj))return false;
+    const auto ids=archiveChoices(weapon);
+    if(ids.empty())return false;
+    auto ped=game::me();
+    int inv=vh::invoke<int>(getInventory,ped);
+    alignas(16) uint64_t guid[4]{},again[4]{};
+    if(inv<=0 || !vh::invoke<BOOL>(getGuid,ped,guid) || !(guid[0]|guid[1]))return false;
+    Parts extra;
+    for(auto id:ids)if(!contains(menu,id) &&
+        (vh::invoke<BOOL>(hasMod,obj,uint64_t(id)) || vh::invoke<BOOL>(accepts,inv,guid,uint64_t(id))))
+        extra.push_back(id);
+    if(extra.empty() || !(held(weapon)==obj) || !(ped==game::me()) || vh::invoke<int>(getInventory,ped)!=inv ||
+       !vh::invoke<BOOL>(getGuid,ped,again) || guid[0]!=again[0] || guid[1]!=again[1])return false;
+    menu.insert(menu.end(),extra.begin(),extra.end());
+    return true;
+}
+Parts heldChoices(uint32_t weapon,const Entity& obj){
+    auto menu=catalog(weapon);
+    if(obj.valid())inventoryChoices(weapon,obj,menu);
+    return menu;
 }
 std::string partTitle(uint32_t id,uint32_t weapon) {
     if(labels.count(id))return labels.at(id);
-    if(auto p=mango_native::mountFor(listing(weapon),id))
+    if(auto p=partMount(weapon,id))
         return util::fmt("%s %02u",p->label,p->number);
     return {};
 }
@@ -227,8 +289,8 @@ void art(ui::Item& row,const Preset& p) {
     // and can be named by the player after inspecting the equipped weapon.
     for(auto id:p.parts) {
         auto title=partTitle(id,p.weapon);
-        if(mango_native::mountFor(listing(p.weapon),id) && row.kit.size()<8*32)
-            row.kit+=util::fmt("%08X",id);
+        auto mount=partMount(p.weapon,id);
+        if(mount && row.kit.size()<8*32)row.kit+=util::fmt("%08X",mount->id);
         auto n=util::lower(title);
         auto has=[&](const char* q){return n.find(q)!=n.npos;};
         if(has("suppress")||has("silenc")||has("muzzle"))row.studioFlags|=1;
@@ -245,12 +307,13 @@ void art(ui::Item& row,const Preset& p) {
 #include "mango_weapon_batch.inc"
 
 // Worker only. A matching weapon hash can precede the actual hand object.
-// Never write preview IDs until the live weapon has confirmed all of them.
-enum class Result { Fitted, Changed, NotReady, Unsupported, Refused, RestoreFailed };
-Result equipParts(const Carrier& actor,const Preset& p,Parts& menu){
+// Revalidate the actual mod IDs after drawing and after each object replacement.
+enum class Result { Fitted, Changed, NotReady, Unsupported, TooMany, Refused, RestoreFailed };
+Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullptr,bool merge=false){
     for(int attempt=0;attempt<2;++attempt){
         Entity obj{};
         int stable=0;
+        bool usedInventory=false;
         menu.clear();
         for(int frame=0;frame<45;++frame){
             if(!actor.valid())return Result::Changed;
@@ -258,8 +321,13 @@ Result equipParts(const Carrier& actor,const Preset& p,Parts& menu){
             if(current.valid() && current==obj){
                 if(++stable>=2 && (stable==2 || stable%4==0)){
                     menu=catalog(p.weapon);
-                    // A first list can describe only the base gun.
-                    if(compatible(p,menu))break;
+                    // An inventory instance can confirm parts missing from the item list.
+                    // Probe only a few times while the pickup settles.
+                    if(stable==2 || stable%12==0 || compatible(p,menu))
+                        usedInventory=inventoryChoices(p.weapon,obj,menu);
+                    auto resolved=p;
+                    migrate(resolved,menu);
+                    if(compatible(resolved,menu)){p.parts=std::move(resolved.parts);break;}
                 }
             }else{
                 stable=0;
@@ -270,10 +338,27 @@ Result equipParts(const Carrier& actor,const Preset& p,Parts& menu){
         }
         if(!actor.valid())return Result::Changed;
         if(!obj.valid() || !(held(p.weapon)==obj))return Result::NotReady;
-        if(!compatible(p,menu))return Result::Unsupported;
+        if(!compatible(p,menu)){
+            auto bad=std::find_if(p.parts.begin(),p.parts.end(),[&](uint32_t id){return !contains(menu,id);});
+            util::log("Workbench %08X: %zu options, unconfirmed mod %08X",p.weapon,menu.size(),
+                      bad==p.parts.end()?0u:*bad);
+            return Result::Unsupported;
+        }
         auto before=readParts(obj,menu);
-        if(before.size()>limit)return Result::Unsupported;
-        bool accepted=same(before,p.parts) || change(obj,before,p.parts);
+        // A preview opened before drawing has no snapshot of factory parts.
+        // Leave other slots alone. Explicit saved builds and removals stay exact.
+        auto want=p.parts;
+        if(merge)for(auto old:before){
+            auto installed=partMount(p.weapon,old);
+            bool replacedSlot=installed && std::any_of(p.parts.begin(),p.parts.end(),[&](uint32_t id){
+                auto next=partMount(p.weapon,id);
+                return next && next->socket==installed->socket;
+            });
+            if(!replacedSlot && !contains(want,old))want.push_back(old);
+        }
+        if(before.size()>limit || want.size()>limit)return Result::TooMany;
+        if(usedInventory)util::log("Workbench %08X: checked parts on the inventory weapon",p.weapon);
+        bool accepted=same(before,want) || change(obj,before,want);
         bool replaced=false;
         int verified=0;
         Parts after;
@@ -285,8 +370,11 @@ Result equipParts(const Carrier& actor,const Preset& p,Parts& menu){
             if(!actor.valid())return Result::Changed;
             if(!(held(p.weapon)==obj)){replaced=true;break;}
             after=readParts(obj,menu);
-            if(same(after,p.parts)){
-                if(++verified==3)return Result::Fitted;
+            if(same(after,want)){
+                if(++verified==3){
+                    if(fitted)*fitted=std::move(after);
+                    return Result::Fitted;
+                }
             }else{
                 verified=0;
                 if(!accepted)break;
@@ -314,13 +402,19 @@ void apply(Preset p,bool fromBench) {
     Carrier actor{ped,game::modelOf(ped)};
     if(!actor.valid() || !supported() || !find(p.weapon))return util::notify("Unavailable setup");
     const auto allowed=catalog(p.weapon);
+    migrate(p,allowed);
     const bool pending=!compatible(p,allowed);
+    const bool merge=fromBench && mergeOnDraw;
     // An unrecognized preset must never trigger a give. Where the catalog
     // is only exposed on draw, require the exact model and a free slot.
-    if(pending && !compatible(p,archiveChoices(listing(p.weapon))))
-        return util::notify("Setup unavailable. Check your parts.");
+    if(pending){
+        auto candidates=archiveChoices(p.weapon);
+        for(auto id:allowed)if(!contains(candidates,id))candidates.push_back(id);
+        migrate(p,candidates);
+        if(!compatible(p,candidates))return util::notify("Setup unavailable. Check your parts.");
+    }
     const auto session=benchSession;
-    g_applying=jobs::post("Applying weapon",[actor,p,pending,session,fromBench]{
+    g_applying=jobs::post("Applying weapon",[actor,p,pending,session,fromBench,merge]{
         ReleaseLoadout release;
         auto fail=[&](const char* reason){
             util::log("Workbench %08X (%zu parts): %s",p.weapon,p.parts.size(),reason);
@@ -335,19 +429,25 @@ void apply(Preset p,bool fromBench) {
             fillAmmo(actor.p,p.weapon);
         }
         multi::manualEdit(p.weapon);
-        Parts menu;
-        const auto result=equipParts(actor,p,menu);
+        Parts menu,fitted;
+        const auto result=equipParts(actor,p,menu,&fitted,merge);
         switch(result){
             case Result::Changed:return fail("Character changed");
             case Result::NotReady:return fail("Weapon changed. Draw it and retry.");
-            case Result::Unsupported:return fail("Weapon equipped. Parts unavailable.");
+            case Result::Unsupported:return fail(menu.empty()?"No parts confirmed. Try again on foot.":"Incompatible part. Check your build.");
+            case Result::TooMany:return fail("Too many parts on this weapon.");
             case Result::Refused:return fail("Weapon equipped. Setup refused.");
             case Result::RestoreFailed:return fail("Check weapon. Restore incomplete.");
             case Result::Fitted:break;
         }
-        if(fromBench && benchSession==session && previewOnly && draft.weapon==p.weapon &&
+        if(fromBench && benchSession==session && draft.weapon==p.weapon &&
            ui::isOpen() && ui::currentMenu()==bench){
-            previewOnly=false;available=std::move(menu);cursor.clear();ui::refresh();
+            draft.parts=std::move(fitted);
+            mergeOnDraw=false;
+            if(previewOnly || !same(available,menu)){
+                previewOnly=false;available=std::move(menu);cursor.clear();
+            }
+            ui::refresh();
         }
         util::notify("Equipped %s  /  %zu parts",shownName(p.weapon).c_str(),p.parts.size());
     });
@@ -367,10 +467,11 @@ void open(uint32_t hash,int id=0,int setIndex=-1) {
     }
     auto obj=held(hash);
     resolveArtwork(hash,obj);
-    available=catalog(hash);editId=id;live=false;
+    mergeOnDraw=!obj.valid() && !id && setIndex<0;
+    available=heldChoices(hash,obj);editId=id;live=false;
     draft={hash,shownName(hash),readParts(obj,available),false};
     previewOnly=available.empty();
-    if(previewOnly)available=archiveChoices(listing(hash));
+    if(previewOnly)available=archiveChoices(hash);
     if(id && library.count(id))draft=library.at(id);
     editingSet=setIndex;
     if(editingSet>=0 && editingSet<int(g_saved.size())){
@@ -378,6 +479,7 @@ void open(uint32_t hash,int id=0,int setIndex=-1) {
         editingName=set.name;
         if(set.parts.count(hash))draft.parts=set.parts.at(hash);
     }
+    migrate(draft,available);
     ui::push(bench);
 }
 void saveAs(){
@@ -413,7 +515,7 @@ void buildBench(ui::Menu& m) {
             if(editingSet<0 || editingSet>=int(g_saved.size()))return;
             auto& set=g_saved[editingSet];
             if(set.name!=editingName || !includes(set.weapons,draft.weapon))return util::notify("Reopen the loadout");
-            if(!compatible(draft,catalog(draft.weapon)))return util::notify("Check incompatible parts first");
+            if(!compatible(draft,heldChoices(draft.weapon,held(draft.weapon))))return util::notify("Check incompatible parts first");
             set.parts[draft.weapon]=draft.parts;
             if(saveSaved()){util::notify("Updated %s",editingName.c_str());ui::pop();}
         });
@@ -426,9 +528,13 @@ void buildBench(ui::Menu& m) {
     if(previewOnly){
         m.action("Refresh from game","Equip the weapon first to check for compatible parts.",[]{
             if(multi::locked())return;
-            auto allowed=catalog(draft.weapon);
+            auto allowed=heldChoices(draft.weapon,held(draft.weapon));
             if(allowed.empty())return util::notify("Preview only. No compatible parts reported.");
-            if(!compatible(draft,allowed))draft.parts=readParts(held(draft.weapon),allowed);
+            auto obj=held(draft.weapon);
+            if(!compatible(draft,allowed) || draft.parts.empty()){
+                draft.parts=readParts(obj,allowed);
+                mergeOnDraw=!obj.valid();
+            }
             previewOnly=false;available=std::move(allowed);cursor.clear();ui::refresh();
         });
         m.action("Reset preview","Return to the base model.",[]{if(!multi::locked()){draft.parts.clear();cursor.clear();ui::refresh();}});
@@ -454,13 +560,13 @@ void buildBench(ui::Menu& m) {
             if(multi::locked())return;
             auto obj=held(draft.weapon);
             if(!obj.valid())return util::notify("Equip this weapon first");
-            cursor.clear();draft.parts=readParts(obj,available);ui::refresh();
+            cursor.clear();draft.parts=readParts(obj,available);mergeOnDraw=false;ui::refresh();
         });
         m.action("Clear Selection","Clear the draft. Live Inspect also removes fitted parts.",[]{
             if(multi::locked())return;
             auto p=draft;p.parts.clear();
             if(live && !fit(p))return util::notify("Could not clear parts");
-            draft=p;ui::refresh();
+            draft=p;mergeOnDraw=false;ui::refresh();
         });
         if(editId)m.action("Delete Preset","Remove this saved setup.",deletePreset);
     }
@@ -469,9 +575,8 @@ void buildBench(ui::Menu& m) {
     // to the draft only, unless Live Inspect was explicitly enabled.
     std::map<uint32_t,Parts> choices;
     std::vector<uint32_t> order;
-    auto model=listing(draft.weapon);
     for(auto id:available) {
-        auto mount=mango_native::mountFor(model,id);
+        auto mount=partMount(draft.weapon,id);
         uint32_t slot=mount?mount->socket:id;
         if(!choices.count(slot))order.push_back(slot);
         choices[slot].push_back(id);
@@ -504,11 +609,11 @@ void buildBench(ui::Menu& m) {
             });
         },"Name");
         auto& row=m.items.back();
-        row.focusSlot=mango_native::mountFor(model,id)?slot:0;
+        row.focusSlot=partMount(draft.weapon,id)?slot:0;
         // Navigation only changes the local preview. Confirming a row
         // changes the draft and optional Live Inspect state.
         auto panel=std::make_shared<ui::Item::Socket>();
-        auto mount=mango_native::mountFor(model,options.front());
+        auto mount=partMount(draft.weapon,options.front());
         panel->name=mount?mount->label:label(options.front());
         if(mount)switch(slot){
             case 0xE3B008EB:panel->name="Rear sight";break;
@@ -523,12 +628,12 @@ void buildBench(ui::Menu& m) {
         otherParts.erase(std::remove_if(otherParts.begin(),otherParts.end(),
             [&](auto h){return contains(options,h);}),otherParts.end());
         std::string base;
-        for(auto h:otherParts)if(mango_native::mountFor(model,h) && base.size()<8*32)
-            base+=util::fmt("%08X",h);
+        for(auto h:otherParts)if(partMount(draft.weapon,h) && base.size()<8*32)
+            base+=util::fmt("%08X",previewModel(draft.weapon,h));
         panel->options.push_back({"None",base});
         for(auto h:options){
             std::string kit=base;
-            if(mango_native::mountFor(model,h) && kit.size()<8*32)kit+=util::fmt("%08X",h);
+            if(partMount(draft.weapon,h) && kit.size()<8*32)kit+=util::fmt("%08X",previewModel(draft.weapon,h));
             panel->options.push_back({label(h),std::move(kit)});
         }
         panel->staged=picked==options.end()?0:int(picked-options.begin())+1;

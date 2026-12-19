@@ -144,6 +144,8 @@ static std::set<uint32_t> mappedParts[std::size(arms)];
 static bool blockDraw=false, heldCatalogOnly=false, replaceOnWrite=false;
 static unsigned skippedDraws=0, gives=0, catalogMode=0, weaponObject=333;
 static unsigned partialLists=0,delayOnWrite=0,hiddenFor=0;
+static unsigned inventoryMode=0,guidReads=0,checksByGuid=0;
+static uint32_t rejectedPart=0;
 static struct {
     uint32_t hash=0,mask=0;
     std::set<uint32_t> parts;
@@ -184,6 +186,7 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
         carriedMask=uint32_t(value);draws=writes=0;blockDraw=false;character=12;
         mappedCatalog=heldCatalogOnly=replaceOnWrite=false;
         partialLists=delayOnWrite=hiddenFor=0;
+        inventoryMode=guidReads=checksByGuid=rejectedPart=0;
         skippedDraws=gives=catalogMode=0;weaponObject=333;pendingSwap={};
         for(auto& parts:mappedParts)parts.clear();
         std::fill(std::begin(arms),std::end(arms),0u);
@@ -219,10 +222,16 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==22)return gives;
     if(op==23)partialLists=unsigned(value);
     if(op==24)delayOnWrite=unsigned(value);
+    if(op==25)inventoryMode=unsigned(value);
+    if(op==26)rejectedPart=uint32_t(value);
+    if(op==27)return checksByGuid;
+    if(op==28)mappedParts[4].insert(uint32_t(value));
     return fitted;
 }
 static bool weaponCatalog(uint32_t hash,uint64_t** out){
     if(!out || (hash!=equipped && (heldCatalogOnly || !carriedMask || slot(hash)>=3)))return false;
+    if(catalogMode==3)return false;
+    if(catalogMode==4)return true; // valid empty list
     auto publish=[out](const auto& ids){
         if(catalogMode){
             // Some natives return their own list through the out parameter.
@@ -247,12 +256,13 @@ static bool weaponCatalog(uint32_t hash,uint64_t** out){
         std::copy(std::begin(ids),std::end(ids),list+5);
         return true;
     };
-    constexpr uint32_t rifle[]={0x2336101C,0x243920D3,0xD153FD0F,0x11944648,0x40330E34,
-        0x70CA9182,0xBC411168,0xEF7470ED,0x92EB24FB,0x86290B77,0x325B0ED4};
-    constexpr uint32_t pistol[]={0xB4E5A4D7,0x02ABC062,0x7DDBD62F,0x9113FF9A,0x5C42CB37,0x4ADF86B1};
+    // Game modification hashes, never the mesh IDs used by the renderer.
+    constexpr uint32_t rifle[]={0x6C4A7835,0x276D19EB,0x4482F9B0,0xC0256DEE,0x456F700D,
+        0x4FE8C0F5,0xCE3D33A1,0xD56C1F76,0x0C05C5C7,0xD102823E,0xE353389D};
+    constexpr uint32_t pistol[]={0x5BEE4058,0x4EB1A5DF,0x68553697,0x895DF602,0x669A40E5,0x6F27DDD5};
     if(mappedCatalog && hash==wheel[4] && partialLists){
         --partialLists;
-        constexpr uint32_t baseOnly[]={0x243920D3};
+        constexpr uint32_t baseOnly[]={0x276D19EB};
         return publish(baseOnly);
     }
     if(mappedCatalog)return hash==wheel[4]?publish(rifle):publish(pistol);
@@ -433,6 +443,27 @@ VH_API uint64_t* nativeCall(){
             else if(!blockDraw && (carriedMask&(1u<<slot(uint32_t(args[2])))))drawItem(uint32_t(args[2]));
         }
     }
+    // A held rifle may expose its inventory compatibility without ever
+    // publishing a complete item catalog. The two GUID words identify this copy.
+    if(inventoryMode && equipped==wheel[4]){
+        if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=21;
+        if(current==0xC498B5E24B6DE1D7ull && args[0]==42){
+            assert(argcells==3 && args[2]);
+            auto guid=reinterpret_cast<uint64_t*>(args[2]);
+            guid[0]=weaponObject;
+            guid[1]=inventoryMode==3?++guidReads:0xabcdef0123456789ull;
+            r[0]=1;
+        }
+        if(current==0xD7FA81D97726E299ull){
+            assert(argcells==3 && args[0]==21 && args[1]);
+            auto guid=reinterpret_cast<const uint64_t*>(args[1]);
+            assert(guid[0]==weaponObject && (inventoryMode==3 || guid[1]==0xabcdef0123456789ull));
+            ++checksByGuid;
+            assert(args[2]!=0x2336101C && args[2]!=0xB305AFAD && args[2]!=0xD153FD0F);
+            auto id=uint32_t(args[2]);
+            r[0]=id==0xC46E2FAE || id==0x6C4A7835 || (id==0x4482F9B0 && inventoryMode!=2);
+        }
+    }
     if(current==0xEA6BBD45D8A1E164ull)
         r[0]=weaponCatalog(uint32_t(args[0]),reinterpret_cast<uint64_t**>(args[1]));
     if(equipped){
@@ -447,7 +478,7 @@ VH_API uint64_t* nativeCall(){
                 auto list=reinterpret_cast<uint64_t*>(args[2]);
                 if(!list || uint32_t(list[1])>40 || list[2]!=8)return r;
                 for(uint32_t i=0;i<uint32_t(list[1]);i++){
-                    if(list[i+5]==4)return r; // Deliberate partial rejection
+                    if(list[i+5]==4 || list[i+5]==rejectedPart)return r; // Deliberate partial rejection
                     writeComponent(uint32_t(list[i+5]),true);
                 }
                 r[0]=1;
