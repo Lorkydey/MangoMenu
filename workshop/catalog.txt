@@ -1,0 +1,15 @@
+# Curated Mango packs. Separate entries with three hyphens on their own line.
+format=MANGO1
+type=theme
+title=Ocean Drive
+author=Lorkydey
+description=Turquoise and midnight blue.
+accent=00E7BAFF
+accent2=4276FFFF
+---
+format=MANGO1
+type=challenge
+title=Car Roulette
+author=Lorkydey
+description=Change rides every 15 seconds for a minute.
+event=Car Roulette

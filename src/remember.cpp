@@ -325,3 +325,37 @@ void tick(double now) {
 }
 
 }  // namespace remember
+
+namespace remember {
+std::string value(const ui::Item& row){return valueOf(row);}
+bool setValue(ui::Item& it,const std::string& raw){
+ int i=0;float f=0;bool b=false;
+ if(!it.adjustable() || expHidden(it)||it.badge==ui::Badge::NA||!parse(it,raw,&i,&f,&b))return false;
+ if(it.b)*it.b=b;else if(it.f)*it.f=f;else if(it.i)*it.i=i;else return false;
+ auto fn=it.fn;
+ changed();if(fn)fn();
+ return true;
+}
+util::Ini snapshot(){
+ util::Ini out;
+ for(int j=0;j<ui::menuCount();++j)forRows(j,[&](ui::Item& it,const std::string& key){
+    if(it.quiet || it.badge==ui::Badge::Exp)return;
+    out.kv.emplace_back(key,valueOf(it));
+ });
+ return out;
+}
+int applyProfile(const util::Ini& in){
+ std::map<std::string,std::string> values(in.kv.begin(),in.kv.end());
+ int n=0;
+ for(int j=0;j<ui::menuCount();++j){
+  if(!ui::get(j).remember)continue;
+  auto prefix=pageName(j)+".";
+  auto start=values.lower_bound(prefix);
+  if(ui::get(j).rebuild&&start!=values.end()&&start->first.find(prefix)==0)ui::rebuildMenu(j);
+  std::vector<std::string> keys;
+  forRows(j,[&](ui::Item& it,const std::string& key){if(!it.quiet&&it.badge!=ui::Badge::Exp&&values.count(key))keys.push_back(key);});
+  for(auto& k:keys)if(auto row=findRow(j,k))n+=setValue(*row,values[k]);
+ }
+ return n;
+}
+}

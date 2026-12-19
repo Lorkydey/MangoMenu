@@ -11,6 +11,22 @@ template<class T> void put(Bytes& bytes,size_t off,T value) {
     memcpy(bytes.data()+off,&value,sizeof value);
 }
 static void fixture() {
+    {
+        mango_scene::FinishMap m{2,2,1,0,{
+            90,90,90,80,128,128, 170,170,170,120,128,128,
+            90,90,90,80,128,128, 170,170,170,120,128,128}};
+        uint8_t sample[6]{};
+        m.lookup(-.25f,1.25f,false,sample);assert(sample[0]==170);
+        m.lookup(.5f,.5f,true,sample);assert(sample[0]==130);
+        mango_scene::FinishFace tri{{0,0},{1,0},{0,1},1,127,0,0,0,127,0};
+        mango_scene::Sample s{0,0,0,0,0,127,128,128,128,80};
+        tri.shade(m,.75f,.25f,s,true);
+        assert(s.r==170 && s.g==170 && s.gloss==110 && s.nz==127);
+        m.texels[10]=192;tri.shade(m,.75f,.25f,s,true);
+        assert(s.nx>20 && s.nz<127);
+        MaterialBook missing(fs::path{});assert(!missing.find(1));
+        puts("PASS UV wrap, bilinear filtering, finish, bump and missing material fallback");
+    }
     Bytes vb(132),ib(38);
     put(vb,0,0x3063u);
     put(vb,96,Vec{0,0,0});put(vb,108,Vec{1,0,0});put(vb,120,Vec{0,.5f,.5f});
@@ -48,12 +64,119 @@ int wmain(int argc,wchar_t** argv) {
     assert(!find(L"cars/../bad") && !find(L"cars/no_such_model"));
     const std::wstring prefix=L"C:\\mods\\MangoMenu\\gallery\\3d\\@game\\";
     assert(!request(prefix+L"cars\\..\\x.m3d"));
-    int cars=0,inventory=0,groups=0,similar=0,verified=0;
+    auto stock=*find(L"items/63701876"),modified=stock;
+    assert(!customize(modified,L"00000000") && !customize(modified,L"../bad"));
+    assert(customize(modified,L"02ABC062"));
+    assert(modified.count==stock.count && modified.pieces[0]==stock.pieces[0]);
+    assert(memcmp(modified.pieces,stock.pieces,stock.count*sizeof(stock.pieces[0])));
+    assert(customize(modified,L"B4E5A4D7"));
+    assert(!memcmp(modified.pieces,stock.pieces,stock.count*sizeof(stock.pieces[0])));
+    int focused=-1;
+    auto bare=stock;
+    assert(customize(bare,L"-") && bare.count<stock.count);
+    assert(customize(bare,L"-!02ABC062",&focused) && focused>0 && bare.pieces[focused]==1039);
+    if(installed){
+        mango_scene::Model a,b;
+        auto weapon=prefix+L"items\\63701876\\";
+        assert(mango_models::load(a,weapon+L"11_4C5B68_818285_00_0.m3d"));
+        assert(mango_models::load(b,weapon+L"kit_02ABC062\\11_4C5B68_818285_00_0.m3d"));
+        assert(a.data!=b.data);
+        std::vector<mango_scene::Pixel> pa,pb;
+        assert(a.project(0,pa) && b.project(0,pb) && pa.size()==pb.size());
+        assert(memcmp(pa.data(),pb.data(),pa.size()*sizeof(pa[0])));
+        assert(mango_models::load(b,weapon+L"kit_-!02ABC0627DDBD62F5C42CB37\\11_4C5B68_818285_00_0.m3d"));
+        std::vector<mango_inspect::Point> anchors;
+        assert(b.project(3,pb,nullptr,&anchors));
+        auto pin=[&](uint32_t slot){
+            auto it=std::find_if(anchors.begin(),anchors.end(),[&](auto q){return q.slot==slot;});
+            assert(it!=anchors.end());
+            return *it;
+        };
+        auto optic=pin(0x1301CC6F);
+        size_t transparent=0;
+        for(auto px:pb){
+            if(!px.a)++transparent;
+            assert(px.b<=px.a && px.g<=px.a && px.r<=px.a);
+        }
+        assert(transparent>pb.size()*2/3);
+        assert(b.triangles && b.project(34,pb,nullptr,&anchors));
+        assert(std::abs(pin(0x1301CC6F).x-optic.x)>.1f);
+        for(auto& q:anchors){
+            assert(q.x>=0 && q.y>=0 && q.x<1 && q.y<1);
+            assert(pb[int(q.y*mango_scene::H)*mango_scene::W+int(q.x*mango_scene::W)].a>0);
+        }
+        mango_scene::Drag drag;
+        drag.move(true,100,100,1080);
+        assert(drag.pose(0)==0);
+        drag.move(true,400,225,1080);
+        int rotated=drag.pose(0);
+        assert(rotated>=1000 && rotated<mango_scene::Turn::end);
+        auto previous=pb;
+        assert(b.project(rotated,pb,nullptr,&anchors));
+        assert(memcmp(previous.data(),pb.data(),pb.size()*sizeof(pb[0])));
+        assert(std::abs(pin(0x1301CC6F).x-optic.x)>.015f);
+        const auto draggedOptic=pin(0x1301CC6F);
+        assert(b.project(rotated+mango_scene::Turn::fine,pb,nullptr,&anchors));
+        assert(pb.size()==4*mango_scene::N);
+        assert(std::abs(pin(0x1301CC6F).x-draggedOptic.x)<.004f);
+        assert(std::abs(pin(0x1301CC6F).y-draggedOptic.y)<.004f);
+        assert(!a.project(mango_scene::Turn::fine,pb));
+        auto coast=drag;
+        auto at30=drag,at120=drag;
+        for(int i=0;i<30;i++)at30.move(false,0,0,1080,1.f/30);
+        for(int i=0;i<120;i++)at120.move(false,0,0,1080,1.f/120);
+        assert(std::abs(at30.horizontal-at120.horizontal)<.1f && at30.vx==0);
+        coast.move(false,300,200,1080);
+        assert(coast.pose(0)!=rotated);
+        drag.stop();
+        drag.move(false,300,200,1080);
+        drag.move(true,30,30,1080);
+        assert(drag.pose(0)==rotated);
+        drag.move(true,-10000,5000,1080);
+        assert(drag.pose(0)<mango_scene::Turn::end && drag.vertical==mango_scene::Turn::limit);
+        assert(!b.project(mango_scene::Turn::end,pb));
+        puts("PASS two-axis drag, limits, release and projected anchors");
+        puts("PASS transparent armory pixels and rotated projected anchors");
+        size_t inFocus=0;
+        for(size_t off=0;off<b.data.size();off+=mango_scene::stride){
+            // The overlay should actually include the focused mesh.
+            if(b.data[off+12]==103 && b.data[off+9]>b.data[off+11])++inFocus;
+        }
+        assert(inFocus>100);
+        puts("PASS real weapon mesh swap and projection");
+    }
+    // Check every slot and every unique accessory against the local archive.
+    std::set<uint16_t> bases,meshes;
+    Archive data(installed?root():fs::path{},true),levels(installed?root():fs::path{},false);
+    for(const auto& part:mounts){
+        auto it=std::find_if(std::begin(catalog),std::end(catalog),[&](const auto& model){
+            return !model.similar && model.pieces[0]==part.base && std::wstring_view(model.id).substr(0,6)==L"items/";
+        });
+        assert(it!=std::end(catalog) && part.mesh<std::size(parts));
+        auto gun=*it;
+        wchar_t code[16]{};
+        swprintf_s(code,L"-!%08X",part.id);
+        int selected=-1;
+        assert(customize(gun,code,&selected) && selected>0 && gun.pieces[selected]==part.mesh);
+        bases.insert(part.base);
+        if(!meshes.insert(part.mesh).second || !installed)continue;
+        Piece unit;
+        const auto& file=parts[part.mesh];
+        assert(unit.read(file.data?data:levels,file));
+        Mesh detail;
+        unit.draw(detail,0x52555A,false);
+        if(detail.faces.empty()){printf("No faces for attachment %u %08X\n",part.mesh,part.id);return 1;}
+    }
+    printf("PASS %zu attachment mappings across %zu families, %zu unique parts\n",std::size(mounts),bases.size(),meshes.size());
+    int cars=0,inventory=0,groups=0,similar=0,variants=0,verified=0,detailed=0,benchItems=0;
+    int painted=0,finished=0;
+    const bool requireMaps=installed && _wgetenv(L"MANGO_TEST_MATERIALS");
     for(const auto& item:catalog) {
         std::wstring id=item.id;
         bool car=id.rfind(L"cars/",0)==0;
         if(car)++cars;
         else if(id.rfind(L"groups/",0)==0)++groups;
+        else if(id.rfind(L"variants/",0)==0)++variants;
         else ++inventory;
         if(item.similar)++similar;
         assert(find(id)==&item && item.count>0 && item.count<=std::size(item.pieces));
@@ -77,7 +200,32 @@ int wmain(int argc,wchar_t** argv) {
         if(!mango_native::load(model,key,car,0x445C6C,0xCDD0D4)) {
             printf("Cannot render %ls\n",item.id);return 3;
         }
-        assert(model.h.count && model.h.count<=480000 && model.h.room==(car?1u:2u));
+        assert(model.h.count && model.triangles && model.h.count%3==0 && model.h.count<=1560000 && model.h.room==(car?1u:2u));
+        bool textured=false;
+        for(auto& face:model.coat.faces){
+            assert(face.map<=model.coat.maps.size());
+            if(face.map)textured=true;
+        }
+        if(textured && id.rfind(L"groups\\",0)!=0)(car?painted:finished)++;
+        if(requireMaps && (id==L"cars\\emerus" || id==L"items\\63701876" || id==L"items\\298D4E30")){
+            assert(textured);
+            std::vector<mango_scene::Pixel> detail,plain;
+            assert(model.project(0,detail));
+            auto maps=std::move(model.coat);model.coat={};
+            assert(model.project(0,plain));
+            model.coat=std::move(maps);
+            assert(detail.size()==plain.size() && memcmp(detail.data(),plain.data(),plain.size()*sizeof(plain[0])));
+        }
+        if(id.rfind(L"cars\\",0)==0){
+            if(model.highDetail)++detailed;
+            else printf("LOW %ls\n",id.c_str());
+        }
+        if(id.rfind(L"items\\",0)==0 || id.rfind(L"variants\\",0)==0){
+            const auto leaf=key.substr(key.find_last_of(L'\\')+1);
+            assert(mango_models::load(model,prefix+id+L"\\kit_-\\"+leaf));
+            assert(model.triangles && model.h.count && !model.highDetail);
+            ++benchItems;
+        }
         if(id==L"cars\\emerus" || id==L"cars\\lazer" || id==L"items\\298D4E30" || id==L"groups\\melee") {
             // Start the full overlay dispatcher with an empty model, avoiding
             // the previous false positive from returning a cached request.
@@ -95,6 +243,12 @@ int wmain(int argc,wchar_t** argv) {
         }
     }
     assert(cars==327 && inventory==125 && groups==29 && similar==19);
+    if(installed){
+        printf("FINISH %d vehicles, %d workshop imports with UV materials\n",painted,finished);
+        if(requireMaps){assert(painted>250 && finished>60);}
+        printf("DETAIL %d high-detail vehicles and %d workshop imports (incl. 8 variants)\n",detailed,benchItems);
+        assert(detailed==cars && variants==8 && benchItems==inventory+variants);
+    }
     if(installed){assert(verified==4);puts("PASS fresh overlay models and rotation for car, jet, item and melee");}
     printf("PASS %s, %d vehicles, %d inventory (%d related), %d categories\n",
         installed?"installed previews":"preview index and fixtures",cars,inventory,similar,groups);

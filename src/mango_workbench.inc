@@ -85,7 +85,7 @@ bool fit(const Preset& p) {
 }
 int bench=-1,saved=-1,stars=-1,choose=-1,editId=0;
 Preset draft;
-bool live=false;
+bool live=false,previewOnly=false;
 Parts available;
 namespace multi { bool locked(); void manualEdit(uint32_t hash); }
 void apply(Preset p) {
@@ -168,7 +168,49 @@ void writePreset(Preset p,int id) {
     util::notify("Preset saved");
     ui::refresh();
 }
+std::map<uint32_t,std::string> identified;
+std::string artwork(uint32_t hash){
+    auto known=identified.find(hash);
+    return known!=identified.end()?known->second:util::fmt("items/%08X",hash);
+}
+const mango_native::Listing* listing(uint32_t h) {
+    return mango_native::find(util::toWide(artwork(h)));
+}
+void resolveArtwork(uint32_t hash,const Entity& object){
+    auto known=mango_native::find(util::toWide(util::fmt("items/%08X",hash)));
+    if(known && !known->similar)return;
+    if(!object.valid())return;
+    const auto model=game::modelOf(object);
+    if(!model)return;
+    identified.erase(hash);
+    static const struct { const char *name,*image; } assets[]={
+#include "mango_identify.inc"
+    };
+    for(auto& asset:assets){
+        if(model!=util::modelKey(asset.name) && model!=util::joaat(asset.name))continue;
+        identified[hash]=asset.image;
+        return;
+    }
+}
+// Archive models can be examined before a weapon is equipped. This list
+// never authorizes a game write: fit() re-reads the live compatibility list.
+Parts archiveChoices(const mango_native::Listing* model){
+    Parts ids;
+    if(!model || !model->count || model->similar)return ids;
+    auto base=model->pieces[0];
+    for(auto m=mango_native::firstMount(base);m!=std::end(mango_native::mounts) && m->base==base;++m)
+        if(!contains(ids,m->id))ids.push_back(m->id);
+    return ids;
+}
+std::string partTitle(uint32_t id,uint32_t weapon) {
+    if(labels.count(id))return labels.at(id);
+    if(auto p=mango_native::mountFor(listing(weapon),id))
+        return util::fmt("%s %02u",p->label,p->number);
+    return {};
+}
 std::string label(uint32_t id) {
+    auto title=partTitle(id,draft.weapon);
+    if(!title.empty())return title;
     if(labels.count(id))return labels.at(id);
     for(const auto& entry:kWeaponTable)if(entry.hash==id)return entry.name;
     return util::fmt("Part %08X",id);
@@ -176,31 +218,57 @@ std::string label(uint32_t id) {
 void art(ui::Item& row,const Preset& p) {
     auto w=find(p.weapon);
     if(!w)return;
-    row.mangoImage=util::fmt("items/%08X",p.weapon);
+    row.mangoImage=artwork(p.weapon);
     row.mangoFamily=groupName(w->group);
     row.storeRow=true;
     row.studioTitle=shownName(p.weapon);
     // Only draw recognizable categories. Unnamed parts are shown by ID
     // and can be named by the player after inspecting the equipped weapon.
     for(auto id:p.parts) {
-        auto n=util::lower(label(id));
+        auto title=partTitle(id,p.weapon);
+        if(mango_native::mountFor(listing(p.weapon),id) && row.kit.size()<8*32)
+            row.kit+=util::fmt("%08X",id);
+        auto n=util::lower(title);
         auto has=[&](const char* q){return n.find(q)!=n.npos;};
         if(has("suppress")||has("silenc")||has("muzzle"))row.studioFlags|=1;
         if(has("scope")||has("sight")||has("optic")||has("reflex"))row.studioFlags|=2;
         if(has("mag")||has("clip")||has("chargeur"))row.studioFlags|=4;
         if(has("light")||has("laser")||has("grip")||has("lampe"))row.studioFlags|=8;
     }
-    row.studioDemo=row.studioFlags!=0;
+    row.studioDemo=false;
+    for(auto id:p.parts) {
+        auto name=partTitle(id,p.weapon);
+        row.studioParts.emplace_back(name.empty()?util::fmt("Part %08X",id):name,"Fitted");
+    }
 }
 #include "mango_weapon_batch.inc"
 
-void open(uint32_t hash,int id=0) {
+std::map<uint32_t,size_t> cursor;
+int editingSet=-1;
+std::string editingName;
+void open(uint32_t hash,int id=0,int setIndex=-1) {
+    cursor.clear();
     if(multi::locked())return;
     validate();reload();
-    if(!find(hash))return util::notify("Equip a weapon first");
+    if(!find(hash)){
+        auto ped=game::me();
+        if(!hash || hash==kUnarmed || !game::exists(ped) || currentWeapon(ped)!=hash ||
+           !WEAPON::IS_WEAPON_VALID(hash))return util::notify("Equip a weapon first");
+        g_all.push_back({hash,util::fmt("Weapon %08X",hash),WEAPON::GET_WEAPONTYPE_GROUP(hash)});
+    }
+    auto obj=held(hash);
+    resolveArtwork(hash,obj);
     available=catalog(hash);editId=id;live=false;
-    draft={hash,shownName(hash),readParts(held(hash),available),false};
+    draft={hash,shownName(hash),readParts(obj,available),false};
+    previewOnly=available.empty();
+    if(previewOnly)available=archiveChoices(listing(hash));
     if(id && library.count(id))draft=library.at(id);
+    editingSet=setIndex;
+    if(editingSet>=0 && editingSet<int(g_saved.size())){
+        const auto& set=g_saved[editingSet];
+        editingName=set.name;
+        if(set.parts.count(hash))draft.parts=set.parts.at(hash);
+    }
     ui::push(bench);
 }
 void saveAs(){
@@ -220,53 +288,96 @@ void buildBench(ui::Menu& m) {
         m.link("View Progress",multi::page,"View or cancel the current batch.");return;
     }
     m.title=shownName(draft.weapon);
+    auto asset=listing(draft.weapon);
+    if(!asset)m.title+="   /   Illustration";
+    else if(asset->similar)m.title+="   /   Related model";
+    if(previewOnly && !available.empty())m.title+="   /   Preview only";
     if(available.empty()){
         m.info("No accessories","No supported parts reported for this weapon.");
-        art(m.items.back(),draft);
         if(editId)m.action("Delete Preset","Remove this unavailable build.",deletePreset);
+        for(auto& row:m.items)art(row,draft);
         return;
     }
-    m.action("Apply & Inspect","Equip this build. May replace a carried weapon.",[]{apply(draft);})
-        .val([]{return util::fmt("%zu selected",draft.parts.size());});
-    m.link("Copy to All",multi::page,"Preview this setup across your weapons.",[]{multi::resetReview(true);});
-    m.toggle("Live Inspect",&live,"Try each selection immediately on the equipped weapon.",[]{
-        if(live && (!held(draft.weapon).valid() || !fit(draft))){
-            live=false;
-            util::notify("Apply a compatible setup first");
-        }
-    }).noSave();
-    if(editId)m.action("Update Preset","Replace this preset with the current selection.",[]{writePreset(draft,editId);});
-    m.action("Save As...","Create a named copy.",saveAs);
-    m.action(draft.favorite?"Remove from Favorites":"Add to Favorites","Save this setup in your preset library.",[]{
-        auto p=draft;p.favorite=!p.favorite;
-        if(editId)writePreset(p,editId);
-        else ui::textInput("Favorite name",p.name,[p](const std::string& name){
-            auto copy=p;copy.name=cleanName(name);if(!copy.name.empty())writePreset(copy,0);
+    if(previewOnly){
+        m.action("Refresh from game","Equip the weapon first to check for compatible parts.",[]{
+            auto allowed=catalog(draft.weapon);
+            if(allowed.empty())return util::notify("Preview only. No compatible parts reported.");
+            if(!compatible(draft,allowed))draft.parts=readParts(held(draft.weapon),allowed);
+            previewOnly=false;available=std::move(allowed);cursor.clear();ui::refresh();
         });
-    });
-    m.action("Read Equipped","Replace the draft with the parts fitted in game.",[]{
-        auto obj=held(draft.weapon);
-        if(!obj.valid())return util::notify("Equip this weapon first");
-        draft.parts=readParts(obj,available);ui::refresh();
-    });
-    m.action("Clear Selection","Clear the draft. Live Inspect also removes fitted parts.",[]{
-        auto p=draft;p.parts.clear();
-        if(live && !fit(p))return util::notify("Could not clear parts");
-        draft=p;ui::refresh();
-    });
-    if(editId)m.action("Delete Preset","Remove this saved setup.",deletePreset);
+        m.action("Reset preview","Return to the base model.",[]{draft.parts.clear();cursor.clear();ui::refresh();});
+    }else{
+        if(editingSet>=0)m.action("Update Loadout","Save these parts to "+editingName+".",[]{
+            if(g_applying || multi::locked())return util::notify("Wait for the current loadout");
+            if(editingSet<0 || editingSet>=int(g_saved.size()))return;
+            auto& set=g_saved[editingSet];
+            if(set.name!=editingName || !includes(set.weapons,draft.weapon))return util::notify("Reopen the loadout");
+            if(!compatible(draft,catalog(draft.weapon)))return util::notify("Check incompatible parts first");
+            set.parts[draft.weapon]=draft.parts;
+            if(saveSaved()){util::notify("Updated %s",editingName.c_str());ui::pop();}
+        });
+        m.action("Apply & Inspect","Equip this build. May replace a carried weapon.",[]{apply(draft);})
+            .val([]{return util::fmt("%zu selected",draft.parts.size());});
+        m.items.back().applyBuild=true;
+        m.link("Copy to All",multi::page,"Preview this setup across your weapons.",[]{multi::resetReview(true);});
+        m.toggle("Live Inspect",&live,"Try each selection immediately on the equipped weapon.",[]{
+            if(live && (!held(draft.weapon).valid() || !fit(draft))){
+                live=false;
+                util::notify("Apply a compatible setup first");
+            }
+        }).noSave();
+        if(editId)m.action("Update Preset","Replace this preset with the current selection.",[]{writePreset(draft,editId);});
+        m.action("Save As...","Create a named copy.",saveAs);
+        m.action(draft.favorite?"Remove from Favorites":"Add to Favorites","Save this setup in your preset library.",[]{
+            auto p=draft;p.favorite=!p.favorite;
+            if(editId)writePreset(p,editId);
+            else ui::textInput("Favorite name",p.name,[p](const std::string& name){
+                auto copy=p;copy.name=cleanName(name);if(!copy.name.empty())writePreset(copy,0);
+            });
+        });
+        m.action("Read Equipped","Replace the draft with the parts fitted in game.",[]{
+            auto obj=held(draft.weapon);
+            if(!obj.valid())return util::notify("Equip this weapon first");
+            cursor.clear();draft.parts=readParts(obj,available);ui::refresh();
+        });
+        m.action("Clear Selection","Clear the draft. Live Inspect also removes fitted parts.",[]{
+            auto p=draft;p.parts.clear();
+            if(live && !fit(p))return util::notify("Could not clear parts");
+            draft=p;ui::refresh();
+        });
+        if(editId)m.action("Delete Preset","Remove this saved setup.",deletePreset);
+    }
     for(auto& row:m.items)art(row,draft);
+    // One row per compatible slot. Arrows are temporary. Enter commits
+    // to the draft only, unless Live Inspect was explicitly enabled.
+    std::map<uint32_t,Parts> choices;
+    std::vector<uint32_t> order;
+    auto model=listing(draft.weapon);
     for(auto id:available) {
-        m.action(label(id),"Select a part. Right to name it. Apply to inspect in game.",[id]{
-            auto p=draft;
-            auto& parts=p.parts;
-            if(contains(parts,id))parts.erase(std::find(parts.begin(),parts.end(),id));
-            else if(parts.size()<limit)parts.push_back(id);
-            else return util::notify("Selection full");
-            if(live && !fit(p))return util::notify("Setup refused. Check the equipped weapon.");
-            draft=std::move(p);
+        auto mount=mango_native::mountFor(model,id);
+        uint32_t slot=mount?mount->socket:id;
+        if(!choices.count(slot))order.push_back(slot);
+        choices[slot].push_back(id);
+    }
+    const size_t actions=m.items.size();
+    for(auto slot:order) {
+        auto options=choices.at(slot);
+        auto picked=std::find_if(options.begin(),options.end(),[](auto id){return contains(draft.parts,id);});
+        auto& pos=cursor.try_emplace(slot,picked==options.end()?0:size_t(picked-options.begin())).first->second;
+        if(pos>=options.size())pos=0;
+        auto id=options[pos];
+        const bool selected=contains(draft.parts,id);
+        auto next=draft;
+        for(auto other:options)
+            next.parts.erase(std::remove(next.parts.begin(),next.parts.end(),other),next.parts.end());
+        if(!selected)next.parts.push_back(id);
+        auto title=label(id);
+        m.action(title,selected?"Enter removes this part.":"Enter stages this part.",[next]{
+            if(next.parts.size()>limit)return util::notify("Selection full");
+            if(live && !fit(next))return util::notify("Setup refused. Check the equipped weapon.");
+            draft=next;
             ui::refresh();
-        }).val([id]{return contains(draft.parts,id)?std::string("Selected"):std::string("Off");})
+        }).val([selected]{return selected?std::string("Selected"):std::string("Off");})
           .right([id]{
             ui::textInput("Accessory name",label(id),[id](const std::string& text){
                 auto name=cleanName(text);
@@ -274,9 +385,57 @@ void buildBench(ui::Menu& m) {
                 if(commit())ui::refresh();
             });
         },"Name");
-        art(m.items.back(),draft);
-        m.items.back().studioTitle+="  /  "+label(id);
+        auto& row=m.items.back();
+        row.focusSlot=mango_native::mountFor(model,id)?slot:0;
+        // Navigation only changes the local preview. Confirming a row
+        // changes the draft and optional Live Inspect state.
+        auto panel=std::make_shared<ui::Item::Socket>();
+        auto mount=mango_native::mountFor(model,options.front());
+        panel->name=mount?mount->label:label(options.front());
+        if(mount)switch(slot){
+            case 0xE3B008EB:panel->name="Rear sight";break;
+            case 0x1301CC6F: case 0x879E7EA8: case 0x6A758E81:
+            case 0x39E4984E: case 0x8A34E978:panel->name="Optic";break;
+            case 0x3AF92B85:panel->name="Muzzle";break;
+            case 0x13F890A9:panel->name="Barrel";break;
+            case 0x060DC09E: case 0xEC70EDE8: case 0xE7D3C572:panel->name="Foregrip";break;
+            case 0xD9501B9F:panel->name="Rail";break;
+        }
+        auto otherParts=draft.parts;
+        otherParts.erase(std::remove_if(otherParts.begin(),otherParts.end(),
+            [&](auto h){return contains(options,h);}),otherParts.end());
+        std::string base;
+        for(auto h:otherParts)if(mango_native::mountFor(model,h) && base.size()<8*32)
+            base+=util::fmt("%08X",h);
+        panel->options.push_back({"None",base});
+        for(auto h:options){
+            std::string kit=base;
+            if(mango_native::mountFor(model,h) && kit.size()<8*32)kit+=util::fmt("%08X",h);
+            panel->options.push_back({label(h),std::move(kit)});
+        }
+        panel->staged=picked==options.end()?0:int(picked-options.begin())+1;
+        panel->preview=int(pos)+1;
+        panel->choose=[slot,options,otherParts](int choice){
+            if(choice<0 || choice>int(options.size()))return;
+            auto p=draft;p.parts=otherParts;
+            if(choice)p.parts.push_back(options[choice-1]);
+            if(p.parts.size()>limit)return util::notify("Selection full");
+            if(live && !fit(p))return util::notify("Setup refused. Check the equipped weapon.");
+            draft=std::move(p);
+            cursor[slot]=choice?choice-1:0;
+            ui::refresh();
+        };
+        row.socket=std::move(panel);
+        row.candidate=!selected;
+        art(row,selected?draft:next);
+        row.partChoice=id;
+        row.socketName=options.size()>1?util::fmt("%zu / %zu",pos+1,options.size()):"";
+        if(options.size()>1)row.browse=[slot,n=options.size()](int move) {
+            cursor[slot]=(cursor[slot]+n+move)%n;
+            ui::refresh();
+        };
     }
+    std::rotate(m.items.begin(),m.items.begin()+actions,m.items.end());
 }
 void buildList(ui::Menu& m,bool onlyStars){
     validate();reload();

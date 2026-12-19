@@ -29,11 +29,12 @@ try {
     } finally { Pop-Location }
 
     Copy-Item -LiteralPath 'out\bin\ViceHook.dll','out\bin\MangoMenu.asi' -Destination 'out\package\mods'
+    Copy-Item -LiteralPath 'phone' -Destination 'out\package\mods\PhoneSDK' -Recurse
     Copy-Item -LiteralPath 'resources' -Destination 'out\package\mods\MangoMenu' -Recurse
     Copy-Item -LiteralPath 'licenses' -Destination 'out\package\licenses' -Recurse
     Copy-Item -LiteralPath 'LICENSE','INSTALL.md','NOTICE.md' -Destination 'out\package'
     & .\scripts\verify.ps1
-    $archive = Join-Path $PSScriptRoot 'out\MangoMenu-1.1.0-beta.16-win64.zip'
+    $archive = Join-Path $PSScriptRoot 'out\MangoMenu-1.1.0-beta.17-win64.zip'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'out\package').Path, $archive)
     $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()

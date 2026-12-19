@@ -143,3 +143,7 @@ int buildMenu() {
 }
 
 }  // namespace anims
+
+namespace anims {void matching(ui::Menu& m,const std::string& f){addItems(m,-1,f);}}
+
+namespace anims {void lastOn(const Ped& p){if(g_last)playOn(p,g_last);else util::notify("Preview an animation first");}}

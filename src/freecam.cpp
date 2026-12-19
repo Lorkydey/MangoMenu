@@ -311,3 +311,7 @@ void drawHud() {
 }
 
 }  // namespace freecam
+
+namespace freecam {
+#include "mango_tracks.inc"
+}

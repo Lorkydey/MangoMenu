@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "rows": [
+    "metric",
+    "pair",
+    "pair"
+  ],
+  "pages": [
+    [
+      "Garage",
+      "No favorites",
+      "Prev",
+      "Next",
+      "Deliver",
+      "Park"
+    ]
+  ]
+}

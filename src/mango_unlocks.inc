@@ -3,7 +3,7 @@
 namespace closet {
 enum Group { Clothing, Accessories, Tattoos, Beauty, Count };
 const char* const names[]={"Clothing","Accessories","Tattoos","Hair & Beauty"};
-int page=-1,groups[Count]{},scope=0,mode=0,tattooCat=-1;
+int page=-1,rewards=-1,groups[Count]{},scope=0,mode=0,tattooCat=-1;
 int flags[2]{};
 constexpr int all=(1<<Count)-1;
 const char* key(int male){return male?"jason":"lucia";}
@@ -38,6 +38,9 @@ Group group(int cat){
 }
 bool wearable(const CatItem& c){
     return c.id && !isBody(c.id) && c.cat<kCatCount && c.parts<kCatCount && !(c.flags & kFlagNever);
+}
+bool challenge(const CatItem& c){
+    return wearable(c) && group(c.cat)==Tattoos && (c.flags&(kFlagLocked|kFlagAward));
 }
 bool local(const CatItem& c){
     return g_male>=0 && g_male<2 && wearable(c) && (flags[g_male]&(1<<group(c.cat))) &&
@@ -89,6 +92,7 @@ bool scan(Scan& s){
     auto body=metaped::bodyGender(o.ped);
     const int mask=scope?1<<(scope-1):all;
     std::set<uint32_t> seen;
+    std::vector<uint32_t> priority,ink;
     for(const auto& item:kItems){
         if(!wearable(item) || !genderFits(item,o.male==1,body) || !seen.insert(item.id).second)continue;
         int g=group(item.cat);
@@ -100,8 +104,11 @@ bool scan(Scan& s){
         // Mission items and shared components with no verified body stay
         // available through Mango. Never send them blindly to the save.
         if(!(item.flags&kFlagStory) && (item.gender || (body>=0 && versions(body))))
-            s.candidates.push_back(item.id);
+            (challenge(item)?priority:g==Tattoos?ink:s.candidates).push_back(item.id);
     }
+    priority.insert(priority.end(),ink.begin(),ink.end());
+    priority.insert(priority.end(),s.candidates.begin(),s.candidates.end());
+    s.candidates.swap(priority);
     return true;
 }
 void refresh(){
@@ -142,9 +149,9 @@ void block(){
         Rec root;
         return worker.check(root) && root.kids()<8192;
     },[](uint32_t id){
-        // Landing mode 2 requests storage without equipping or swapping.
+        // Use the same wardrobe request as ensureOwned. Still require readback.
         std::string why;
-        bool sent=vspawn::giveItemRaw(worker.ped,id,1ull|(0xFFFFFFFFull<<32),0xE4DF46D5ull<<32,2,&why);
+        bool sent=vspawn::giveItem(worker.ped,id,1,&why);
         WAIT(0);
         if(why=="still running")return false;
         // A per-item refusal is not a failure of the grant service.
@@ -158,6 +165,7 @@ void block(){
 }
 void tick(){
     if(!progress.running || jobs::busy())return;
+    if(!progress.cancel && ui::isOpen() && ui::currentMenu()==rewards)return;
     if(progress.cancel && !progress.cursor)return stop("Stopped");
     if(!jobs::post("Adding wardrobe items",block))stop("Worker unavailable");
 }
@@ -186,6 +194,51 @@ void cancel(){
 std::string status(){
     return progress.running?util::fmt("%zu / %zu",progress.cursor,progress.pending.size()):"";
 }
+// Read the active ped's live pieces separately from the shop award record.
+// Browsing pauses the grant queue between batches so an outfit cannot race it.
+void rewardList(ui::Menu& m){
+    g_who=0;
+    if(!reload() || persPed()!=game::me() || game::basePed()!=game::me()){
+        m.info("Unavailable","Switch to your active story character.");return;
+    }
+    m.action("Search","Find a tattoo.",[]{search(rewards);});
+    if(!m.filter.empty())m.action("Clear Search","Show all.",[]{ui::get(rewards).filter.clear();ui::refresh();});
+    const auto filter=util::lower(m.filter);
+    const auto live=storyLivePieces();
+    const auto p=game::me();
+    const auto model=game::modelOf(p);
+    for(auto& c:kItems){
+        if(!challenge(c) || !genderFits(c,g_male==1,g_storyKey))continue;
+        auto id=c.id;
+        const auto text=label(c);
+        if(!filter.empty() && util::lower(text).find(filter)==std::string::npos)continue;
+        auto it=std::find_if(live.begin(),live.end(),[id](auto q){return q.first==id;});
+        const auto o=owned(id);
+        if(it!=live.end()){
+            m.action(text,"Remove this tattoo.",[=,cat=it->second]{
+                if(p==game::me() && p==persPed() && model==game::modelOf(p))storyLiveOff(id,cat,text);
+            }).val([]{return "Wearing";});
+        }else if(o && o->worn)m.info(text,"Already equipped.",[]{return "Wearing";});
+        else if(local(c)){
+            m.action(text,"Wear on this character. Shop challenges stay unchanged.",[=]{
+                if(jobs::busy())return util::notify("Wait for this batch to finish");
+                jobs::post("Applying tattoo",[=]{
+                    if(game::me()!=p || !alive(p) || game::modelOf(p)!=model || !reload() ||
+                       persPed()!=p || !catalog(id) || !local(*catalog(id)))return util::notify("Character changed");
+                    if(!wearOnPed(p,whoLabel(),id,text))return;
+                    ui::refresh();
+                });
+            }).val([stored=bool(o)]{return stored?"Owned":"Wear";});
+        }else if(o)m.action(text,"Equip this tattoo.",[=]{if(p==game::me() && persPed()==p)setPiece(id,text,true);}).val([]{return "Owned";});
+        else m.info(text,"Enable Unlock All for tattoos first.",[]{return "Locked";});
+    }
+}
+void rewardLink(ui::Menu& m,int male){
+    if(male<0 || male>1 || !(flags[male]&(1<<Tattoos)))return;
+    m.link("Reward Tattoos",rewards,"Wear challenge tattoos here. Shop requirements stay unchanged.",[]{
+        g_who=0;ui::get(rewards).filter.clear();
+    });
+}
 void review(ui::Menu& m){
     readFlags();
     m.title="Unlock All";
@@ -193,6 +246,7 @@ void review(ui::Menu& m){
         m.title+=worker.male?" / Jason":" / Lucia";
         m.info("Requests","Only items added by the game count as owned.",status);
         m.info("Confirmed","Last verified additions to your wardrobe.",[]{return std::to_string(progress.confirmed);});
+        rewardLink(m,worker.male);
         if(progress.cancel)m.info("Stopping","Waiting for the current item.");
         else m.action("Stop","Keeps items already added and Mango access.",[]{cancel();refresh();});
         return;
@@ -226,6 +280,7 @@ void review(ui::Menu& m){
         })
             .val([own=s.native[i],n=s.total[i]]{return util::fmt("%d / %d",own,n);});
     }
+    rewardLink(m,male);
     m.info("Mango Only","Extra items accessible through Mango on this PC.",
            [n=s.localCount]{return std::to_string(n);});
     if(flags[male])m.action("Reset Mango Access","Keep game items. Clear local access for this character.",
@@ -237,6 +292,9 @@ void setup(){
     page=ui::create("Unlock All","wardrobe_unlocks");
     ui::get(page).remember=false;
     ui::get(page).rebuild=review;
+    rewards=ui::create("Reward Tattoos","wardrobe_reward_tattoos");
+    ui::get(rewards).remember=false;
+    ui::get(rewards).rebuild=rewardList;
     for(int i=0;i<Count;++i){
         if(i==Tattoos){
             for(int cat=0;cat<kCatCount;++cat)if(group(cat)==Tattoos)tattooCat=cat;

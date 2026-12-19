@@ -41,6 +41,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 #include <cstring>
 #include <cwchar>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -68,9 +69,10 @@ struct Item {
     uint32_t rgba;     // image: opacity in the low byte
     int align;         // image: texture id
     std::wstring str;
+    std::shared_ptr<const mango_inspect::Sheet> workshop;
     bool operator==(const Item& o) const {
         return kind == o.kind && x == o.x && y == o.y && w == o.w && h == o.h && rgba == o.rgba && align == o.align &&
-               str == o.str;
+               str == o.str && (workshop==o.workshop || (workshop && o.workshop && *workshop==*o.workshop));
     }
 };
 
@@ -86,6 +88,7 @@ struct Texture {
     ID2D1Bitmap* bitmap = nullptr;
     bool failed = false;
     unsigned long long galleryUse = 0;
+    std::vector<mango_inspect::Point> pins;
 };
 std::mutex g_texLock;
 std::vector<Texture> g_textures;
@@ -454,10 +457,10 @@ const std::vector<mango_studio::Pixel>& flightStudio(IWICImagingFactory* wic,boo
     return plate;
 }
 
-ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::wstring& path) {
+ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::wstring& path, std::vector<mango_inspect::Point>& pins) {
     if (mango_scene::scenePath(path)) {
         const auto mark=path.find(L'#');
-        if(mark==path.npos || mark<1 || mark>3) return nullptr;
+        if(mark==path.npos || mark<1 || mark>5) return nullptr;
         int view=0;
         for(size_t j=0;j<mark;++j) {
             if(path[j]<L'0' || path[j]>L'9') return nullptr;
@@ -467,11 +470,13 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
         std::vector<mango_studio::Pixel> px;
         if(!mango_models::load(model,path.substr(mark+1)))return nullptr;
         const auto* background=model.h.room==1 ? &flightStudio(wic,mango_scene::wideBay(model.h,view)) : nullptr;
-        if(!model.project(view,px,background)) return nullptr;
+        if(!model.project(view,px,background,&pins)) return nullptr;
         auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
         ID2D1Bitmap* frame=nullptr;
-        rt->CreateBitmap(D2D1::SizeU(mango_scene::W,mango_scene::H),px.data(),mango_scene::W*4,props,&frame);
+        const UINT scale=px.size()==4*mango_scene::N?2:1;
+        if(px.size()!=scale*scale*mango_scene::N)return nullptr;
+        rt->CreateBitmap(D2D1::SizeU(mango_scene::W*scale,mango_scene::H*scale),px.data(),mango_scene::W*scale*4,props,&frame);
         return frame;
     }
     IWICBitmapDecoder* dec = nullptr;
@@ -523,7 +528,8 @@ ID2D1Bitmap* texture(ID2D1RenderTarget* rt, IWICImagingFactory* wic, int id) {
         if (t.bitmap || t.failed) return t.bitmap;
         path = t.path;
     }
-    ID2D1Bitmap* bmp = decode(rt, wic, path);
+    std::vector<mango_inspect::Point> pins;
+    ID2D1Bitmap* bmp = decode(rt, wic, path,pins);
     if (!bmp) vhLog("overlay: could not decode texture %d", id);
     std::lock_guard<std::mutex> lock(g_texLock);
     if (bmp && mango_studio::classify(path)!=mango_studio::Kind::Other) {
@@ -544,9 +550,11 @@ ID2D1Bitmap* texture(ID2D1RenderTarget* rt, IWICImagingFactory* wic, int id) {
             oldest->bitmap->Release();
             oldest->bitmap=nullptr;
             oldest->galleryUse=0;
+            oldest->pins={};
         }
         g_textures[id].galleryUse=++sequence;
     }
+    g_textures[id].pins=std::move(pins);
     g_textures[id].bitmap = bmp;
     g_textures[id].failed = !bmp;
     return bmp;
@@ -661,6 +669,7 @@ void dropOldLayouts() {
 
 // Where an item can put pixels on a w x h picture (a pixel's padding for antialiasing); empty when it draws nothing.
 dirty::Box itemBox(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, const Item& it, int w, int h) {
+    if(it.workshop)return {0.f,h*.069f,float(w),h*.921f};
     if (it.kind == TEXT_) {
         float ox, oy;
         const Laid* l = textLayout(dw, it, w, h, &ox, &oy);
@@ -680,11 +689,19 @@ dirty::Box itemBox(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory
     return {l - 1, t - 1, r + 1, b + 1};
 }
 
+#include "../../../src/mango_inspect_draw.inc"
+
 void drawItem(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, ID2D1SolidColorBrush* brush,
               const Item& it, int w, int h) {
     if (it.kind == IMAGE_) {
         ID2D1Bitmap* bmp = texture(rt, wic, it.align);
         if (!bmp) return;
+        if(it.workshop){
+            std::vector<mango_inspect::Point> pins;
+            {std::lock_guard<std::mutex> guard(g_texLock);pins=g_textures[it.align].pins;}
+            paintWorkshop(rt,dw,brush,bmp,*it.workshop,pins,w,h);
+            return;
+        }
         D2D1_SIZE_F sz = bmp->GetSize();
         float x = it.x * w, y = it.y * h, bw = it.w * w;
         float bh = it.h > 0 ? it.h * h : sz.width > 0 ? bw * sz.height / sz.width : 0;
@@ -1092,6 +1109,19 @@ VH_API void drawImage(int texture, float x, float y, float w, float h, float opa
     auto a = static_cast<uint32_t>(std::clamp(opacity, 0.f, 1.f) * 255.f + 0.5f);
     if (texture < 0 || a == 0) return;
     g_building.push_back({IMAGE_, x, y, w, h, a, texture, {}});
+}
+
+// Optional versioned overlay command. Submit the pin layout and texture
+// together so a cached view cannot inherit a different angle's labels.
+VH_API BOOL mangoInspect(int textureId,const mango_inspect::Sheet* spec,unsigned size){
+    if(!spec || size!=sizeof(*spec) || spec->abi!=mango_inspect::version ||
+       !(spec->edge>=.12f && spec->edge<=.40f && spec->row>=0 && spec->row<=1) ||
+       !(std::abs(spec->panX)<=.4f && std::abs(spec->panY)<=.5f) ||
+       textureId<0 || !(spec->scale>=.60f && spec->scale<=2.25f) ||
+       !(spec->fade>=0 && spec->fade<=1) || !(spec->focus>=0 && spec->focus<=1))return FALSE;
+    auto copy=std::make_shared<mango_inspect::Sheet>(*spec);
+    g_building.push_back({IMAGE_,0,0,1,1,255,textureId,{},std::move(copy)});
+    return TRUE;
 }
 
 VH_API void showNotification(const char* utf8) {

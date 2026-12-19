@@ -950,3 +950,8 @@ void spawnNamed(const std::string& nameOrKey) {
 }
 
 }  // namespace peds
+
+namespace peds {void matching(ui::Menu& m,const std::string& f) {
+ std::vector<int> all(models::list(models::PEDS).size());for(size_t i=0;i<all.size();++i)all[i]=int(i);
+ addModelItems(m,all,f);
+}}

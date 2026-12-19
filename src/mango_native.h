@@ -1,9 +1,9 @@
 #pragma once
-// Local previews only. No extraction, persistent cache, game calls, or network.
+// Local previews only. Optional offline material pages, no game calls or network.
 // The script thread checks the installation and the small static index. Only
 // the overlay thread reads a selected model, then reuses it across views.
 #include "mango_scene.h"
-#include "mango_catalog.h"
+#include "mango_mounts.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <cctype>
@@ -16,11 +16,14 @@
 namespace mango_native {
 namespace fs=std::filesystem;
 using Bytes=std::vector<uint8_t>;
+#include "mango_high.inc"
 inline const Listing* request(const std::wstring& key) {
     constexpr std::wstring_view token=L"\\MangoMenu\\gallery\\3d\\@game\\";
     auto i=key.find(token),end=key.rfind(L'\\');
     if(i==key.npos || end<=i+token.size() || !mango_scene::scenePath(key))return nullptr;
-    auto id=key.substr(i+token.size(),end-i-token.size());
+    auto stop=key.find(L"\\kit_",i+token.size());
+    if(stop==key.npos)stop=end;
+    auto id=key.substr(i+token.size(),stop-i-token.size());
     std::replace(id.begin(),id.end(),L'\\',L'/');
     return find(id);
 }
@@ -47,8 +50,8 @@ struct Archive {
     ~Archive(){if(handle!=INVALID_HANDLE_VALUE)CloseHandle(handle);}
     explicit operator bool() const { return handle!=INVALID_HANDLE_VALUE; }
     bool read(const Block& b,Bytes& out) const {
-        if(!*this || !b.packed || !b.size || b.packed>2097152 || b.size>2097152 ||
-           out.size()+b.size>4194304)return false;
+        if(!*this || !b.packed || !b.size || b.packed>16777216 || b.size>33554432 ||
+           out.size()+b.size>33554432)return false;
         LARGE_INTEGER pos{};pos.QuadPart=b.offset;
         Bytes src(b.packed);DWORD count=0;
         if(!SetFilePointerEx(handle,pos,nullptr,FILE_BEGIN) ||
@@ -185,24 +188,32 @@ inline Bones skeleton(Page sys) {
 
 // Decode the indexed surface in place. Nothing from either page survives the
 // current preview, except the renderer's bounded, shaded surface in memory.
-struct Vertex { Vec p,n; };
-struct Face { Vertex a,b,c; float area; unsigned color; uint8_t gloss; };
+#include "mango_materials.inc"
+struct Vertex { Vec p,n; mango_scene::FinishUV uv; };
+struct Face { Vertex a,b,c; float area; unsigned color; uint8_t gloss; uint16_t map; };
 struct Mesh {
+    bool highDetail=false;
     std::vector<Face> faces;
+    std::vector<mango_scene::FinishMap> maps;
+    std::map<uint32_t,Vec> anchors;
     Vec low{300,300,300},high{-300,-300,-300};
     double area=0;
     void include(Vec p) {
         low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};
         high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};
     }
-    void add(Vertex a,Vertex b,Vertex c,unsigned color,uint8_t gloss) {
-        if(faces.size()>=220000 || !a.p.valid() || !b.p.valid() || !c.p.valid())return;
+    void add(Vertex a,Vertex b,Vertex c,unsigned color,uint8_t gloss,uint16_t map=0) {
+        if(faces.size()>=520000 || !a.p.valid() || !b.p.valid() || !c.p.valid())return;
         auto normal=(b.p-a.p).cross(c.p-a.p);
         float size=normal.length()*.5f;
         if(size<1.e-12f)return;
-        if(a.n.dot(a.n)<.2f)a.n=b.n=c.n=normal.unit();
+        if(a.n.dot(a.n)<.2f || b.n.dot(b.n)<.2f || c.n.dot(c.n)<.2f){
+            Vec fallback=normal.unit();
+            if(fallback.dot(a.n+b.n+c.n)<0)fallback=fallback*(-1.f);
+            for(auto v:{&a,&b,&c})if(v->n.dot(v->n)<.2f)v->n=fallback;
+        }
         include(a.p);include(b.p);include(c.p);
-        area+=size;faces.push_back({a,b,c,size,color,gloss});
+        area+=size;faces.push_back({a,b,c,size,color,gloss,map});
     }
 };
 inline Vec oct(uint32_t n) {
@@ -211,7 +222,9 @@ inline Vec oct(uint32_t n) {
     auto fold=std::max(-z,0.f);
     return Vec{x-std::copysign(fold,x),y-std::copysign(fold,y),z}.unit();
 }
-inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t gloss) {
+#include "mango_drawable.inc"
+inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t gloss,
+                    uint32_t effect=0,std::string_view palette={},uint64_t finish=0) {
     if(!vb.has(0,128) || !ib.has(0,28))return false;
     bool packed=vb.u32(0)==0x4042;
     if(!packed && vb.u32(0)!=0x3063)return false;
@@ -225,6 +238,10 @@ inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t
     const bool smooth=(vb.u32(8)&255)==0x21 && vb.has(normalStart,count*4);
     if(!count || count>65536)return false;
     const Vec bias=vb.get<Vec>(96),scale=vb.get<Vec>(112);
+    // Primary UV set, stored either as a signed fixed-point or float pair.
+    const auto uvField=vb.u32(12);
+    const size_t uvStart=(uvField>>8)*2,uvStride=(uvField&255)==0x28?4:(uvField&255)==0x42?8:0;
+    uint16_t map=uvStride && uvStart>=end && vb.has(uvStart,uvStride*count)?bindFinish(dst.maps,finish):0;
     std::vector<Vertex> vertices(count);
     for(size_t i=0;i<count;++i) {
         size_t o=first+i*pitch;
@@ -238,8 +255,19 @@ inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t
             }
         }else pos=vb.get<Vec>(o);
         if(!pos.valid())return false;
-        vertices[i]={frame.apply(pos),smooth?frame.rotate(oct(vb.u32(normalStart+i*4))):Vec{}};
+        auto normal=smooth?vb.u32(normalStart+i*4):0;
+        vertices[i]={frame.apply(pos),(normal>>31)?frame.rotate(oct(normal)):Vec{},{}};
+        if(map){
+            auto& tex=vertices[i].uv;
+            const size_t at=uvStart+i*uvStride;
+            if(uvStride==4)tex={vb.get<int16_t>(at)/8192.f,vb.get<int16_t>(at+2)/8192.f};
+            else tex=vb.get<mango_scene::FinishUV>(at);
+            if(!(std::abs(tex.u)<256 && std::abs(tex.v)<256))map=0;
+        }
     }
+    const auto channel=vb.u32(4);
+    const size_t tagBase=(channel>>8)*2+3;
+    const bool tagged=(channel&255)==0x26 && vb.has(tagBase,(count-1)*4+1);
     // Meshlets carry 7-bit local indices. Their base in the remap table
     // wraps every 65536 entries, independently of the vertex indices.
     const size_t groups=ib.u16(0),triangles=ib.u32(4),refs=ib.u32(8);
@@ -261,12 +289,17 @@ inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t
             auto k=offsets[group]+((word>>(j*7))&127);
             if(k>=refs || (ids[j]=ib.u16(table+2*k))>=count)break;
         }
-        if(j==3)dst.add(vertices[ids[0]],vertices[ids[1]],vertices[ids[2]],paint,gloss);
+        if(j==3){
+            unsigned tag=tagged?vb.bytes[tagBase+ids[0]*4]:256;
+            auto mat=material(paint,gloss,effect,tag,palette);
+            dst.add(vertices[ids[0]],vertices[ids[1]],vertices[ids[2]],mat.color,mat.gloss,map);
+        }
     }
     return true;
 }
 struct Piece {
     Bytes system,gpu;
+    uint32_t pageKey=0;
     Bones bones;
     Basis world;
     bool mounted=false;
@@ -277,9 +310,32 @@ struct Piece {
         bones=skeleton(Page(system));
         return true;
     }
-    void draw(Mesh& mesh,unsigned color,bool car)const {
+    bool readDetail(const Archive& file,int index){
+        if(index<0 || index>=int(std::size(detailParts)))return false;
+        const auto& p=detailParts[index];
+        pageKey=0x80000000u|(uint32_t(index)<<16);
+        if(p.first+p.total>std::size(detailBlocks))return false;
+        for(unsigned j=0;j<p.total;++j)
+            if(!file.read(detailBlocks[p.first+j],j<p.system?system:gpu))return false;
+        bones=skeleton(Page(system));
+        return true;
+    }
+    void draw(Mesh& mesh,unsigned color,bool car,std::string_view palette={},bool detail=false)const {
         Page sys(system),gfx(gpu);
         std::set<const uint8_t*> done;
+        if(!car || detail){
+            size_t start=mesh.faces.size();
+            for(auto part:drawable(sys)){
+                auto i=part.record;
+                auto vb=sys.buffer(sys.link(i),gfx);
+                auto ib=sys.buffer(sys.link(sys.link(i+56)),gfx);
+                if(!vb.length || !ib.length || !done.insert(vb.bytes).second)continue;
+                const auto key=part.shader?(uint64_t(part.shader)<<32)|pageKey|part.slot:0;
+                surface(mesh,vb,ib,world,color,car?145:90,part.shader,palette,key);
+            }
+            if(mesh.faces.size()>start)return;
+            done.clear();
+        }
         for(size_t i=0;sys.has(i,64) && done.size()<64;i+=8) {
             auto desc=sys.link(i);
             if(desc==sys.length)continue;
@@ -300,23 +356,43 @@ inline void assemble(std::vector<Piece>& pieces) {
     };
     mount(pieces.front(),Basis{});
     // Mount parent components before their sights, grips and magazines.
-    static const std::map<std::string,std::string> alternatives={
-        {"scope","rail_optics"},{"optic","rail_optics"},{"frontrail","handguard"},
-        {"ironsights_r","ironsight_r"},{"ironsights_f","fsights"},
-        {"suppressor","muzzle"},{"grip","rail_front_bot"},{"stock","arstock"}};
-    for(size_t round=0;round<pieces.size();++round) {
-        bool changed=false;
-        for(auto& part:pieces)if(!part.mounted) {
-            for(auto& bone:part.bones)if(bone.first.rfind("aap_",0)==0) {
-                auto name=bone.first.substr(4);
-                auto at=sockets.find(name);
-                auto other=alternatives.find(name);
-                if(at==sockets.end() && other!=alternatives.end())at=sockets.find(other->second);
-                if(at==sockets.end())continue;
-                mount(part,at->second.compose(bone.second));changed=true;break;
+    // A sight can have its own mount on one model and use the slide's
+    // rear dovetail on another. Exhaust direct mounts at each priority
+    // before allowing a fallback. Never take the first rail by map order.
+    static const std::map<std::string,std::vector<std::string>> alternatives={
+        {"scope",{"optics","rail_optics","scopemount"}},{"optic",{"optics","rail_optics"}},
+        {"holo",{"optics","rail_optics","rail_back_top","dovetail","sight_r"}},
+        {"dot",{"optics","rail_optics","rail_back_top","dovetail","sight_r"}},
+        {"reflexmount_01",{"reflexmount","dovetail","sight_r"}},
+        {"reflexmount",{"dovetail","sight_r"}},{"frontrail",{"handguard"}},
+        {"ironsights_r",{"ironsight_r","sight_r"}},{"ironsights_f",{"fsights","sight_f"}},
+        {"suppressor",{"muzzle","supp","muzzle_slide"}},{"grip",{"rail_front_bot"}},
+        {"flashlight",{"rail_front_side_1","rail_front_bot","rail_back_bot"}},
+        {"frontgrip",{"fgrip","rail_front_bot"}},{"fgrip",{"frontgrip","rail_front_bot"}},
+        {"stock",{"arstock"}},{"rsights",{"sight_r","rearsight"}},
+        {"rail_side_01",{"rail_front_side_1"}},{"rail_side_02",{"rail_front_side_2"}},
+        {"rail_bottom_01",{"rail_front_bot"}},{"riser",{"riser_rail","rail_optics"}}};
+    for(size_t tier=0;tier<=5;++tier){
+        for(size_t round=0;round<pieces.size();++round){
+            bool changed=false;
+            for(auto& part:pieces)if(!part.mounted){
+                for(auto& bone:part.bones)if(bone.first.rfind("aap_",0)==0){
+                    auto name=bone.first.substr(4);
+                    auto at=sockets.find(name);
+                    if(at==sockets.end() && tier){
+                        auto alt=alternatives.find(name);
+                        if(alt==alternatives.end())continue;
+                        for(size_t i=0;i<std::min(tier,alt->second.size());++i){
+                            at=sockets.find(alt->second[i]);
+                            if(at!=sockets.end())break;
+                        }
+                    }
+                    if(at==sockets.end())continue;
+                    mount(part,at->second.compose(bone.second));changed=true;break;
+                }
             }
+            if(!changed)break;
         }
-        if(!changed)break;
     }
 }
 // Use the vehicle's own axle pivots to shade rubber and rims separately.
@@ -339,17 +415,25 @@ inline void finishWheels(Mesh& mesh,const Bones& bones,unsigned trim) {
         }
     }
 }
+#include "mango_wheel_detail.inc"
 inline bool build(Mesh& mesh,const fs::path& dir,const Listing& list,bool car,unsigned paint,
-                  unsigned trim) {
+                  unsigned trim,int highlight=-1,bool annotate=false) {
     if(!list.count || list.count>std::size(list.pieces))return false;
     std::vector<Piece> pieces(list.count);
     Archive levels(dir,false),data(dir,true);
     for(size_t i=0;i<pieces.size();++i) {
         if(list.pieces[i]>=std::size(parts))return false;
         const Part& part=parts[list.pieces[i]];
+        pieces[i].pageKey=uint32_t(list.pieces[i])<<16;
         if(!pieces[i].read(part.data?data:levels,part))return false;
     }
     if(car) {
+        auto spec=std::lower_bound(std::begin(details),std::end(details),list.pieces[0],
+            [](const auto& a,int base){return a.base<base;});
+        if(spec!=std::end(details) && spec->base==list.pieces[0]){
+            if(detailedCar(mesh,*spec,levels,pieces.front(),paint,trim)){mesh.highDetail=true;return true;}
+            mesh={};
+        }
         pieces.front().draw(mesh,paint,true);
         if(pieces.size()==2) {
             auto bed=pieces.front().bones.find("mod_bed_attach");
@@ -362,10 +446,70 @@ inline bool build(Mesh& mesh,const fs::path& dir,const Listing& list,bool car,un
         return !mesh.faces.empty();
     }
     assemble(pieces);
+    // Empty optional sockets use the transformed bind pose. A mesh centre
+    // below takes precedence as soon as the accessory is present.
+    if(annotate){
+        std::map<std::string,Vec> sockets;
+        for(const auto& part:pieces)if(part.mounted)
+            for(const auto& bone:part.bones)if(bone.first.rfind("wap_",0)==0)
+                sockets.emplace(bone.first.substr(4),part.world.apply(bone.second.inverse().origin));
+        auto pin=[&](uint32_t slot,std::initializer_list<const char*> names){
+            for(auto name:names){
+                auto it=sockets.find(name);
+                if(it!=sockets.end()){mesh.anchors[slot]=it->second;return;}
+            }
+        };
+        for(auto slot:{0x1301CC6Fu,0x879E7EA8u,0x6A758E81u})
+            pin(slot,{"optics","rail_optics","scope","rail_back_top","dovetail","sight_r"});
+        for(auto slot:{0x630AA491u,0x3A998C68u,0xE1F87ABAu})
+            pin(slot,{"flashlight","flashlight_torch","rail_front_side_1","rail_front_bot"});
+        for(auto slot:{0x060DC09Eu,0xEC70EDE8u,0xE7D3C572u,0x959FE520u})
+            pin(slot,{"frontgrip","fgrip","rail_front_bot"});
+        pin(0x3AF92B85,{"muzzle","supp","muzzle_slide"});
+        pin(0x39E4984E,{"scopemount","reflexmount","sight_r","railmount"});
+        pin(0xE3B008EB,{"sight_r","rearsight","ironsight_r"});
+        pin(0x3174EA58,{"sight_f","fsights"});
+        pin(0xDA748070,{"mag"});pin(0x3C0DD756,{"stock","arstock"});
+        pin(0x59F38E8E,{"magwell","mag"});pin(0xC7B6710C,{"magpull"});
+        pin(0x36C77A12,{"railmount"});pin(0xEB920A0A,{"follower"});
+    }
     const bool assembled=std::any_of(pieces.begin()+1,pieces.end(),[](auto& p){return p.mounted;});
     for(size_t i=assembled?1:0;i<pieces.size();++i)if(pieces[i].mounted) {
-        unsigned color=(i<2)?paint:((i%3)==0?0x414951:0x282E37);
+        unsigned color=i<2?paint:0x333941;
+        if(i)for(auto m=firstMount(list.pieces[0]);m!=std::end(mounts) && m->base==list.pieces[0];++m){
+            if(m->mesh!=list.pieces[i])continue;
+            std::string_view label=m->label;
+            if(label=="Receiver" || label=="Frame")color=paint;
+            else if(label.find("grip")!=label.npos || label=="Grip" || label=="Stock")color=0x25282B;
+            else if(label=="Bolt" || label=="Trigger" || label=="Slide")color=0x575F68;
+            else if(label=="Magazine" || label=="Handguard")color=0x393F44;
+            else if(label=="Barrel" || label=="Muzzle" || label=="Suppressor")color=0x292E32;
+            else color=0x282D34;
+            break;
+        }
+        auto begin=mesh.faces.size();
         pieces[i].draw(mesh,color,car);
+        if(annotate && i && begin<mesh.faces.size()){
+            Vec center{};
+            double total=0;
+            for(size_t j=begin;j<mesh.faces.size();++j){
+                const auto& f=mesh.faces[j];
+                center=center+(f.a.p+f.b.p+f.c.p)*(f.area/3.f);
+                total+=f.area;
+            }
+            if(total>0)for(auto m=firstMount(list.pieces[0]);m!=std::end(mounts) && m->base==list.pieces[0];++m){
+                if(m->mesh==list.pieces[i])mesh.anchors[m->socket]=center*(1.f/float(total));
+            }
+        }
+        if(int(i)==highlight){
+            for(auto j=begin;j<mesh.faces.size();++j){
+                // Subtle warm edge cue, retaining the underlying finish.
+                unsigned c=mesh.faces[j].color;
+                mesh.faces[j].color=(((3*((c>>16)&255)+185)/4)<<16) |
+                    (((3*((c>>8)&255)+128)/4)<<8) | ((3*(c&255)+61)/4);
+                mesh.faces[j].gloss=103;
+            }
+        }
     }
     return !mesh.faces.empty();
 }
@@ -380,7 +524,7 @@ struct Orientation {
         return {a[longest],a[thin],-a[3-longest-thin]};
     }
 };
-inline bool sample(const Mesh& mesh,bool car,mango_scene::Model& model) {
+inline bool sample(Mesh& mesh,bool car,mango_scene::Model& model,bool preserveFaces=false) {
     auto range=mesh.high-mesh.low,center=(mesh.low+mesh.high)*.5f;
     if(!(mesh.area>0 && range.valid()))return false;
     float lengths[]={range.x,range.y,range.z};
@@ -392,11 +536,53 @@ inline bool sample(const Mesh& mesh,bool car,mango_scene::Model& model) {
     const auto target=std::clamp(mesh.area*340.*340./(span*span),140000.,480000.);
     const auto rate=target/mesh.area;
     float density=std::clamp(float(std::sqrt(rate)*span),140.f,600.f);
+    model.anchors.clear();
+    for(auto& entry:mesh.anchors){
+        const auto p=orient.map(entry.second-center)*(1.f/span);
+        if(p.valid())model.anchors.push_back({entry.first,p.x,p.y,p.z});
+    }
     auto& out=model.data;
-    out.clear();out.reserve(size_t(target+1)*mango_scene::stride);
+    out.clear();
+    if(!preserveFaces)out.reserve(size_t(target+1)*mango_scene::stride);
+    // Keep triangles for every archived model, including ordinary list previews.
+    model.highDetail=mesh.highDetail;
+    model.triangles=preserveFaces;
+    model.coat={};
+    if(preserveFaces && !mesh.maps.empty()){
+        model.coat.maps=std::move(mesh.maps);
+        model.coat.faces.reserve(mesh.faces.size());
+    }
+    if(model.triangles)out.reserve(mesh.faces.size()*3*mango_scene::stride);
     double quota=.5;
     float offset=.5f;
     for(const auto& f:mesh.faces) {
+        if(model.triangles){
+            if(!model.coat.maps.empty()){
+                mango_scene::FinishFace tri{f.a.uv,f.b.uv,f.c.uv,f.map};
+                if(f.map){
+                    const float u=tri.b.u-tri.a.u,v=tri.b.v-tri.a.v,s=tri.c.u-tri.a.u,t=tri.c.v-tri.a.v;
+                    const float det=u*t-v*s;
+                    if(std::abs(det)>1.e-12f){
+                        const auto e=orient.map(f.b.p-f.a.p),g=orient.map(f.c.p-f.a.p);
+                        const auto x=(e*t-g*v).unit()*(det<0?-127.f:127.f);
+                        const auto y=(g*u-e*s).unit()*(det<0?-127.f:127.f);
+                        tri.tx=int8_t(x.x);tri.ty=int8_t(x.y);tri.tz=int8_t(x.z);
+                        tri.bx=int8_t(y.x);tri.by=int8_t(y.y);tri.bz=int8_t(y.z);
+                    }else tri.map=0;
+                }
+                model.coat.faces.push_back(tri);
+            }
+            for(const auto* vertex:{&f.a,&f.b,&f.c}){
+                const Vec p=orient.map(vertex->p-center)*(60000.f/span);
+                const Vec n=orient.map(vertex->n).unit()*127.f;
+                const mango_scene::Sample v{int16_t(p.x),int16_t(p.y),int16_t(p.z),
+                    int8_t(n.x),int8_t(n.y),int8_t(n.z),
+                    uint8_t(f.color>>16),uint8_t(f.color>>8),uint8_t(f.color),f.gloss};
+                const auto* bytes=reinterpret_cast<const uint8_t*>(&v);
+                out.insert(out.end(),bytes,bytes+mango_scene::stride);
+            }
+            continue;
+        }
         quota+=f.area*rate;
         const int count=int(quota);
         quota-=count;
@@ -423,7 +609,15 @@ inline bool load(mango_scene::Model& model,const std::wstring& key,bool car,
     auto listing=request(key);
     if(!listing || root().empty())return false;
     Mesh mesh;
-    if(!build(mesh,root(),*listing,car,paint,trim) || !sample(mesh,car,model))return false;
+    Listing assembly=*listing;
+    int highlight=-1;
+    auto kit=key.find(L"\\kit_");
+    if(kit!=key.npos) {
+        auto sep=key.find(L'\\',kit+5);
+        if(car || sep==key.npos || !customize(assembly,std::wstring_view(key).substr(kit+5,sep-kit-5),&highlight))return false;
+    }
+    if(!build(mesh,root(),assembly,car,paint,trim,highlight,kit!=key.npos) ||
+       !sample(mesh,car,model,true))return false;
     model.key=key;
     return true;
 }

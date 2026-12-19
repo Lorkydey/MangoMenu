@@ -451,8 +451,9 @@ int buildMenu() {
             freecam::setActive(false);
             noclip::off();
             firstperson::off();
-            fun::reset();
+            vshop::endPreview();fun::reset();mx::reset();
             player::reset();
+            vehicles::resetPerformance();
             world::reset();
             visuals::reset();
             npc::reset();
@@ -517,8 +518,9 @@ int buildMenu() {
             freecam::setActive(false);
             noclip::off();
             firstperson::off();
-            fun::reset();
+            vshop::endPreview();fun::reset();mx::reset();
             player::reset();
+            vehicles::resetPerformance();
             world::reset();
             visuals::reset();
             npc::reset();

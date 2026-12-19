@@ -90,11 +90,11 @@ void spawnFavorite(int id) {
 void buildGarage(ui::Menu& m) {
     openGarage();
     favoriteRow(m);
-    if(garage.empty())m.info("No favorites yet","Save your car or use Right in Versions.");
+    if(garage.empty())m.info("No favorites yet","Save your car or use Space in Versions.");
     for(const auto& pair:garage) {
         const int id=pair.first;
         const Saved& s=pair.second;
-        m.action(s.name,"Spawn with saved parts. Right removes this favorite.",[id]{spawnFavorite(id);})
+        m.action(s.name,"Spawn with saved parts. Space removes this favorite.",[id]{spawnFavorite(id);})
             .right([id]{removeFavorite(id);},"Remove")
             .val([n=s.slots.size()]{return n?util::fmt("%zu slots",n):std::string("Stock");});
         auto& row=m.items.back();

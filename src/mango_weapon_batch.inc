@@ -64,6 +64,7 @@ void manualEdit(uint32_t hash){
     if(future.enabled){future.last=hash;future.seen={};}
 }
 bool locked(){
+    if(g_applying){util::notify("Wait for the current loadout");return true;}
     if(!batch.running)return false;
     util::notify("Wait for Mod All or cancel the batch");
     return true;
@@ -297,6 +298,7 @@ void tick(double now){
 void show(ui::Item& row,const Rule& rule,const Target* target=nullptr){
     if(target)art(row,Preset{target->hash,"",matched(rule,target->hash,target->menu)});
     else art(row,rule.source);
+    row.studioParts.clear();
     row.studioSummary=target?"COMPATIBILITY":"COPYING FROM";
     Parts seen;
     for(auto id:rule.source.parts){

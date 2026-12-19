@@ -287,7 +287,7 @@ inline bool load(Model& model,const std::wstring& key) {
 #endif
     float length=kind==Jet?23.f:kind==Heli?13.f:kind==Bike?2.1f:kind==Boat?7.f:kind==Bus?11.f:
                  !bench?4.7f:kind==Sidearm||kind==Revolver?.36f:kind==Grenade?.15f:kind==Blade?.38f:1.04f;
-    model.key.clear(); model.data.clear();
+    model.key.clear(); model.data.clear();model.anchors.clear();model.coat={};model.triangles=model.highDetail=false;
     model.data.reserve(500000*stride);
     Builder b{model,bench,body,trim,flags,int(variant)};
     if(bench)b.weapon(kind);else b.vehicle(kind);
