@@ -641,10 +641,10 @@ static void editSavedGun(uint32_t hash) {
     workbench::open(hash,0,g_savedSel);
 }
 static bool snapshotParts(uint32_t hash,Setup& out){
-    auto menu=workbench::catalog(hash);
-    if(menu.empty())return false;
     auto obj=workbench::held(hash);
     if(!obj.valid())return false;
+    auto menu=workbench::heldChoices(hash,obj);
+    if(menu.empty())return false;
     out=workbench::readParts(obj,menu);
     return out.size()<=workbench::limit;
 }

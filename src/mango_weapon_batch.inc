@@ -124,7 +124,7 @@ void resetReview(bool draftSource){
     uint32_t current=currentWeapon(ped);
     if(eligible(current)){
         auto obj=held(current);
-        if(obj.valid())add({current,shownName(current),readParts(obj,catalog(current))},"Equipped");
+        if(obj.valid())add({current,shownName(current),readParts(obj,heldChoices(current,obj))},"Equipped");
     }
     for(bool star:{true,false})for(const auto& row:library){
         const auto& p=row.second;
@@ -134,7 +134,7 @@ void resetReview(bool draftSource){
     if(!draftSource && review.sources.size()>1 && review.sources.front().parts.empty())
         review.index=1;
     for(const auto& w:g_all)if(eligible(w.hash) && carried(ped,w.hash))
-        review.targets.push_back({w.hash,catalog(w.hash)});
+        review.targets.push_back({w.hash,w.hash==current?heldChoices(current,held(current)):catalog(w.hash)});
 }
 void finish(bool stopped=false){
     batch.running=false;
@@ -167,7 +167,8 @@ void returnToInitial(double now,bool cancel=false){
 // Re-read the destination at the time of fitting. Undo is conditional so a
 // later manual edit can't be silently replaced by an old snapshot.
 bool modify(uint32_t hash,const Entity& obj,bool undo){
-    auto menu=catalog(hash);
+    // Keep matching, undo history and the actual write on one snapshot.
+    auto menu=heldChoices(hash,obj);
     if(menu.empty() || !(held(hash)==obj))return false;
     auto before=readParts(obj,menu);
     if(before.size()>limit)return false;
@@ -178,14 +179,14 @@ bool modify(uint32_t hash,const Entity& obj,bool undo){
             batch.history.erase(saved); // a subsequent edit invalidates this snapshot
             return false;
         }
-        if(!fit({hash,"",saved->second.before}))return false;
+        if(!fitChecked({hash,"",saved->second.before},obj,menu,before))return false;
         batch.history.erase(saved);
         return true;
     }
     auto want=matched(batch.rule,hash,menu);
     if(!ready(batch.rule,hash,want))return false;
     if(!batch.rule.exact)for(auto part:before)if(!contains(want,part))want.push_back(part);
-    if(want.size()>limit || !fit({hash,"",want}))return false;
+    if(want.size()>limit || !fitChecked({hash,"",want},obj,menu,before))return false;
     if(!same(before,want)){
         if(saved!=batch.history.end() && same(saved->second.after,before))
             before=saved->second.before;
@@ -213,7 +214,7 @@ void begin(bool undo){
         if(review.sources.empty())return;
         next.rule=selection();
         auto& p=next.rule.source;
-        if(p.parts.empty() || !compatible(p,catalog(p.weapon)))return util::notify("Pick a compatible setup");
+        if(p.parts.empty() || !compatible(p,heldChoices(p.weapon,held(p.weapon))))return util::notify("Pick a compatible setup");
         for(const auto& t:review.targets){
             auto parts=matched(next.rule,t.hash,t.menu);
             if(ready(next.rule,t.hash,parts) && carried(ped,t.hash))next.todo.push_back(t.hash);
@@ -382,7 +383,7 @@ void build(ui::Menu& m){
     if(!review.sources.empty()){
         auto rule=selection();
         auto& p=rule.source;
-        bool usable=!p.parts.empty() && compatible(p,catalog(p.weapon));
+        bool usable=!p.parts.empty() && compatible(p,heldChoices(p.weapon,held(p.weapon)));
         size_t count=0;
         for(auto& t:review.targets)if(usable && ready(rule,t.hash,matched(rule,t.hash,t.menu)))++count;
         m.list("Copy From",&review.index,review.names,"Choose the equipped setup, a favorite or a preset.",changed).noSave()

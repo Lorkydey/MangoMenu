@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.18
+# Mango Menu 1.1.0-beta.19
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -28,9 +28,11 @@ To use the optional Mechanic app with a separately installed PhoneSDK host, copy
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
 
-## New in beta 18
+## New in beta 19
 
-In **Weapons → Modify in Store**, click **Apply** in the top right to equip the previewed build. Mango now waits for the weapon to be ready and checks the attachments. If it reports that a part is unavailable, draw the weapon on foot, select **Tools → Refresh from game** if shown, and choose a compatible part. [Workshop controls](#workshops)
+In **Weapons → Modify in Store**, click **Apply** in the top right. Mango checks the attachments on the weapon in your hands before confirming. If the game reports an incomplete parts list, Mango checks each supported attachment against the inventory copy.
+
+Mango recognizes older preview IDs when they match a single compatible attachment. Open an old preset with **Right**, check the parts and choose **Update Preset** to save the new IDs. If a part cannot be confirmed, draw the weapon on foot and select a compatible part in **Equipped Weapon**. [Workshop controls](#workshops)
 
 ## New in beta 17
 

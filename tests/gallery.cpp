@@ -146,6 +146,24 @@ int wmain(int argc,wchar_t** argv) {
         puts("PASS real weapon mesh swap and projection");
     }
     // Check every slot and every unique accessory against the local archive.
+    static constexpr struct { uint32_t weapon,mod,model; } components[]={
+#include "../src/mango_components.inc"
+    };
+    uint64_t previous=0;
+    std::set<uint32_t> mods,drawables,specs;
+    for(const auto& part:components){
+        uint64_t key=uint64_t(part.weapon)<<32 | part.mod;
+        assert(key>previous && part.mod && part.model);
+        previous=key;
+        wchar_t lookup[32]{};
+        swprintf_s(lookup,L"items/%08X",part.weapon);
+        auto gun=mango_native::find(lookup);
+        assert(gun && !gun->similar && mountFor(gun,part.model));
+        mods.insert(part.mod);drawables.insert(part.model);specs.insert(part.weapon);
+    }
+    for(auto id:drawables)assert(!mods.count(id));
+    printf("PASS %zu inventory component IDs mapped to exact models for %zu weapon specs\n",
+           std::size(components),specs.size());
     std::set<uint16_t> bases,meshes;
     Archive data(installed?root():fs::path{},true),levels(installed?root():fs::path{},false);
     for(const auto& part:mounts){
