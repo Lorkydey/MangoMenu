@@ -217,11 +217,11 @@ struct Item {
         std::vector<Option> options;
         std::string name;
         int staged=0,preview=0;
-        std::function<void(int)> choose;
+        std::function<bool(int,bool)> choose;  // option, applying directly from preview
     };
     std::shared_ptr<Socket> socket;
     int quickOrigin=-1;
-    bool applyBuild=false;
+    const bool* applyPending=nullptr;  // Apply row only, owned by the weapon worker
     uint32_t focusSlot=0,fittedPart=0;
     bool carGroup=false;
     bool candidate=false;

@@ -22,11 +22,25 @@ Parts catalog(uint32_t hash) {
     if(!hash || !find(hash) || !supported())return {};
     ScriptList storage;
     auto* out=&storage;
-    if(!vh::invoke<BOOL>(listMods,uint64_t(hash),&out) || out!=&storage ||
-       storage.count>std::size(storage.hashes) || storage.step!=8)return {};
+    if(!vh::invoke<BOOL>(listMods,uint64_t(hash),&out) || !out)return {};
+    // The native takes a pointer-to-pointer. Copy a returned engine list
+    // immediately, before another native call or a yield can invalidate it.
+    constexpr auto header=offsetof(ScriptList,hashes);
+    const auto source=reinterpret_cast<uintptr_t>(out);
+    auto copy=[&](size_t offset,size_t bytes){
+        SIZE_T read=0;
+        return source<=UINTPTR_MAX-sizeof(storage) &&
+            ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(source+offset),
+                reinterpret_cast<unsigned char*>(&storage)+offset,bytes,&read) && read==bytes;
+    };
+    if(out!=&storage && !copy(0,header))return {};
+    if(!storage.count || storage.count>storage.capacity || storage.count>std::size(storage.hashes) ||
+       (storage.step!=4 && storage.step!=8))return {};
+    if(out!=&storage && !copy(header,storage.count*storage.step))return {};
     Parts items;
     for(uint32_t i=0;i<storage.count;i++){
-        uint32_t id=uint32_t(storage.hashes[i]);
+        uint32_t id=0;
+        std::memcpy(&id,reinterpret_cast<const unsigned char*>(storage.hashes)+i*storage.step,sizeof id);
         if(id && id!=hash && !contains(items,id))items.push_back(id);
     }
     return items;
@@ -88,21 +102,8 @@ Preset draft;
 bool live=false,previewOnly=false;
 Parts available;
 namespace multi { bool locked(); void manualEdit(uint32_t hash); }
-void apply(Preset p) {
-    if(multi::locked())return;
-    auto run=[p]{
-        multi::manualEdit(p.weapon);
-        util::notify(fit(p)?"Attachments fitted":"Setup refused. Check the equipped weapon.");
-    };
-    if(held(p.weapon).valid()){run();return;}
-    if(!compatible(p,catalog(p.weapon)))return util::notify("Unavailable setup");
-    jobs::post("Equipping weapon",[p,run]{
-        auto ped=game::me();
-        if(!game::exists(ped) || !give(ped,p.weapon,true))return util::notify("Equip the weapon first");
-        for(int i=0;i<45 && !held(p.weapon).valid();++i)WAIT(0);
-        run();
-    });
-}
+unsigned benchSession=0;
+void apply(Preset p,bool fromBench=false);
 std::wstring path(){return util::dataDir()+L"weapon_presets.ini";}
 using Library=std::map<int,Preset>;
 Library library;
@@ -243,12 +244,120 @@ void art(ui::Item& row,const Preset& p) {
 }
 #include "mango_weapon_batch.inc"
 
+// Worker only. A matching weapon hash can precede the actual hand object.
+// Never write preview IDs until the live weapon has confirmed all of them.
+enum class Result { Fitted, Changed, NotReady, Unsupported, Refused, RestoreFailed };
+Result equipParts(const Carrier& actor,const Preset& p,Parts& menu){
+    for(int attempt=0;attempt<2;++attempt){
+        Entity obj{};
+        int stable=0;
+        menu.clear();
+        for(int frame=0;frame<45;++frame){
+            if(!actor.valid())return Result::Changed;
+            auto current=held(p.weapon);
+            if(current.valid() && current==obj){
+                if(++stable>=2 && (stable==2 || stable%4==0)){
+                    menu=catalog(p.weapon);
+                    // A first list can describe only the base gun.
+                    if(compatible(p,menu))break;
+                }
+            }else{
+                stable=0;
+                menu.clear();
+                obj=current;
+            }
+            WAIT(0);
+        }
+        if(!actor.valid())return Result::Changed;
+        if(!obj.valid() || !(held(p.weapon)==obj))return Result::NotReady;
+        if(!compatible(p,menu))return Result::Unsupported;
+        auto before=readParts(obj,menu);
+        if(before.size()>limit)return Result::Unsupported;
+        bool accepted=same(before,p.parts) || change(obj,before,p.parts);
+        bool replaced=false;
+        int verified=0;
+        Parts after;
+        // A pickup can rebuild the object after a successful native call.
+        // Confirm on consecutive frames. Never undo against a stale object.
+        // A late match gets its full two confirmation frames.
+        for(int frame=0;frame<10 || (verified && frame<12);++frame){
+            WAIT(0);
+            if(!actor.valid())return Result::Changed;
+            if(!(held(p.weapon)==obj)){replaced=true;break;}
+            after=readParts(obj,menu);
+            if(same(after,p.parts)){
+                if(++verified==3)return Result::Fitted;
+            }else{
+                verified=0;
+                if(!accepted)break;
+            }
+        }
+        if(replaced)continue;
+        if(accepted && same(before,after) && !attempt)continue;
+        if(!same(before,after)){
+            change(obj,after,before);
+            WAIT(0);
+            if(!actor.valid())return Result::Changed;
+            if(!(held(p.weapon)==obj) || !same(before,readParts(obj,menu)))return Result::RestoreFailed;
+        }
+        return Result::Refused;
+    }
+    return Result::NotReady;
+}
+
 std::map<uint32_t,size_t> cursor;
+void apply(Preset p,bool fromBench) {
+    if(multi::locked())return;
+    if(jobs::busy())return util::notify("Wait for the current job");
+    auto ped=game::me();
+    if(!game::exists(ped))return util::notify("Character unavailable");
+    Carrier actor{ped,game::modelOf(ped)};
+    if(!actor.valid() || !supported() || !find(p.weapon))return util::notify("Unavailable setup");
+    const auto allowed=catalog(p.weapon);
+    const bool pending=!compatible(p,allowed);
+    // An unrecognized preset must never trigger a give. Where the catalog
+    // is only exposed on draw, require the exact model and a free slot.
+    if(pending && !compatible(p,archiveChoices(listing(p.weapon))))
+        return util::notify("Setup unavailable. Check your parts.");
+    const auto session=benchSession;
+    g_applying=jobs::post("Applying weapon",[actor,p,pending,session,fromBench]{
+        ReleaseLoadout release;
+        auto fail=[&](const char* reason){
+            util::log("Workbench %08X (%zu parts): %s",p.weapon,p.parts.size(),reason);
+            util::notify("%s",reason);
+        };
+        if(!actor.valid())return fail("Character changed");
+        if(!held(p.weapon).valid()){
+            if(!actor.put(p.weapon,{p.weapon},!pending))
+                return fail(!actor.valid()?"Character changed":pending?"Free a weapon slot and retry":"Could not give weapon");
+            if(!actor.draw(p.weapon))
+                return fail(actor.valid()?"Draw refused. Try again on foot.":"Character changed");
+            fillAmmo(actor.p,p.weapon);
+        }
+        multi::manualEdit(p.weapon);
+        Parts menu;
+        const auto result=equipParts(actor,p,menu);
+        switch(result){
+            case Result::Changed:return fail("Character changed");
+            case Result::NotReady:return fail("Weapon changed. Draw it and retry.");
+            case Result::Unsupported:return fail("Weapon equipped. Parts unavailable.");
+            case Result::Refused:return fail("Weapon equipped. Setup refused.");
+            case Result::RestoreFailed:return fail("Check weapon. Restore incomplete.");
+            case Result::Fitted:break;
+        }
+        if(fromBench && benchSession==session && previewOnly && draft.weapon==p.weapon &&
+           ui::isOpen() && ui::currentMenu()==bench){
+            previewOnly=false;available=std::move(menu);cursor.clear();ui::refresh();
+        }
+        util::notify("Equipped %s  /  %zu parts",shownName(p.weapon).c_str(),p.parts.size());
+    });
+}
 int editingSet=-1;
 std::string editingName;
 void open(uint32_t hash,int id=0,int setIndex=-1) {
-    cursor.clear();
     if(multi::locked())return;
+    ++benchSession;
+    cursor.clear();
     validate();reload();
     if(!find(hash)){
         auto ped=game::me();
@@ -291,23 +400,15 @@ void buildBench(ui::Menu& m) {
     auto asset=listing(draft.weapon);
     if(!asset)m.title+="   /   Illustration";
     else if(asset->similar)m.title+="   /   Related model";
-    if(previewOnly && !available.empty())m.title+="   /   Preview only";
+    if(previewOnly && !available.empty())m.title+="   /   Check on equip";
     if(available.empty()){
         m.info("No accessories","No supported parts reported for this weapon.");
         if(editId)m.action("Delete Preset","Remove this unavailable build.",deletePreset);
         for(auto& row:m.items)art(row,draft);
         return;
     }
-    if(previewOnly){
-        m.action("Refresh from game","Equip the weapon first to check for compatible parts.",[]{
-            auto allowed=catalog(draft.weapon);
-            if(allowed.empty())return util::notify("Preview only. No compatible parts reported.");
-            if(!compatible(draft,allowed))draft.parts=readParts(held(draft.weapon),allowed);
-            previewOnly=false;available=std::move(allowed);cursor.clear();ui::refresh();
-        });
-        m.action("Reset preview","Return to the base model.",[]{draft.parts.clear();cursor.clear();ui::refresh();});
-    }else{
-        if(editingSet>=0)m.action("Update Loadout","Save these parts to "+editingName+".",[]{
+    if(!previewOnly && editingSet>=0){
+        m.action("Update Loadout","Save these parts to "+editingName+".",[]{
             if(g_applying || multi::locked())return util::notify("Wait for the current loadout");
             if(editingSet<0 || editingSet>=int(g_saved.size()))return;
             auto& set=g_saved[editingSet];
@@ -316,11 +417,25 @@ void buildBench(ui::Menu& m) {
             set.parts[draft.weapon]=draft.parts;
             if(saveSaved()){util::notify("Updated %s",editingName.c_str());ui::pop();}
         });
-        m.action("Apply & Inspect","Equip this build. May replace a carried weapon.",[]{apply(draft);})
-            .val([]{return util::fmt("%zu selected",draft.parts.size());});
-        m.items.back().applyBuild=true;
+    }
+    if(supported()){
+        m.action("Apply & Inspect","Equip this build. May replace a carried weapon.",[]{apply(draft,true);})
+            .val([]{return g_applying?std::string("Applying..."):util::fmt("%zu selected",draft.parts.size());});
+        m.items.back().applyPending=&g_applying;
+    }
+    if(previewOnly){
+        m.action("Refresh from game","Equip the weapon first to check for compatible parts.",[]{
+            if(multi::locked())return;
+            auto allowed=catalog(draft.weapon);
+            if(allowed.empty())return util::notify("Preview only. No compatible parts reported.");
+            if(!compatible(draft,allowed))draft.parts=readParts(held(draft.weapon),allowed);
+            previewOnly=false;available=std::move(allowed);cursor.clear();ui::refresh();
+        });
+        m.action("Reset preview","Return to the base model.",[]{if(!multi::locked()){draft.parts.clear();cursor.clear();ui::refresh();}});
+    }else{
         m.link("Copy to All",multi::page,"Preview this setup across your weapons.",[]{multi::resetReview(true);});
         m.toggle("Live Inspect",&live,"Try each selection immediately on the equipped weapon.",[]{
+            if(live && multi::locked()){live=false;return;}
             if(live && (!held(draft.weapon).valid() || !fit(draft))){
                 live=false;
                 util::notify("Apply a compatible setup first");
@@ -336,11 +451,13 @@ void buildBench(ui::Menu& m) {
             });
         });
         m.action("Read Equipped","Replace the draft with the parts fitted in game.",[]{
+            if(multi::locked())return;
             auto obj=held(draft.weapon);
             if(!obj.valid())return util::notify("Equip this weapon first");
             cursor.clear();draft.parts=readParts(obj,available);ui::refresh();
         });
         m.action("Clear Selection","Clear the draft. Live Inspect also removes fitted parts.",[]{
+            if(multi::locked())return;
             auto p=draft;p.parts.clear();
             if(live && !fit(p))return util::notify("Could not clear parts");
             draft=p;ui::refresh();
@@ -373,6 +490,7 @@ void buildBench(ui::Menu& m) {
         if(!selected)next.parts.push_back(id);
         auto title=label(id);
         m.action(title,selected?"Enter removes this part.":"Enter stages this part.",[next]{
+            if(multi::locked())return;
             if(next.parts.size()>limit)return util::notify("Selection full");
             if(live && !fit(next))return util::notify("Setup refused. Check the equipped weapon.");
             draft=next;
@@ -415,15 +533,18 @@ void buildBench(ui::Menu& m) {
         }
         panel->staged=picked==options.end()?0:int(picked-options.begin())+1;
         panel->preview=int(pos)+1;
-        panel->choose=[slot,options,otherParts](int choice){
-            if(choice<0 || choice>int(options.size()))return;
+        panel->choose=[slot,options,otherParts](int choice,bool applying){
+            if(choice<0 || choice>int(options.size()) || multi::locked())return false;
             auto p=draft;p.parts=otherParts;
             if(choice)p.parts.push_back(options[choice-1]);
-            if(p.parts.size()>limit)return util::notify("Selection full");
-            if(live && !fit(p))return util::notify("Setup refused. Check the equipped weapon.");
+            if(p.parts.size()>limit){util::notify("Selection full");return false;}
+            if(live && !applying && !fit(p)){
+                util::notify("Setup refused. Check the equipped weapon.");return false;
+            }
             draft=std::move(p);
             cursor[slot]=choice?choice-1:0;
             ui::refresh();
+            return true;
         };
         row.socket=std::move(panel);
         row.candidate=!selected;

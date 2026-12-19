@@ -27,6 +27,7 @@
 // request #15).
 #include "kerosene.h"
 #include "mango_mounts.h"
+#include <cstring>
 
 #include "weapons_default.inc"
 
@@ -649,18 +650,11 @@ static bool snapshotParts(uint32_t hash,Setup& out){
 }
 static bool restoreParts(uint32_t hash,const Setup& parts){
     const auto owner=game::me();
-    for(int i=0;i<40 && game::me()==owner;++i){
-        auto obj=workbench::held(hash);
-        if(obj.valid()){
-            WAIT(0);
-            if(game::me()!=owner)return false;
-            if(workbench::held(hash)==obj){
-                workbench::multi::manualEdit(hash);
-                return workbench::fit({hash,shownName(hash),parts});
-            }
-        }else WAIT(0);
-    }
-    return false;
+    if(!game::exists(owner))return false;
+    Carrier actor{owner,game::modelOf(owner)};
+    workbench::multi::manualEdit(hash);
+    Setup menu;
+    return workbench::equipParts(actor,{hash,shownName(hash),parts},menu)==workbench::Result::Fitted;
 }
 static void showWeapon(ui::Item& row,uint32_t h,const Setup& parts){
     workbench::art(row,{h,shownName(h),parts});

@@ -6,9 +6,9 @@
 
 int main() {
     using releases::Status;
-    constexpr auto preview = R"([{"tag_name":"v1.1.0-beta.17","draft":false,"prerelease":true}])";
-    assert(releases::select(preview,"v1.1.0-beta.16").status==Status::Newer);
-    assert(releases::select(preview,"v1.1.0-beta.17").status==Status::Current);
+    constexpr auto preview = R"([{"tag_name":"v1.1.0-beta.18","draft":false,"prerelease":true}])";
+    assert(releases::select(preview,"v1.1.0-beta.17").status==Status::Newer);
+    assert(releases::select(preview,"v1.1.0-beta.18").status==Status::Current);
     constexpr auto feed = R"([
         {"tag_name":"v1.1.0-beta.9","draft":false,"prerelease":true},
         {"tag_name":"v1.1.0-beta.11","draft":false,"prerelease":true},

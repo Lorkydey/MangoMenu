@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.17
+# Mango Menu 1.1.0-beta.18
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -27,6 +27,10 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 18
+
+In **Weapons → Modify in Store**, click **Apply** in the top right to equip the previewed build. Mango now waits for the weapon to be ready and checks the attachments. If it reports that a part is unavailable, draw the weapon on foot, select **Tools → Refresh from game** if shown, and choose a compatible part. [Workshop controls](#workshops)
 
 ## New in beta 17
 
@@ -129,7 +133,8 @@ Open **Player → Physique** as Jason or Lucia. Check the character name in the 
 
 * In **Weapons → Modify in Store** choose **Equipped Weapon** or a model. You can also press **Right** on a weapon under **Give Weapons**.
 * Select a part with **↑ / ↓**. Use **← / →** to preview or **Enter** to browse choices. Drag with the left mouse button to rotate or the right button to pan. Zoom with the wheel and reset with **Tab**.
-* Choose **Apply** to equip the draft. Equipping can replace a carried weapon. Open **Tools** with **Space** to manage the setup.
+* Press **Enter** to keep a part and move on to another slot. Click **Apply** at the top right to equip the whole build, including the part you’re previewing. With a keyboard or controller, confirm the last part and select **Apply** in the list.
+* Mango draws the weapon or requests it if you don’t have it. Equipping can replace a carried weapon. If the game only lists parts after you draw, keep a free slot. Wait for the confirmation showing the weapon and part count. Open **Tools** with **Space** to manage the setup.
 * **Save As...** creates a named preset. **Add to Favorites** saves the current selection and stars it. From **Accessory Presets** or **Favorite Presets**, press **Enter** to equip or **Right** to edit, update, unstar or delete. Use **Mod All Weapons** to reuse a setup across models. **Loadouts** controls your inventory.
 * Unsupported weapons show **No accessories**. An incompatible combination may be rejected. Mango checks the result and tries to put the previous parts back if application fails.
 
