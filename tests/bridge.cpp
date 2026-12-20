@@ -260,6 +260,10 @@ static bool rimCall(uint64_t* result){
 // A carried slot can become unavailable between preview and application.
 static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687,0x298D4E30,0xD20C3144,0x78F78BAD};
 static unsigned fraAmmo=0,guidDraws=0;
+static constexpr uint32_t fraAssembly[]={
+    0x3ADA1B5Bu,0x7B031D14u,0x805F48BBu,0xB06BFBA8u,0xBEFBA407u,0xC9D3CE77u,
+    0xD666D93Du,0xE491431Au,0xE9FA5AC4u,0xEA7A6369u,0xFB5EE0D6u
+};
 static unsigned slot(uint32_t hash){
     for(unsigned i=0;i<std::size(wheel);i++)if(wheel[i]==hash)return i;
     return unsigned(std::size(wheel));
@@ -282,18 +286,35 @@ struct SlotInventory {
     unsigned adds=0,equips=0,alternates=0,wardrobeReads=0;
     // The pistol stays in hand in these modes. Mode 15 replays the
     // AdB FRA pickup, stock Apply and a second Apply with an optic.
-    bool fra() const {return inventoryMode==15;}
+    // 19: holstered FRA with owned upgrades. 20: a fresh pickup with just
+    // the factory parts. 21: drawn FRA whose fitted parts are inventory-only.
+    bool savedFra() const {return inventoryMode>=19 && inventoryMode<=21;}
+    bool fra() const {return inventoryMode==15 || savedFra();}
+    struct FraPart {uint32_t item,slot;bool owned=true,fitted=true;};
+    FraPart fraParts[7]={
+        {0x3ADA1B5Bu,0x866A777Au},{0xC9D3CE77u,0x4469D777u},{0xBEFBA407u,0x101FE2BEu},
+        {0xE491431Au,0xC61BF458u},{0xFB5EE0D6u,0x8F2BFA46u},
+        {0xD666D93Du,0xB610AD61u,true,false},{0x7B031D14u,0xD7E3F96Bu,true,false}
+    };
     // A three-part PD-90 pickup can stay holstered while unarmed is current.
     bool pd90() const {return inventoryMode==17 || inventoryMode==18;}
     unsigned target() const {return pd90()?6:fra()?5:4;}
     static constexpr uint32_t pdParts[]={0x085E77E2u,0x14F20FACu,0xD389CB9Du};
     std::set<uint32_t> pdOwned,pdFitted;
     uint32_t wanted() const {return fra()?0x725DF018u:replacement;}
-    bool holstered() const {return inventoryMode>=10 && inventoryMode<=18 && (carriedMask&(1u<<target()));}
+    bool holstered() const {return inventoryMode>=10 && inventoryMode<=21 && (carriedMask&(1u<<target()));}
     bool active() const {return holstered() || (inventoryMode>=4 && inventoryMode<=9 && equipped==wheel[4]);}
     bool noGuid() const {return inventoryMode==7 || inventoryMode==8 || holstered();}
     bool add(uint64_t item){
         ++adds;
+        if(savedFra()){
+            for(auto& part:fraParts)if(part.item==item){
+                assert(active() && inventoryMode==20 && !part.owned);
+                part.owned=true;
+                return true;
+            }
+            assert(false);return false;
+        }
         if(pd90())return active() && pdOwned.insert(uint32_t(item)).second;
         if(!active() || inventoryMode==6 || inventoryMode==8 || inventoryMode==9 ||
            item!=wanted() || published)return false;
@@ -310,8 +331,12 @@ struct SlotInventory {
     bool record(bool child,uint64_t id,uint64_t index,void* out) const {
         struct Row {uint64_t guid,parent;uint32_t item,slot;bool fitted,present=true;};
         const bool duplicate=inventoryMode==8 || inventoryMode==12 || inventoryMode==16;
-        const bool worn=inventoryMode!=14 && inventoryMode!=16 && !pd90();
-        const uint32_t carried=inventoryMode==17?0x2AE8F328u:0x7A78C04Du;
+        const bool worn=inventoryMode!=14 && inventoryMode!=16 && !pd90() && (!savedFra() || inventoryMode==21);
+        const uint32_t carried=savedFra()?0x1D2757A5u:inventoryMode==17?0x2AE8F328u:0x7A78C04Du;
+        auto fraRow=[&](unsigned index){
+            const auto& part=fraParts[index];
+            return Row{343u+index,335,part.item,part.slot,part.fitted,savedFra() && part.owned};
+        };
         const Row rows[]={
             // wardrobe::load climbs from 330 to the root, then identifies Jason
             // by the male body. The wardrobe and locker are siblings.
@@ -331,7 +356,8 @@ struct SlotInventory {
             {337,335,wanted(),fra()?0xB610AD61u:0xA801CF6Du,optic==wanted(),published},
             {340,335,pdParts[0],0x11DF8310u,pdFitted.count(pdParts[0])!=0,pdOwned.count(pdParts[0])!=0},
             {341,335,pdParts[1],0x2B99CEE9u,pdFitted.count(pdParts[1])!=0,pdOwned.count(pdParts[1])!=0},
-            {342,335,pdParts[2],0x611CBAF9u,pdFitted.count(pdParts[2])!=0,pdOwned.count(pdParts[2])!=0}
+            {342,335,pdParts[2],0x611CBAF9u,pdFitted.count(pdParts[2])!=0,pdOwned.count(pdParts[2])!=0},
+            fraRow(0),fraRow(1),fraRow(2),fraRow(3),fraRow(4),fraRow(5),fraRow(6)
         };
         for(const auto& row:rows){
             if(!row.present)continue;
@@ -356,6 +382,13 @@ struct SlotInventory {
     }
     bool equip(uint64_t id,bool on){
         ++equips;
+        if(savedFra()){
+            assert((id==348 || id==349) && on);
+            auto& part=fraParts[id-343];
+            assert(part.owned && !part.fitted);
+            part.fitted=true;
+            return true;
+        }
         if(pd90()){
             assert(id>=340 && id<=342);
             const auto part=pdParts[id-340];
@@ -460,7 +493,13 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==28)mappedParts[4].insert(uint32_t(value));
     if(op==29)storyInventory=uint32_t(value);
     if(op==3 || op==25)slotInventory={};
+    if(op==25 && inventoryMode==20)
+        for(auto& part:slotInventory.fraParts)part.owned=part.fitted;
     if(op==30)return slotInventory.add(value);
+    if(op==31 && slotInventory.savedFra()){
+        for(auto& part:slotInventory.fraParts)if(part.item==value)return part.owned && part.fitted;
+        return 0;
+    }
     if(op==31)return slotInventory.pd90()?uint32_t(slotInventory.pdFitted.count(uint32_t(value))):value && slotInventory.optic==value;
     if(op==32)return slotInventory.adds;
     if(op==33)return slotInventory.equips;
@@ -483,6 +522,17 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==41){
         assert(inventoryMode==4);
         slotInventory.optic=value?SlotInventory::original:0;
+    }
+    if(op==42){
+        // The entity shows the assembly including the bolt, but its fitted
+        // optic exists only in inventory. Simulate a manual stock change.
+        assert(inventoryMode==21 && equipped==wheel[5] && slotInventory.fraParts[5].fitted);
+        catalogMode=1;
+        slotInventory.fraParts[6].fitted=value!=0;
+        auto& visible=mappedParts[5];
+        visible.clear();
+        for(auto id:fraAssembly)
+            if(id!=0xD666D93Du && (value || id!=0x7B031D14u))visible.insert(id);
     }
     return fitted;
 }
@@ -526,6 +576,7 @@ static bool weaponCatalog(uint32_t hash,uint64_t** out){
         return publish(baseOnly);
     }
     if(mappedCatalog && hash==wheel[5]){
+        if(inventoryMode==21)return publish(fraAssembly);
         constexpr uint32_t fra[]={0x725DF018};
         return publish(fra);
     }
@@ -847,6 +898,7 @@ VH_API uint64_t* nativeCall(){
         }
     }
     if(slotInventory.active()){
+        if(slotInventory.savedFra())assert(current!=0x097C22FBD51D88D4ull && current!=0x7EB4D8252084C7E1ull);
         storyPedCall(r,0x072B3FF4u,!slotInventory.pd90());
         if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=storyInventory;
         if(slotInventory.noGuid()){
@@ -1130,6 +1182,37 @@ VH_API int testSave(const wchar_t* file, int w, int h){
            !std::memcmp(compactBay.data(),commercialBay.data(),mango_scene::N*sizeof(mango_studio::Pixel)))return 0;
     }
     if (wcsstr(file,L"Layout")) {
+        if(_wgetenv(L"MANGO_TEST_VEHICLE_VIEWS")){
+            // Exercise the real cache dispatcher and first drag, without
+            // starting an overlay window or using any game-facing APIs.
+            constexpr auto root="C:\\mods\\MangoMenu\\gallery\\3d\\@game\\cars\\";
+            const auto emerus=std::string(root)+"emerus\\00_7C69B4_88939F_00_0.m3d";
+            auto first=createTexture((emerus+"#0").c_str());
+            auto rotated=createTexture((emerus+"#4").c_str());
+            auto painted=createTexture((std::string(root)+"emerus\\00_FFFFFF_88939F_00_0.m3d#0").c_str());
+            if(first<0 || rotated<0 || painted<0 || !mangoViewReady(first) ||
+               mangoViewReady(rotated) || mangoViewReady(painted) || mangoViewReady(-1))return 0;
+            auto key=wide(emerus.c_str());
+            auto& views=mango_views::local();
+            const auto* entry=views.match(key,0);
+            if(!entry)return 0;
+            auto& plate=flightStudio(wic,entry->wide!=0);
+            std::vector<mango_scene::Pixel> expected,pixels;
+            if(!views.read(*entry,plate,pixels))return 0;
+            auto bad=*entry;
+            bad.checksum^=1;
+            if(views.read(bad,plate,expected) || !expected.empty())return 0;
+            VehicleStandby standby;
+            standby.select(wide((std::string(root)+"bison\\02_FFA329_88939F_00_0.m3d").c_str()));
+            standby.select(key);
+            if(!texture(rt,wic,first))return 0;
+            mango_scene::Model prepared;
+            for(int i=0;i<500 && !standby.take(key,prepared);++i)Sleep(10);
+            if(prepared.key!=key || !prepared.highDetail || !prepared.project(0,expected,&plate) ||
+               expected.size()!=pixels.size() || memcmp(pixels.data(),expected.data(),pixels.size()*sizeof(pixels[0])))return 0;
+            if(!texture(rt,wic,rotated) || !mangoViewReady(rotated) || !texture(rt,wic,painted))return 0;
+            puts("PASS native vehicle cache matches 3D pixels, latest selection warmup, orbit, custom paint and corruption");
+        }
         // Decode the same local fixture with distinct IDs to exercise the real
         // overlay eviction path. No game files or downloaded pictures needed.
         namespace fs = std::filesystem;

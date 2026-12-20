@@ -1,5 +1,12 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.24
+
+* Fixed a case where **Equip** restored a saved gun without its attachments. Mango now separates fixed components from fitted accessories when saving and restoring a loadout.
+* Vehicle previews now size each tyre by its width and diameter. Bikes have slimmer tyres, the Dump has its wheels again, and the Rhino no longer has road tyres over its tracks.
+* Updated paint, glass and metal reflections as you rotate a vehicle. Trucks with paired wheels now show the inner tyres too.
+* Added support for an optional local first-view cache. The standard ZIP renders directly from your own game files. It contains no pre-rendered vehicles or game textures.
+
 ## 1.1.0-beta.23
 
 * Added **Donate** and **Join Discord** to **F11 → Made by Lorkydey**. One opens the [Mango Menu Tipeee page](https://tipeee.com/mangomenu), the other opens the [Discord invite](https://discord.gg/SY2AdKmb6F).

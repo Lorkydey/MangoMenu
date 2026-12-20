@@ -51,6 +51,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 #include "overlay_dirty.h"
 #define MANGO_ARCHIVE_VIEW
 #include "../../../src/mango_models.h"
+#include "../../../src/mango_vehicle_views.h"
 #include "../sdk/inc/main.h"
 
 #include <dwmapi.h>
@@ -92,6 +93,7 @@ struct Texture {
     bool failed = false;
     unsigned long long galleryUse = 0;
     std::vector<mango_inspect::Point> pins;
+    bool firstView = false;
 };
 std::mutex g_texLock;
 std::vector<Texture> g_textures;
@@ -425,40 +427,8 @@ D2D1_COLOR_F colour(uint32_t rgba) {
 
 // Embed the environment in the bridge so existing installations and future
 // two-binary updates use the same scene without a loose asset or network I/O.
-std::vector<mango_studio::Pixel> readFlightStudio(IWICImagingFactory* wic,int resourceId) {
-    using Microsoft::WRL::ComPtr;
-    const auto module=reinterpret_cast<HMODULE>(&__ImageBase);
-    const auto resource=FindResourceW(module,MAKEINTRESOURCEW(resourceId),MAKEINTRESOURCEW(10));
-    if(!wic || !resource) return {};
-    auto bytes=static_cast<BYTE*>(LockResource(LoadResource(module,resource)));
-    DWORD count=SizeofResource(module,resource);
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapDecoder> decoder;
-    ComPtr<IWICBitmapFrameDecode> frame;
-    ComPtr<IWICBitmapScaler> scaler;
-    ComPtr<IWICFormatConverter> convert;
-    if(!bytes || !count || FAILED(wic->CreateStream(&stream)) ||
-       FAILED(stream->InitializeFromMemory(bytes,count)) ||
-       FAILED(wic->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder)) ||
-       FAILED(decoder->GetFrame(0,&frame)) || FAILED(wic->CreateBitmapScaler(&scaler)) ||
-       FAILED(scaler->Initialize(frame.Get(),mango_scene::W,mango_scene::H,WICBitmapInterpolationModeFant)) ||
-       FAILED(wic->CreateFormatConverter(&convert)) ||
-       FAILED(convert->Initialize(scaler.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,
-                                  nullptr,0,WICBitmapPaletteTypeMedianCut))) return {};
-    std::vector<mango_studio::Pixel> plate(mango_scene::N);
-    if(FAILED(convert->CopyPixels(nullptr,mango_scene::W*4,mango_scene::N*4,
-                                  reinterpret_cast<BYTE*>(plate.data())))) return {};
-    return plate;
-}
-
-const std::vector<mango_studio::Pixel>& flightStudio(IWICImagingFactory* wic,bool wide) {
-    if(wide) {
-        static const auto large=readFlightStudio(wic,102);
-        return large;
-    }
-    static const auto plate=readFlightStudio(wic,101);
-    return plate;
-}
+#include "../../../src/mango_studio_plates.inc"
+#include "../../../src/mango_vehicle_warm.inc"
 
 ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::wstring& path, std::vector<mango_inspect::Point>& pins) {
     if (mango_scene::scenePath(path)) {
@@ -471,9 +441,20 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
         }
         static mango_scene::Model model;
         std::vector<mango_studio::Pixel> px;
-        if(!mango_models::load(model,path.substr(mark+1)))return nullptr;
-        const auto* background=model.h.room==1 ? &flightStudio(wic,mango_scene::wideBay(model.h,view)) : nullptr;
-        if(!model.project(view,px,background,&pins)) return nullptr;
+        const auto key=path.substr(mark+1);
+        if(view==0 && mango_models::gameView(key)){
+            auto& views=mango_views::local();
+            if(auto cached=views.match(key,view)){
+                if(!views.read(*cached,flightStudio(wic,cached->wide!=0),px))
+                    vhLog("Mango: stale vehicle view, rendering from model");
+            }
+        }
+        if(px.empty()){
+            if(vehicleStandby && model.key!=key)vehicleStandby->take(key,model);
+            if(!mango_models::load(model,key))return nullptr;
+            const auto* background=model.h.room==1 ? &flightStudio(wic,mango_scene::wideBay(model.h,view)) : nullptr;
+            if(!model.project(view,px,background,&pins)) return nullptr;
+        }
         auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
         ID2D1Bitmap* frame=nullptr;
@@ -821,6 +802,8 @@ DWORD WINAPI overlayThread(void*) {
     bool partialOk = true;                    // Windows takes part-window updates
     int drawFails = 0;
     WorkshopClock clock;
+    VehicleStandby standby;
+    vehicleStandby=&standby;
     OverlayPerf ovPerf;
     vhLog("overlay: ready, covering the window in front (per-monitor DPI %s)", perMonitor ? "on" : "off");
 
@@ -835,6 +818,7 @@ DWORD WINAPI overlayThread(void*) {
             g_dirty = false;
             if (newList) items = g_published;
         }
+        if(newList)selectVehicleView(items);
         const ULONGLONG now = GetTickCount64();
         if (!g_perfLog.load(std::memory_order_relaxed)) {
             ovPerf = OverlayPerf();
@@ -1114,9 +1098,19 @@ VH_API int createTexture(const char* utf8Path) {
         vhLog("createTexture: no file %s", utf8Path);
         return -1;
     }
+    const bool firstView=prefix==L"0#" && mango_models::gameView(p) && mango_views::local().match(p,0);
     std::lock_guard<std::mutex> lock(g_texLock);
     g_textures.push_back({prefix+p});
+    g_textures.back().firstView=firstView;
     return static_cast<int>(g_textures.size() - 1);
+}
+
+// Menu navigation can show a ready view immediately instead of waiting for
+// key release. No rendering, bitmap access or file I/O on this path.
+VH_API BOOL mangoViewReady(int id){
+    std::lock_guard<std::mutex> lock(g_texLock);
+    return id>=0 && size_t(id)<g_textures.size() &&
+        (g_textures[id].firstView || g_textures[id].bitmap!=nullptr);
 }
 
 VH_API void drawImage(int texture, float x, float y, float w, float h, float opacity) {

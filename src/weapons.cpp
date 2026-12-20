@@ -673,11 +673,15 @@ bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out){
         }
         // The entity and its parts may become available on different frames.
         if(seen && last==obj && same(previous,out) && (!out.empty() || i>=5)){
-            // An empty or partial object list can hide inventory-only mods.
-            // Prefer a complete slot read when it confirms every live part.
+            // A partial hand list may report structural parts but omit an
+            // inventory optic. Compare only the configurable parts.
+            const bool hadParts=!out.empty();
+            rack::excludeFixed(hash,out);
             Setup inventory;
             if(rack::snapshot(actor,hash,inventory) && std::all_of(out.begin(),out.end(),
-                [&](uint32_t id){return includes(inventory,id);}))out=std::move(inventory);
+                [&](uint32_t id){return includes(inventory,id);})){
+                out=std::move(inventory);
+            }else if(hadParts && out.empty())return false;
             return true;
         }
         last=obj;
@@ -691,6 +695,13 @@ bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts){
     if(!actor.valid() || !supported() || !carried(actor.p,hash))return false;
     Preset p{hash,shownName(hash),parts};
     migrate(p,archiveChoices(hash));
+    // Normalize legacy snapshots in memory only, before choosing hand
+    // or wheel. Never turn a list of structural IDs into a clear ('-').
+    rack::excludeFixed(hash,p.parts);
+    if(parts.size()!=p.parts.size()){
+        util::log("Loadout %08X: %zu parts, skipped %zu fixed components",hash,p.parts.size(),parts.size()-p.parts.size());
+        if(p.parts.empty())return false;
+    }
     rack::Session wheel{actor,hash,0};
     wheel.wheelOnly=true;
     auto target=held(hash).valid()?Selection::Hand:selectWeapon(wheel);
@@ -699,7 +710,7 @@ bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts){
     Setup menu;
     auto result=target==Selection::Wheel ? rack::apply(actor,p,nullptr,&wheel,true)
                                         : equipParts(actor,p,menu,nullptr,false,true);
-    if(result!=Result::Fitted)util::log("Loadout %08X: could not verify %zu parts (%d)",hash,parts.size(),int(result));
+    if(result!=Result::Fitted)util::log("Loadout %08X: could not verify %zu parts (%d)",hash,p.parts.size(),int(result));
     return result==Result::Fitted;
 }
 }

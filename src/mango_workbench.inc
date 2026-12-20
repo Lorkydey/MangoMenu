@@ -345,16 +345,21 @@ Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullpt
                     }
                     // An inventory instance can confirm parts missing from the item list.
                     // Probe only a few times while the pickup settles.
-                    if(stable==2 || stable%12==0 || compatible(p,menu)){
-                        auto q=inventoryChoices(p.weapon,obj,menu);
+                    const bool probe=stable==2 || stable%12==0 || compatible(p,menu);
+                    Query q=Query::Unavailable;
+                    if(probe){
+                        q=inventoryChoices(p.weapon,obj,menu);
                         if(q==Query::Changed)return Result::NotReady;
                         usedInventory=q==Query::Ready;
-                        if(stable>=12 && !compatible(p,menu) &&
-                           (exactLoadout || (state==ListState::Missing && q!=Query::Ready && !p.parts.empty()))){
-                            util::log("Workbench %08X: checking owned inventory slots",p.weapon);
-                            menu.clear(); // Preview IDs are never a live object catalog.
-                            return rack::apply(actor,p,fitted,nullptr,exactLoadout);
-                        }
+                    }
+                    // Keep fixed assembly pieces out of the removal,
+                    // verification and rollback reads of a loadout.
+                    if(exactLoadout)rack::excludeFixed(p.weapon,menu);
+                    if(probe && stable>=12 && !compatible(p,menu) &&
+                       (exactLoadout || (state==ListState::Missing && q!=Query::Ready && !p.parts.empty()))){
+                        util::log("Workbench %08X: checking owned inventory slots",p.weapon);
+                        menu.clear(); // Preview IDs are never a live object catalog.
+                        return rack::apply(actor,p,fitted,nullptr,exactLoadout);
                     }
                     auto resolved=p;
                     migrate(resolved,menu);
@@ -642,8 +647,12 @@ void buildBench(ui::Menu& m) {
             if(editingSet<0 || editingSet>=int(g_saved.size()))return;
             auto& set=g_saved[editingSet];
             if(set.name!=editingName || !includes(set.weapons,draft.weapon))return util::notify("Reopen the loadout");
-            if(!compatible(draft,heldChoices(draft.weapon,held(draft.weapon))))return util::notify("Check incompatible parts first");
-            set.parts[draft.weapon]=draft.parts;
+            auto saved=draft;
+            rack::excludeFixed(saved.weapon,saved.parts);
+            if((!draft.parts.empty() && saved.parts.empty()) ||
+               !compatible(saved,heldChoices(saved.weapon,held(saved.weapon))))
+                return util::notify("Check incompatible parts first");
+            set.parts[saved.weapon]=std::move(saved.parts);
             if(saveSaved()){util::notify("Updated %s",editingName.c_str());ui::pop();}
         });
     }

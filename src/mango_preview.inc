@@ -59,9 +59,8 @@ Orbit& illustration(const Item& it,bool car,bool native=false) {
         has("sniper")||has("shotgun")||family=="rifles"?LongGun:Carbine;
     unsigned hash=2166136261u;
     for(char c:it.mangoImage) hash=(hash^uint8_t(c))*16777619u;
-    const unsigned paints[]={0xDD533C,0x3784AF,0xFFA329,0x37A7A0,0x667488,0xCFD6D7,0x7C69B4,0xB42238};
-    unsigned base=it.studioPaint>=0?unsigned(it.studioPaint):car?paints[hash%8]:native?0x41474D:hash%3==0?0x967451:0x626F7D;
-    unsigned trim=it.studioTrim>=0?unsigned(it.studioTrim):car?0x88939F:0xD69752;
+    unsigned base=it.studioPaint>=0?unsigned(it.studioPaint):car?vehiclePaint(hash):native?0x41474D:hash%3==0?0x967451:0x626F7D;
+    unsigned trim=it.studioTrim>=0?unsigned(it.studioTrim):car?vehicleTrim:0xD69752;
     const auto id=util::fmt("%02u_%06X_%06X_%02X_%u",kind,base&0xFFFFFF,trim&0xFFFFFF,it.studioFlags&15,(hash>>4)%8);
     bool workshop=!it.kit.empty() && it.kit.front()=='-';
     auto& o=index[native?it.mangoImage+"/"+it.kit+"/"+id:workshop?"workshop/"+id:id];
@@ -90,9 +89,9 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     static uint32_t prevStyle=0;
     const auto style=uint32_t(it.studioPaint)^uint32_t(it.studioTrim)*31u^it.studioFlags;
     if(prevStyle!=style){prevStyle=style;changed=now;}
-    if ((g_btn[B_UP].down || g_btn[B_DOWN].down) && now - changed < .055) return;
-
     const bool car = it.galleryVehicle || it.mangoImage.rfind("cars/",0)==0;
+    const bool scrolling=(g_btn[B_UP].down || g_btn[B_DOWN].down) && now-changed<.055;
+    if(scrolling && !car)return;
     bool category = it.mangoImage.rfind("groups/",0)==0;
     static uint32_t previousRoom=0;
     Orbit* custom=nullptr;
@@ -108,6 +107,13 @@ void mangoPreview(const Item& it, float x, float y, float width) {
                 similar=entry->similar;
             }
         }
+    }
+    if(scrolling){
+        using Ready=BOOL (*)(int);
+        static auto ready=reinterpret_cast<Ready>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"),"mangoViewReady"));
+        // Don't start an expensive 3D load for a passing row. Older hooks
+        // and uncached comparison angles keep the original short delay.
+        if(!custom || !ready || !ready(viewTexture(*custom,settings.orbit?angle+zoom*mango_scene::angles:0)))return;
     }
     if(!custom && settings.orbit && it.kit.empty() && !it.studioDemo){
         auto& user=orbitFor(it.mangoImage);

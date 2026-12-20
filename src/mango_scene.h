@@ -170,6 +170,55 @@ struct FlightCamera {
         return {st,ct,eye,f,0,240.f-20.f*t};
     }
 };
+// Use the same perspective ray as FlightCamera::project. Over a flat
+// window the reflected sky still varies with the position of the viewer.
+inline Color vehicleSurface(Color base,uint8_t finish,float nx,float ny,float nz,
+                            int pixel,float invFocal,const FlightCamera& camera) {
+    const float sx=(W*.5f-.5f-pixel%W)*invFocal;
+    const float sy=(camera.cy-.5f-pixel/W)*invFocal;
+    const float inv=1.f/std::sqrt(1.f+sx*sx+sy*sy);
+    const float nv=(nx*sx+ny*sy+nz)*inv;
+    const float rx=2*nv*nx-sx*inv;
+    const float up=(sy*inv-2*nv*ny)*camera.ct+(2*nv*nz-inv)*camera.st;
+    const float edge=sq(1-sat(std::abs(nv)));
+    // A broad skylight and a narrower shoulder highlight run across the
+    // body. The ground reflects much less light than the overhead panels.
+    const float sky=sat(up*1.35f+.24f);
+    const float ceiling=fall((up-.59f+.24f*rx)*6.f);
+    const float strip=fall((up-.29f-.13f*rx)*22.f);
+    const float side=fall((rx-.64f-.10f*up)*15.f)*sat(.76f+up);
+    const float horizon=fall((up+.20f-.19f*rx)*14.f);
+    if(finish==249)
+        return base*(.34f-.19f*edge)+Color{8,12,17}+
+            Color{161,185,210}*(.19f*sky+.15f*ceiling+.22f*strip+.16f*side+.28f*edge+.08f*horizon);
+    if(finish==248)
+        return base*(.79f-.31f*edge)+Color{213,227,240}*(.12f*sky+.15f*ceiling+.28f*strip+.25f*side+.26f*edge);
+
+    const float key=sat(-.68f*nx-.69f*ny+.24f*nz);
+    const float top=sat(-.95f*ny+.30f*nz);
+    const float fill=sat(.76f*nx-.62f*ny+.18f*nz);
+    const float diffuse=.35f+.52f*key+.18f*top+.21f*fill;
+    Color color;
+    if(finish==202){
+        const float roof=fall((up-.21f-.085f*rx)*21.f)*edge;
+        color=base*diffuse+
+            Color{216,230,245}*(.04f*sky+.11f*ceiling+.36f*strip+.25f*edge+.32f*roof+.095f*horizon)+
+            Color{255,232,210}*(.185f*side+.035f*sq(key));
+    }else{
+        // Keep tread, upholstery and unpainted trim matte. Alloys reflect
+        // both the brighter sky and the darker lower half of the room.
+        const float gloss=finish/255.f;
+        color=base*(diffuse+gloss*(.30f*sky-.17f))+
+            Color{219,233,247}*(gloss*(.14f*ceiling+.38f*strip+.28f*side+.23f*edge+.15f*horizon)+.025f*fill);
+    }
+    // Compress all channels together so bright paint retains its hue.
+    const float peak=std::max({color.r,color.g,color.b});
+    if(peak>210.f){
+        const float excess=peak-210.f;
+        color=color*((210.f+45.f*excess/(45.f+excess))/peak);
+    }
+    return color;
+}
 inline bool wideBay(const Header& h,int view) {
     return h.room==1 && (h.span()>=26.f || view/angles==zooms-1);
 }
@@ -479,6 +528,7 @@ struct Model {
             soften(contact,tmp,4);soften(contact,tmp,3);
         }
         if(air)soften(bounce,tmp,7);
+        const float invFocal=air?1.f/camera.focal:0.f;
         for(int j=0;j<N;j++) {
             if(z[j]<-3){
                 if(floating){
@@ -508,78 +558,57 @@ struct Model {
             float nx=(vx*c-vz*s)/127.f,n=(vx*s+vz*c)/127.f;
             float ny=n*st-vy*ct/127.f,nz=n*ct+vy*st/127.f;
             if(nz<0) {nx=-nx;ny=-ny;nz=-nz;}
-            float diffuse=sat(-.52f*nx-.73f*ny+.46f*nz);
-            float cool=sat(.76f*nx-.62f*ny+.18f*nz);
-            float warm=sat(-.8f*nx-.42f*ny-.43f*nz);
-            float rim=sq(1-sat(nz));
-            float gloss=p.gloss/255.f;
-            float ry=-2*ny*nz;
-            float strip=fall((ry-.52f-.22f*nx)*28)+.66f*fall((ry-.86f)*28);
-            float spec=sat(-.31f*nx-.44f*ny+.84f*nz);
-            spec=sq(sq(sq(sq(sq(spec)))));
             float occlusion=1;
             for(int d:{4*resolution,13*resolution,4*resolution*W,13*resolution*W})for(int off:{-d,d})
                 if(j+off>=0 && j+off<N && (z[j+off]-z[j])*scale>(d%W?d:d/W)*1.28f)occlusion-=.043f;
-            float sheen=gloss*(spec*.75f+strip*(air?.59f:.23f))+.09f*rim;
             Color base{float(p.r),float(p.g),float(p.b)};
-            Color color=base*(.48f+diffuse*.74f+cool*.26f)+
-                Color{238,157,72}*(warm*(.22f+.4f*gloss))+
-                Color{174,222,255}*(sheen+.11f*sq(cool));
-            if(floating){
-                // Soft studio lighting keeps dark finishes readable on night scenes.
-                color=color*1.08f+Color{146,178,205}*(.055f+.23f*rim+.095f*strip);
-            }
-            if (air) {
-                // Soft daylight from the high windows at left, warm glancing
-                // highlights on the upper surfaces, darker undersides.
-                const float sky=sat(-.68f*nx-.69f*ny+.24f*nz);
-                const float top=sat(-.95f*ny+.30f*nz);
-                const float reflection=gloss*(spec*.53f+strip*.27f);
-                color=base*(.40f+sky*.54f+top*.24f+cool*.19f)+
-                    Color{255,201,146}*(.26f*warm+.14f*sq(sky)*gloss)+
-                    Color{203,221,238}*(reflection+.082f*rim+.075f*sq(cool));
+            Color color;
+            if(air && triangles){
+                color=vehicleSurface(base,p.gloss,nx,ny,nz,j,invFocal,camera);
+            }else{
+                float diffuse=sat(-.52f*nx-.73f*ny+.46f*nz);
+                float cool=sat(.76f*nx-.62f*ny+.18f*nz);
+                float warm=sat(-.8f*nx-.42f*ny-.43f*nz);
+                float rim=sq(1-sat(nz));
+                float gloss=p.gloss/255.f;
+                float ry=-2*ny*nz;
+                float strip=fall((ry-.52f-.22f*nx)*28)+.66f*fall((ry-.86f)*28);
+                float spec=sat(-.31f*nx-.44f*ny+.84f*nz);
+                spec=sq(sq(sq(sq(sq(spec)))));
+                float sheen=gloss*(spec*.75f+strip*(air?.59f:.23f))+.09f*rim;
+                color=base*(.48f+diffuse*.74f+cool*.26f)+
+                    Color{238,157,72}*(warm*(.22f+.4f*gloss))+
+                    Color{174,222,255}*(sheen+.11f*sq(cool));
+                if(floating){
+                    // Soft studio lighting keeps dark finishes readable on night scenes.
+                    color=color*1.08f+Color{146,178,205}*(.055f+.23f*rim+.095f*strip);
+                }
+                if (air) {
+                    // Soft daylight from the high windows at left, warm glancing
+                    // highlights on the upper surfaces, darker undersides.
+                    const float sky=sat(-.68f*nx-.69f*ny+.24f*nz);
+                    const float top=sat(-.95f*ny+.30f*nz);
+                    const float reflection=gloss*(spec*.53f+strip*.27f);
+                    color=base*(.40f+sky*.54f+top*.24f+cool*.19f)+
+                        Color{255,201,146}*(.26f*warm+.14f*sq(sky)*gloss)+
+                        Color{203,221,238}*(reflection+.082f*rim+.075f*sq(cool));
+                }
+                if(triangles && !air){
+                    // Short shadows between adjacent metal pieces. Let the
+                    // finish carry detail without losing the underlying shape.
+                    for(int d:{2*resolution,6*resolution,2*resolution*W,6*resolution*W})for(int off:{-d,d})
+                        if(j+off>=0 && j+off<N && z[j+off]>z[j]+.007f)occlusion-=.026f;
+                    color=color*.93f+Color{215,226,240}*(gloss*(.2f*strip+.08f*fall(ny*15.f)));
+                    if(!coat.maps.empty()){
+                        // Short, neutral reflections on brushed metal and much
+                        // softer light on the rubber grip and black polymer.
+                        float soft=fall((ry-.22f-.13f*nx)*6.f);
+                        float edge=fall((ry+.60f-.16f*nx)*18.f);
+                        color=color*.88f+Color{241,233,218}*(gloss*(.22f*soft+.32f*edge+.24f*rim));
+                    }
+                }
             }
             const float alpha=coverage.empty()?1.f:coverage[j]*.25f;
-            if(air && triangles){
-                const float sky=sat(-.68f*nx-.69f*ny+.24f*nz),top=sat(-.95f*ny+.30f*nz);
-                // Softbox ribbons and sky reflection on the clear coat. The
-                // narrow rim belongs to paint and glass, not rubber or fabric.
-                float horizon=fall((ry-.27f-.08f*nx)*24.f);
-                float softbox=fall((ry+.13f-.26f*nx)*12.f);
-                float panel=fall((nx+.56f*ny-.35f)*26.f);
-                const bool window=p.gloss==249;
-                const float fresnel=.12f+.88f*sq(1-sat(nz));
-                color=base*(.29f+sky*.68f+top*.24f+cool*.26f)+
-                    Color{255,217,182}*(.19f*warm+gloss*(.24f*panel+.12f*sq(sky)))+
-                    Color{211,232,255}*(gloss*(spec*.53f+strip*.43f+horizon*.28f+softbox*.16f+fresnel*.42f)+.048f*rim);
-                if(window){
-                    color=base*(.29f-.19f*rim)+Color{12,23,36}+
-                        Color{149,182,214}*(.04f+fresnel*.36f+strip*.34f+.16f*sat(ry)+.11f*panel);
-                }else if(p.gloss==248){
-                    color=base*(.69f-.4f*rim)+Color{201,222,239}*(.045f+.27f*fresnel+.33f*strip+.28f*panel+.19f*spec);
-                }else if(p.gloss==202){
-                    // Two broad studio cards, a dark horizon and clear coat.
-                    const float band=fall((ry-.57f+.13f*nx)*6.f);
-                    const float floorCard=fall((ry+.59f-.11f*nx)*6.f);
-                    color=base*(.26f+sky*.59f+top*.24f+cool*.26f+.12f*warm-.07f*floorCard)+
-                        Color{255,220,192}*(.13f*warm+.14f*panel+.09f*spec)+
-                        Color{210,231,255}*(.15f*band+.31f*strip+.12f*horizon+.12f*softbox+.38f*fresnel+.07f*floorCard);
-                }
-            }
-            if(triangles && !air){
-                // Short shadows between adjacent metal pieces. Let the
-                // finish carry detail without losing the underlying shape.
-                for(int d:{2*resolution,6*resolution,2*resolution*W,6*resolution*W})for(int off:{-d,d})
-                    if(j+off>=0 && j+off<N && z[j+off]>z[j]+.007f)occlusion-=.026f;
-                color=color*.93f+Color{215,226,240}*(gloss*(.2f*strip+.08f*fall(ny*15.f)));
-                if(!coat.maps.empty()){
-                    // Short, neutral reflections on brushed metal and much
-                    // softer light on the rubber grip and black polymer.
-                    float soft=fall((ry-.22f-.13f*nx)*6.f);
-                    float edge=fall((ry+.60f-.16f*nx)*18.f);
-                    color=color*.88f+Color{241,233,218}*(gloss*(.22f*soft+.32f*edge+.24f*rim));
-                }
-            }
             if(alpha<1 && !floating){
                 Pixel bg=output[j];
                 output[j]=(color*(occlusion*alpha)+Color{float(bg.r),float(bg.g),float(bg.b)}*(1-alpha)).pixel();

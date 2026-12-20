@@ -241,8 +241,9 @@ inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t
     // Primary UV set, stored either as a signed fixed-point or float pair.
     const auto uvField=vb.u32(12);
     const size_t uvStart=(uvField>>8)*2,uvStride=(uvField&255)==0x28?4:(uvField&255)==0x42?8:0;
-    uint16_t map=uvStride && uvStart>=end && vb.has(uvStart,uvStride*count)?bindFinish(dst.maps,finish):0;
+    const uint16_t map=uvStride && uvStart>=end && vb.has(uvStart,uvStride*count)?bindFinish(dst.maps,finish):0;
     std::vector<Vertex> vertices(count);
+    std::vector<uint8_t> invalidUV;
     for(size_t i=0;i<count;++i) {
         size_t o=first+i*pitch;
         Vec pos;
@@ -262,7 +263,14 @@ inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t
             const size_t at=uvStart+i*uvStride;
             if(uvStride==4)tex={vb.get<int16_t>(at)/8192.f,vb.get<int16_t>(at+2)/8192.f};
             else tex=vb.get<mango_scene::FinishUV>(at);
-            if(!(std::abs(tex.u)<256 && std::abs(tex.v)<256))map=0;
+            // Tiled vehicle surfaces can repeat hundreds of times. Keep
+            // interpolation unwrapped across tile boundaries. Reject NaNs
+            // and extreme values locally, not the entire material group.
+            if(!(std::abs(tex.u)<4096.f && std::abs(tex.v)<4096.f)){
+                if(invalidUV.empty())invalidUV.resize(count);
+                invalidUV[i]=1;
+                tex={};
+            }
         }
     }
     const auto channel=vb.u32(4);
@@ -292,7 +300,8 @@ inline bool surface(Mesh& dst,Page vb,Page ib,Basis frame,unsigned paint,uint8_t
         if(j==3){
             unsigned tag=tagged?vb.bytes[tagBase+ids[0]*4]:256;
             auto mat=material(paint,gloss,effect,tag,palette);
-            dst.add(vertices[ids[0]],vertices[ids[1]],vertices[ids[2]],mat.color,mat.gloss,map);
+            const bool validUV=invalidUV.empty() || !(invalidUV[ids[0]] || invalidUV[ids[1]] || invalidUV[ids[2]]);
+            dst.add(vertices[ids[0]],vertices[ids[1]],vertices[ids[2]],mat.color,mat.gloss,validUV?map:0);
         }
     }
     return true;
@@ -325,7 +334,19 @@ struct Piece {
         std::set<const uint8_t*> done;
         if(!car || detail){
             size_t start=mesh.faces.size();
-            for(auto part:drawable(sys)){
+            const auto primitives=drawable(sys);
+            if(detail){
+                // The HD body can have hundreds of thousands of faces.
+                // Size the first allocation from the actual meshlet headers.
+                size_t total=start;
+                for(auto& part:primitives){
+                    auto ib=sys.buffer(sys.link(sys.link(part.record+56)),gfx);
+                    auto count=ib.u32(4);
+                    if(count<=220000 && ib.has(12+size_t(ib.u16(0))*16,size_t(count)*4))total+=count;
+                }
+                mesh.faces.reserve(std::min<size_t>(total,520000));
+            }
+            for(auto part:primitives){
                 auto i=part.record;
                 auto vb=sys.buffer(sys.link(i),gfx);
                 auto ib=sys.buffer(sys.link(sys.link(i+56)),gfx);
@@ -552,7 +573,8 @@ inline bool sample(Mesh& mesh,bool car,mango_scene::Model& model,bool preserveFa
         model.coat.maps=std::move(mesh.maps);
         model.coat.faces.reserve(mesh.faces.size());
     }
-    if(model.triangles)out.reserve(mesh.faces.size()*3*mango_scene::stride);
+    if(model.triangles)out.resize(mesh.faces.size()*3*mango_scene::stride);
+    auto* write=out.data();
     double quota=.5;
     float offset=.5f;
     for(const auto& f:mesh.faces) {
@@ -568,7 +590,10 @@ inline bool sample(Mesh& mesh,bool car,mango_scene::Model& model,bool preserveFa
                         const auto y=(g*u-e*s).unit()*(det<0?-127.f:127.f);
                         tri.tx=int8_t(x.x);tri.ty=int8_t(x.y);tri.tz=int8_t(x.z);
                         tri.bx=int8_t(y.x);tri.by=int8_t(y.y);tri.bz=int8_t(y.z);
-                    }else tri.map=0;
+                    }else if(!car)tri.map=0;
+                    // A point or line in the vehicle UV atlas has no tangent
+                    // frame. Keep its colour and roughness. Zero tangents
+                    // disable only the normal perturbation.
                 }
                 model.coat.faces.push_back(tri);
             }
@@ -578,8 +603,8 @@ inline bool sample(Mesh& mesh,bool car,mango_scene::Model& model,bool preserveFa
                 const mango_scene::Sample v{int16_t(p.x),int16_t(p.y),int16_t(p.z),
                     int8_t(n.x),int8_t(n.y),int8_t(n.z),
                     uint8_t(f.color>>16),uint8_t(f.color>>8),uint8_t(f.color),f.gloss};
-                const auto* bytes=reinterpret_cast<const uint8_t*>(&v);
-                out.insert(out.end(),bytes,bytes+mango_scene::stride);
+                std::memcpy(write,&v,mango_scene::stride);
+                write+=mango_scene::stride;
             }
             continue;
         }
