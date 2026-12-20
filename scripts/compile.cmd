@@ -28,9 +28,10 @@ rem Use the offline slot list only for the test executable.
 cl %CXX% /DMANGO_SIM_VEHICLES /Foout\test\ /c src\vehmods.cpp || exit /b 1
 rem Route inventory grants through the offline bridge only in the simulator.
 cl %CXX% /DgiveItemRaw=offlineUnusedGive /Foout\test\ /c src\spawn.cpp || exit /b 1
+cl %CXX% /DaddItemsTo=offlineUnusedAddItemsTo /DslotOwners=offlineUnusedSlotOwners /DaddItemTo=offlineUnusedAddItemTo /DaddItemAt=offlineUnusedAddItemAt /Foout\test\ /c src\wallet.cpp || exit /b 1
 pushd out\obj
 rem Simulate the release feed and the browser in menu tests.
-dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj vehmods.obj spawn.obj" >..\test\objects.txt
-link /nologo @..\test\objects.txt ..\test\menu.obj ..\test\vehmods.obj ..\test\spawn.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
+dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj vehmods.obj spawn.obj wallet.obj" >..\test\objects.txt
+link /nologo @..\test\objects.txt ..\test\menu.obj ..\test\vehmods.obj ..\test\spawn.obj ..\test\wallet.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
 popd
 exit /b 0

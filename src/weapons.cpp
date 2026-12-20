@@ -28,6 +28,7 @@
 #include "kerosene.h"
 #include "mango_mounts.h"
 #include <cstring>
+#include <array>
 
 #include "weapons_default.inc"
 
@@ -670,7 +671,7 @@ int buildMenu() {
     int gun = ui::create("Bullets & Gun Modes", "gun_modes");
 
     ui::get(id)
-        .link("Modify in Store",workbench::choose,"Choose a weapon and preview accessories.")
+        .link("Modify",workbench::choose,"Choose a weapon and preview accessories.")
         .link("Mod All Weapons",workbench::multi::page,"Use one setup across your weapons.",[]{
             if(!workbench::multi::batch.running)workbench::multi::resetReview(false);
         }).val([]()->std::string{
@@ -723,7 +724,7 @@ int buildMenu() {
                     else util::notify("The game didn't take the %s (the log says why)", nm.c_str());
                 });
             });
-            m.right([h]{workbench::open(h);},"Modify in Store");
+            m.right([h]{workbench::open(h);},"Modify");
             m.items.back().mangoImage = workbench::artwork(h);
             m.items.back().mangoFamily = cat;
         }
@@ -765,6 +766,52 @@ void tick(double now) {
 
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
+
+std::vector<uint32_t> lockerCatalog() {
+    // GTA VI 1.0.2.1 item IDs from Kerosene v0.14.0-alpha weapons_catalog.inc
+    // (ACDevkit and contributors, MIT). Only player weapon categories 0-12.
+    // IS_WEAPON_VALID alone also accepts story variants, gadgets and props.
+    static constexpr uint32_t candidates[] = {
+        // Pistols and revolvers
+        0x63701876u, 0x29EB8AE0u, 0x362C337Eu, 0xB46F4EFEu, 0x5875B5DCu, 0x58A6DAA2u, 0x9FCAD864u, 0xA0F6D6A7u,
+        0x63900E61u, 0xB0942FB7u, 0x796A1F2Au, 0xA96D4140u, 0x40C2BFB8u,
+        // SMGs, assault rifles and rifles
+        0x78F78BADu, 0x5EA6E528u, 0x3B209582u, 0x42A2194Au, 0x9B877501u, 0xEDDA1BF8u, 0x241C85A2u, 0x817F229Bu,
+        0xD20C3144u, 0x298D4E30u, 0x1CDD313Eu, 0x01B42DD9u, 0x5DD5E66Du, 0xB371B958u,
+        0xE685E32Fu, 0xACBF3E81u, 0xCF339C0Du, 0x77080F3Eu, 0x5694B416u,
+        // Shotguns, sniper rifles and machine guns
+        0x73C0E6BDu, 0xF238661Cu, 0x2E40179Cu, 0xA4C51AAEu, 0x218CBD7Du, 0x8A47693Cu,
+        0x62315124u, 0x6EE185ACu, 0xDD26FA33u, 0x3A7F4DE1u, 0xF6A49C8Cu,
+        0xF6F083A9u, 0x2F824957u, 0x13A8DC79u, 0x3DB03763u, 0xC4E9D4EDu, 0xD1882243u, 0xF2FB85F4u,
+        // Launchers, special guns and throwables
+        0x7115D13Au, 0x1FEF3CBDu, 0x9A605B86u, 0x9C7767FEu, 0xCECD88ABu, 0xF591E1D5u,
+        0x82ACE2D4u, 0xC24E18BFu, 0x517AB3F0u, 0x25EAE03Cu,
+        // Blades, bats, clubs and melee tools
+        0x8D6185FCu, 0x98E79C22u, 0xD5B28DE0u, 0x4969611Cu, 0xEC26DA4Au, 0xBB98E9A9u,
+        0x1F1A340Cu, 0x6B992EEEu, 0xED6E6008u, 0xA17B7528u, 0x3DEF9F33u, 0x8A545EC9u,
+        0xA856495Au, 0x29E48687u, 0x304358EDu, 0xE9578D10u, 0x3BB4EDF6u, 0x573FE73Au, 0xF59F9D17u,
+        0x92B24A47u, 0xD39BACD9u, 0x72E7B75Cu, 0x2EDAFB4Bu, 0x2ADA4BA0u, 0xDC972F17u, 0x25DCBACCu,
+        0xFB1F3128u, 0x027DF103u, 0x44B3E022u, 0xC64CC482u, 0x535741A4u, 0x6531E559u,
+    };
+    validate();
+    std::vector<uint32_t> result;
+    result.reserve(std::size(candidates) + 2);
+    for (auto id : candidates) if (find(id)) result.push_back(id);
+    // Two shovel variants lack entries in the localized weapon table.
+    for (auto id : {0x57DF654Fu, 0xCD41EFD4u})
+        if (WEAPON::IS_WEAPON_VALID(id) && WEAPON::GET_WEAPONTYPE_GROUP(id) == util::joaat("GROUP_MELEE"))
+            result.push_back(id);
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
+std::string lockerLabel(uint32_t weapon) {
+    validate();
+    if (weapon == 0x57DF654Fu || weapon == 0xCD41EFD4u)
+        return shownName(0xFB1F3128u) + (weapon == 0x57DF654Fu ? " #2" : " #3");
+    return shownName(weapon);
+}
 bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
 }  // namespace weapons
 

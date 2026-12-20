@@ -8,41 +8,47 @@ constexpr uint64_t listMods=0xEA6BBD45D8A1E164ull, addMods=0x7EB4D8252084C7E1ull
 constexpr size_t limit=40;
 struct alignas(16) ScriptList {
     uint64_t reserved=0;
-    uint32_t count=0,capacity=1024,step=8;
+    uint32_t count=0,capacity=uint32_t(limit),step=sizeof(uint32_t);
     uint32_t padding[5]{};
-    uint64_t hashes[1024]{};
+    uint32_t hashes[limit]{};
 };
 static_assert(offsetof(ScriptList,hashes)==0x28,"1.0.2.1 item array");
 bool contains(const Parts& v,uint32_t h){return std::find(v.begin(),v.end(),h)!=v.end();}
 bool supported() {
-    return getGameVersion()==KEROSENE_GAME_BUILD && game::nativeOk(listMods) && game::nativeOk(heldId) &&
+    return getGameVersion()==KEROSENE_GAME_BUILD && game::nativeOk(heldId) &&
            game::nativeOk(hasMod) && game::nativeOk(addMods) && game::nativeOk(removeMod);
 }
-Parts catalog(uint32_t hash) {
-    if(!hash || !find(hash) || !supported())return {};
-    ScriptList storage;
-    auto* out=&storage;
-    if(!vh::invoke<BOOL>(listMods,uint64_t(hash),&out) || !out)return {};
-    // The native takes a pointer-to-pointer. Copy a returned engine list
-    // immediately, before another native call or a yield can invalidate it.
-    constexpr auto header=offsetof(ScriptList,hashes);
-    const auto source=reinterpret_cast<uintptr_t>(out);
-    auto copy=[&](size_t offset,size_t bytes){
+enum class ListState { Missing, Invalid, Ready };
+Parts catalog(uint32_t hash,ListState* state=nullptr) {
+    if(state)*state=ListState::Missing;
+    if(!hash || !find(hash) || !supported() || !game::nativeOk(listMods))return {};
+    // The engine owns the result. Supply an empty output cell, not a
+    // pointer to a pretend managed array on our stack.
+    alignas(16) uintptr_t out[2]{};
+    if(!vh::invoke<BOOL>(listMods,uint64_t(hash),out) || !out[0])return {};
+    constexpr size_t header=offsetof(ScriptList,hashes);
+    constexpr size_t maxItems=1024;
+    auto copy=[&](size_t offset,void* target,size_t bytes){
         SIZE_T read=0;
-        return source<=UINTPTR_MAX-sizeof(storage) &&
-            ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(source+offset),
-                reinterpret_cast<unsigned char*>(&storage)+offset,bytes,&read) && read==bytes;
+        return out[0]>=0x10000 && out[0]<=UINTPTR_MAX-offset-bytes &&
+            ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(out[0]+offset),
+                              target,bytes,&read) && read==bytes;
     };
-    if(out!=&storage && !copy(0,header))return {};
-    if(!storage.count || storage.count>storage.capacity || storage.count>std::size(storage.hashes) ||
+    if(state)*state=ListState::Invalid;
+    ScriptList storage;
+    if(!copy(0,&storage,header))return {};
+    if(!storage.count){if(state)*state=ListState::Missing;return {};}
+    if(storage.count>storage.capacity || storage.count>maxItems ||
        (storage.step!=4 && storage.step!=8))return {};
-    if(out!=&storage && !copy(header,storage.count*storage.step))return {};
+    // Copy before another native call or yield can invalidate the array.
+    uint32_t raw[maxItems*2];
+    if(!copy(header,raw,storage.count*storage.step))return {};
     Parts items;
     for(uint32_t i=0;i<storage.count;i++){
-        uint32_t id=0;
-        std::memcpy(&id,reinterpret_cast<const unsigned char*>(storage.hashes)+i*storage.step,sizeof id);
+        uint32_t id=raw[i*(storage.step/sizeof(uint32_t))];
         if(id && id!=hash && !contains(items,id))items.push_back(id);
     }
+    if(state && !items.empty())*state=ListState::Ready;
     return items;
 }
 Entity held(uint32_t hash) {
@@ -72,6 +78,7 @@ bool same(const Parts& a,const Parts& b) {
     return a.size()==b.size() && std::all_of(a.begin(),a.end(),[&](uint32_t k){return contains(b,k);});
 }
 bool change(const Entity& obj,const Parts& before,const Parts& want) {
+    if(want.size()>limit || before.size()>limit)return false;
     for(auto id:before)if(!contains(want,id) && !vh::invoke<BOOL>(removeMod,obj,uint64_t(id)))return false;
     ScriptList in;
     for(auto id:want)if(!contains(before,id))in.hashes[in.count++]=id;
@@ -237,28 +244,37 @@ void migrate(Preset& p,const Parts& menu){
         if(found && !contains(p.parts,found))id=found;
     }
 }
+constexpr uint64_t getInventory=0x5C09919CEC2DCB5Dull, getGuid=0xC498B5E24B6DE1D7ull;
+enum class Query { Unavailable, Changed, Empty, FittedOnly, Ready };
 // The item catalog may be absent or partial after a draw. Ask the game
 // about the actual inventory copy, not the drawable. No yield or writes
 // during discovery. Discard results if the instance changes under us.
-bool inventoryChoices(uint32_t weapon,const Entity& obj,Parts& menu){
-    constexpr uint64_t getInventory=0x5C09919CEC2DCB5Dull, getGuid=0xC498B5E24B6DE1D7ull,
-                       accepts=0xD7FA81D97726E299ull;
+Query inventoryChoices(uint32_t weapon,const Entity& obj,Parts& menu){
+    constexpr uint64_t accepts=0xD7FA81D97726E299ull;
     if(!obj.valid() || !game::nativeOk(getInventory) || !game::nativeOk(getGuid) ||
-       !game::nativeOk(accepts) || !(held(weapon)==obj))return false;
+       !game::nativeOk(accepts) || !(held(weapon)==obj))return Query::Unavailable;
     const auto ids=archiveChoices(weapon);
-    if(ids.empty())return false;
+    if(ids.empty())return Query::Unavailable;
     auto ped=game::me();
     int inv=vh::invoke<int>(getInventory,ped);
     alignas(16) uint64_t guid[4]{},again[4]{};
-    if(inv<=0 || !vh::invoke<BOOL>(getGuid,ped,guid) || !(guid[0]|guid[1]))return false;
+    // Story inventories use high-bit IDs (0xC0000002/3). The signed
+    // SDK represents both as negative. Only 0 and -1 are sentinels.
+    if(inv==0 || inv==-1 || !vh::invoke<BOOL>(getGuid,ped,guid) || !(guid[0]|guid[1]))return Query::Unavailable;
     Parts extra;
-    for(auto id:ids)if(!contains(menu,id) &&
-        (vh::invoke<BOOL>(hasMod,obj,uint64_t(id)) || vh::invoke<BOOL>(accepts,inv,guid,uint64_t(id))))
-        extra.push_back(id);
-    if(extra.empty() || !(held(weapon)==obj) || !(ped==game::me()) || vh::invoke<int>(getInventory,ped)!=inv ||
-       !vh::invoke<BOOL>(getGuid,ped,again) || guid[0]!=again[0] || guid[1]!=again[1])return false;
+    bool newOptions=false;
+    for(auto id:ids)if(!contains(menu,id)){
+        if(vh::invoke<BOOL>(hasMod,obj,uint64_t(id)))extra.push_back(id);
+        else if(vh::invoke<BOOL>(accepts,inv,guid,uint64_t(id))){
+            extra.push_back(id);
+            newOptions=true;
+        }
+    }
+    if(!(held(weapon)==obj) || !(ped==game::me()) || vh::invoke<int>(getInventory,ped)!=inv ||
+       !vh::invoke<BOOL>(getGuid,ped,again) || guid[0]!=again[0] || guid[1]!=again[1])return Query::Changed;
+    if(extra.empty())return Query::Empty;
     menu.insert(menu.end(),extra.begin(),extra.end());
-    return true;
+    return newOptions?Query::Ready:Query::FittedOnly;
 }
 Parts heldChoices(uint32_t weapon,const Entity& obj){
     auto menu=catalog(weapon);
@@ -309,6 +325,7 @@ void art(ui::Item& row,const Preset& p) {
 // Worker only. A matching weapon hash can precede the actual hand object.
 // Revalidate the actual mod IDs after drawing and after each object replacement.
 enum class Result { Fitted, Changed, NotReady, Unsupported, TooMany, Refused, RestoreFailed };
+#include "mango_weapon_inventory.inc"
 Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullptr,bool merge=false){
     for(int attempt=0;attempt<2;++attempt){
         Entity obj{};
@@ -320,11 +337,25 @@ Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullpt
             auto current=held(p.weapon);
             if(current.valid() && current==obj){
                 if(++stable>=2 && (stable==2 || stable%4==0)){
-                    menu=catalog(p.weapon);
+                    ListState state;
+                    menu=catalog(p.weapon,&state);
+                    if(state==ListState::Invalid){
+                        util::log("Workbench %08X: invalid native item list",p.weapon);
+                        return Result::Unsupported;
+                    }
                     // An inventory instance can confirm parts missing from the item list.
                     // Probe only a few times while the pickup settles.
-                    if(stable==2 || stable%12==0 || compatible(p,menu))
-                        usedInventory=inventoryChoices(p.weapon,obj,menu);
+                    if(stable==2 || stable%12==0 || compatible(p,menu)){
+                        auto q=inventoryChoices(p.weapon,obj,menu);
+                        if(q==Query::Changed)return Result::NotReady;
+                        usedInventory=q==Query::Ready;
+                        if(stable>=12 && state==ListState::Missing && q!=Query::Ready &&
+                           !compatible(p,menu) && !p.parts.empty()){
+                            util::log("Workbench %08X: checking owned inventory slots",p.weapon);
+                            menu.clear(); // Preview IDs are never a live object catalog.
+                            return rack::apply(actor,p,fitted);
+                        }
+                    }
                     auto resolved=p;
                     migrate(resolved,menu);
                     if(compatible(resolved,menu)){p.parts=std::move(resolved.parts);break;}
@@ -434,23 +465,24 @@ void apply(Preset p,bool fromBench) {
         switch(result){
             case Result::Changed:return fail("Character changed");
             case Result::NotReady:return fail("Weapon changed. Draw it and retry.");
-            case Result::Unsupported:return fail(menu.empty()?"No parts confirmed. Try again on foot.":"Incompatible part. Check your build.");
+            case Result::Unsupported:return fail(menu.empty()?"Weapon slots unavailable. See ViceHook.log.":"Incompatible part. Check your build.");
             case Result::TooMany:return fail("Too many parts on this weapon.");
             case Result::Refused:return fail("Weapon equipped. Setup refused.");
             case Result::RestoreFailed:return fail("Check weapon. Restore incomplete.");
             case Result::Fitted:break;
         }
-        if(fromBench && benchSession==session && draft.weapon==p.weapon &&
-           ui::isOpen() && ui::currentMenu()==bench){
+        if(fromBench && benchSession==session && draft.weapon==p.weapon && ui::currentMenu()==bench){
             draft.parts=std::move(fitted);
             mergeOnDraw=false;
-            if(previewOnly || !same(available,menu)){
+            if(!menu.empty() && (previewOnly || !same(available,menu))){
                 previewOnly=false;available=std::move(menu);cursor.clear();
             }
-            ui::refresh();
+            if(ui::isOpen())ui::refresh(); // F11 also refreshes this draft on reopen.
         }
         util::notify("Equipped %s  /  %zu parts",shownName(p.weapon).c_str(),p.parts.size());
     });
+    // The worker owns a copy of the build. Leave presets and rejected requests open.
+    if(g_applying && fromBench && ui::isOpen() && ui::currentMenu()==bench)ui::close();
 }
 int editingSet=-1;
 std::string editingName;
@@ -468,9 +500,11 @@ void open(uint32_t hash,int id=0,int setIndex=-1) {
     auto obj=held(hash);
     resolveArtwork(hash,obj);
     mergeOnDraw=!obj.valid() && !id && setIndex<0;
-    available=heldChoices(hash,obj);editId=id;live=false;
+    available=catalog(hash);editId=id;live=false;
+    bool noCatalog=available.empty();
+    auto query=obj.valid()?inventoryChoices(hash,obj,available):Query::Unavailable;
     draft={hash,shownName(hash),readParts(obj,available),false};
-    previewOnly=available.empty();
+    previewOnly=available.empty() || (noCatalog && query==Query::FittedOnly);
     if(previewOnly)available=archiveChoices(hash);
     if(id && library.count(id))draft=library.at(id);
     editingSet=setIndex;
@@ -521,7 +555,7 @@ void buildBench(ui::Menu& m) {
         });
     }
     if(supported()){
-        m.action("Apply & Inspect","Equip this build. May replace a carried weapon.",[]{apply(draft,true);})
+        m.action("Apply","Equip and close Mango. May replace a carried weapon.",[]{apply(draft,true);})
             .val([]{return g_applying?std::string("Applying..."):util::fmt("%zu selected",draft.parts.size());});
         m.items.back().applyPending=&g_applying;
     }
@@ -674,11 +708,11 @@ void buildList(ui::Menu& m,bool onlyStars){
            .val([p]{return util::fmt("%s%zu parts",p.favorite?"Fav  /  ":"",p.parts.size());});
         art(m.items.back(),p);
     }
-    if(m.items.empty())m.info("No presets yet","Open Modify in Store and save an attachment setup.");
+    if(m.items.empty())m.info("No presets yet","Open Modify and save an attachment setup.");
 }
 void setup() {
     bench=ui::create("Workbench","weapon_workbench");
-    choose=ui::create("Modify in Store","weapon_store");
+    choose=ui::create("Modify","weapon_store");
     saved=ui::create("Accessory Presets","weapon_presets");
     stars=ui::create("Favorite Presets","weapon_favorites");
     multi::page=ui::create("Mod All Weapons","weapon_all");

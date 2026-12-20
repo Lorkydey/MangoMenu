@@ -109,6 +109,7 @@ void buildMenus() {
     mangoPlayer(playerM,weaponsM);
     mangoVehicles(vehicleM,vspawner);
     mangoWeapons(weaponsM);
+    ui::get(weaponsM).link("Weapon Locker",wardrobe::lockerMenuId(),"Store all missing weapons without changing your loadout.");
     const int explore=ui::create("World","mango_world");
     ui::get(explore)
         .link("Time & Weather",timeM,"Day, night, rain and storms.")
@@ -146,7 +147,8 @@ void buildMenus() {
     ui::get(vehicleM).link("Personal Garage",garage,"Delivery, parking and test drives.")
       .link("Driving",drive,"Handling, controls, neon and time trials.");
     auto& vehicleRows=ui::get(vehicleM).items;
-    std::rotate(vehicleRows.begin()+6,vehicleRows.end()-2,vehicleRows.end());
+    const auto modify=std::find_if(vehicleRows.begin(),vehicleRows.end()-2,[](const auto& row){return row.key=="Modify";});
+    if(modify!=vehicleRows.end()-2)std::rotate(modify+1,vehicleRows.end()-2,vehicleRows.end());
     int perf=mangoTarget(vehicleM,"Performance");
     if(perf>=0)ui::get(mangoTarget(drive,"Handling")).link("Performance",perf,"Power, speed, grip and braking.");
     ui::get(loadouts).link("Outfit Studio",studio,"Turn, dress, save and rename.")

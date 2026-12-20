@@ -1176,9 +1176,7 @@ int buildOptions() {
             Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
             ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE);
         })
-        .link("Mod Shop", shop, "Every slot the vehicle you're in has and every part the game lists for it, named: engine, "
-              "brakes, gearbox, body kit, rims, tires, liveries, lights, tints, interior... Full Upgrade, Random Look, Back "
-              "to Stock, and parts no shop sells for it.")
+        .link("Mod Shop", shop, "Customize individual parts or use Full Perf Upgrade in Vehicles to keep your look.")
         .markNew("0.11.1")
         .link("Wheels & Tires", wheels, "Rims and tires, wheel and rim size, width, camber, track width, offset, ride height, "
               "tire grip, sidewall and tread; Bulletproof Tires.")

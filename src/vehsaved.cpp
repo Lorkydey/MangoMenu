@@ -118,13 +118,14 @@ bool capture(const Vehicle& v, Saved* out, std::string* why) {
     if (!fromGame) list = vshop::knownSlots();
     for (uint32_t s : list) {
         const int64_t item = vshop::readSlot(v, s);
-        if (item < 0) continue;            // unknown: not kept
+        if (item < 0 || item==vshop::kNoWheels || s==vshop::kTireRemoval) continue;
         if (item == 0 && !fromGame) continue;  // off the game's list, an empty slot may not be a slot of this car at all
         out->slots.emplace_back(s, uint32_t(item));
     }
     std::vector<vmods::Part> parts;
     if (vmods::inspect(Entity(v), &in) && vmods::parts(in, &parts))
-        for (const vmods::Part& p : parts) out->parts.push_back(p.hash);
+        for (const vmods::Part& p : parts)
+            if (p.hash != vshop::kNoWheels) out->parts.push_back(p.hash);
     if (out->slots.empty() && out->parts.empty() && !out->preset) {
         *why = i18n::tr("its parts can't be read on this game build: only the model is saved");
     }
@@ -196,10 +197,11 @@ void restore(const Vehicle& v, const Saved& s) {
     if (vmods::inspect(Entity(v), &in) && vmods::parts(in, &now)) {
         std::vector<uint32_t> missing;
         for (uint32_t p : s.parts) {
+            if (p==vshop::kNoWheels) continue; // includes favorites saved by older builds
             bool on = false;
             for (const vmods::Part& q : now) on = on || q.hash == p;
             for (const auto& kv : s.slots) on = on || kv.second == p;  // a slot's part: step 2 has it
-            if (!on) missing.push_back(p);
+            if (!on && !vshop::wheelItem(p)) missing.push_back(p);
         }
         if (!missing.empty()) {
             std::vector<uint64_t> defs(missing.size());

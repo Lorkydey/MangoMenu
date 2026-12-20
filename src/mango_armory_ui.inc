@@ -212,11 +212,15 @@ bool drawArmory(Frame& f,double now){
     build.studioTitle=base.studioTitle;build.studioFlags=base.studioFlags;
     build.kit=entry && !entry->similar?"-"+partsKey:"-";
     const auto& drag=benchPointer.drag;
-    const int pose=b.pose();
+    // Current ViceHook keeps one texture handle per build. Orbit angles and
+    // release velocity are separate from the key, even for sub-degree moves.
+    using Live=BOOL(*)(int,const mango_inspect::Motion*,unsigned);
+    static auto live=reinterpret_cast<Live>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"),"mangoInspectLive"));
+    const int pose=live?0:b.pose();
     if(pose!=b.lastPose || build.kit!=b.lastKit){
         b.lastPose=pose;b.lastKit=build.kit;b.motion=now;
     }
-    const bool settled=now-b.motion>.17 && !drag.held;
+    const bool settled=!live && now-b.motion>.17 && !drag.held;
     int id=entry?viewTexture(illustration(build,false,true),pose+(settled?mango_scene::Turn::fine:0)):-1;
     const bool direct=id>=0 && !entry->similar;
     if(id<0)id=viewTexture(illustration(build,false),pose);
@@ -230,7 +234,15 @@ bool drawArmory(Frame& f,double now){
     spec.focus=drag.held || b.panning?.35f:1.f;
     using Inspect=BOOL(*)(int,const mango_inspect::Sheet*,unsigned);
     static auto inspect=reinterpret_cast<Inspect>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"),"mangoInspect"));
-    const bool overlay=id>=0 && inspect && inspect(id,&spec,sizeof spec);
+    mango_inspect::Motion cmd{};
+    cmd.view=spec;cmd.yaw=drag.horizontal;cmd.pitch=drag.vertical;
+    cmd.reset=!drag.turned;cmd.dragging=drag.held;
+    if(drag.held){
+        cmd.x=drag.x;cmd.y=drag.y;cmd.height=benchPointer.raw.height;
+    }else{
+        cmd.vx=drag.vx;cmd.vy=drag.vy;
+    }
+    const bool overlay=id>=0 && (live?live(id,&cmd,sizeof cmd):inspect && inspect(id,&spec,sizeof spec));
     constexpr uint32_t white=0xF5F7F9FF,amber=0xFFC36AFF,muted=0xA7B5C4FF;
     const float center=(1+spec.edge)*.5f;
     if(!overlay){

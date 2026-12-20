@@ -14,7 +14,7 @@ static int opens = 0;
 static std::string opened;
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.20"};
+    return {Status::Newer, "v1.1.0-beta.21"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -163,12 +163,14 @@ void checkCarHack(){
     assert(ui::focused()==&rows.front() && rows.front().key=="Instant Repair");
     assert(rows.front().type==ui::Type::Action && rows.front().fn);
     assert(std::count_if(rows.begin(),rows.end(),[](const auto& r){return r.key=="Instant Repair";})==1);
-    assert(rows.at(1).key=="Spawn Vehicle" && rows.at(1).type==ui::Type::Link);
+    assert(rows.at(1).key=="Full Perf Upgrade" && rows.at(1).type==ui::Type::Action && rows.at(1).fn);
+    assert(std::count_if(rows.begin(),rows.end(),[](const auto& r){return r.key=="Full Perf Upgrade";})==1);
+    assert(rows.at(2).key=="Spawn Vehicle" && rows.at(2).type==ui::Type::Link);
     testCar(0);testRepair();tap(VK_RETURN);assert(testRepair()==0);
     testCar(2);tap(VK_RETURN);assert(testRepair()==31);
-    testCar(0);tap(VK_DOWN);
-    puts("PASS Instant Repair first, unique, no vehicle, repair and wash");
-    const auto& row=rows.at(2);
+    testCar(0);tap(VK_DOWN);tap(VK_RETURN);assert(ui::focused()==&rows.at(1));tap(VK_DOWN);
+    puts("PASS Instant Repair first, repair and wash, Full Perf Upgrade second and safe on foot");
+    const auto& row=rows.at(3);
     assert(row.key=="Car Hack" && row.b==&vnokey::enabled() && !*row.b);
     assert(!row.remember && row.badge==ui::Badge::None);
     const double start=util::now();
@@ -194,7 +196,8 @@ void checkCarHack(){
     vnokey::tick(start+17);assert(testCar(3)==5);
     vnokey::watch(Vehicle{101,0});
     vnokey::tick(start+18);assert(testCar(3)==6);
-    tap(VK_RETURN);tap(VK_UP);tap(VK_UP);testCar(0);
+    tap(VK_RETURN);tap(VK_UP);tap(VK_UP);tap(VK_UP);testCar(0);
+    assert(ui::focused()==&rows.front());
     puts("PASS Car Hack entry, driver, retries, passenger, deleted vehicles, spawns, OFF and reload");
 }
 void checkLayout(){
@@ -233,37 +236,65 @@ void checkLayout(){
     puts("PASS layout move, zoom, cancel, save/reload, docks, edge scrolling, reset, F11");
 }
 extern "C" __declspec(dllimport) uint32_t testStore(unsigned op,uint64_t value);
+extern "C" __declspec(dllimport) uint32_t testRim(unsigned op,uint32_t value);
+extern "C" __declspec(dllimport) uint32_t testPerf(unsigned op,uint32_t slot,uint32_t value);
 static ui::Item byName(const std::string& key) {
     for(const auto& row:ui::get(ui::currentMenu()).items)if(row.key==key)return row;
     puts(key.c_str());assert(false);return {};
 }
 extern "C" __declspec(dllimport) unsigned testCloset(int);
+extern "C" __declspec(dllimport) int testPurchase(const uint64_t*,const uint32_t*,int,uint32_t*);
+extern "C" __declspec(dllimport) int testShop(int,int);
+namespace wallet {
+int addItemsTo(const Ped& who,const uint64_t parent[2],const uint32_t* items,int count,uint32_t* slots){
+    assert(who==game::me());
+    return testPurchase(parent,items,count,slots);
+}
+}
+namespace jobs { void runNext(); }
 static void checkUnlocks(){
+    // Exercise the same slot parser the live transaction uses.
+    using wallet::purchases::destination;
+    constexpr size_t stride=wallet::purchases::entrySize;
+    uint8_t rows[3*stride]{};
+    const uint64_t parent[]={0x1122334455667788ull,0x9988776655443322ull};
+    const uint64_t swapped[]={0x5566778811223344ull,0x5544332299887766ull};
+    auto offer=[&](size_t i,const uint64_t* owner,uint32_t slot,int64_t remaining){
+        auto row=rows+i*stride;
+        std::memcpy(row,owner,16);std::memcpy(row+0x30,&slot,4);std::memcpy(row+0x20,&remaining,8);
+    };
+    uint32_t slot=0;
+    offer(0,parent,7,1);rows[15]^=1; // same low GUID, other character
+    offer(1,swapped,12,0);
+    assert(!destination(parent,rows,2,3,slot) && !slot);
+    offer(1,swapped,12,10);
+    assert(destination(parent,rows,2,3,slot)==rows+stride && slot==12);
+    offer(2,parent,12,1);
+    assert(!destination(parent,rows,3,3,slot) && !slot);
+    offer(1,parent,12,4);
+    assert(destination(parent,rows,3,3,slot) && slot==12);
+    offer(2,parent,13,1);
+    assert(!destination(parent,rows,3,3,slot) && !slot);
+    assert(!destination(parent,rows,2,1,slot) && !slot);
+    puts("PASS storage destinations, both GUID layouts, full, wrong owner and ambiguous slots");
     using Queue=wardrobe::closet::Queue;
-    using Result=Queue::Result;
     Queue q;
     std::set<uint32_t> stored={10};
     std::vector<uint32_t> pending={10,0,20,20};
     for(uint32_t i=21;i<65;++i)pending.push_back(i);
-    q.start(pending,stored);
-    assert(q.pending.size()==45 && q.running);
-    auto persist=[&](uint32_t id){
-        if(id!=22)assert(stored.insert(id).second); // reports done, never arrives
-        return true;
-    };
-    auto same=[]{return true;};
-    assert(q.step(same,persist)==Result::Next && q.cursor==16 && !q.confirmed);
-    q.verify(stored);assert(q.confirmed==15);
-    q.cancel=true;
-    assert(q.step(same,persist)==Result::Cancelled && q.cursor==16);
-    q.start(pending,stored);
-    assert(q.pending.size()==30);
-    assert(q.step([]{return false;},persist)==Result::Changed && !q.cursor);
-    assert(q.step(same,[](uint32_t){return false;})==Result::Unavailable && !q.cursor);
-    while(q.step(same,persist)==Result::Next)q.verify(stored);
-    q.verify(stored);
+    q.start(pending,stored,1);
+    assert(q.pending.size()==45 && !q.done());
+    for(auto id:q.next())if(id!=22)assert(stored.insert(id).second);
+    q.advance();assert(q.cursor==16 && !q.confirmed);
+    q.verify(stored,uint32_t(stored.size()));assert(q.confirmed==15);
+    q.start(pending,stored,uint32_t(stored.size()));
+    assert(q.pending.size()==30 && q.next().front()==22);
+    while(!q.done()){
+        for(auto id:q.next())if(id!=22)assert(stored.insert(id).second);
+        q.advance();q.verify(stored,uint32_t(stored.size()));
+    }
     assert(q.confirmed==29 && !stored.count(22));
-    q.start(pending,stored);
+    q.start(pending,stored,uint32_t(stored.size()));
     assert(q.pending.size()==1 && q.pending.front()==22);
     puts("PASS wardrobe batching, duplicates, cancellation, ownership readback and retry");
 
@@ -327,6 +358,106 @@ static void checkUnlocks(){
     byName("Reset Mango Access").fn();assert(!flags("jason") && flags("lucia")==4);
     ui::pop();testCloset(-1);
     assert(util::writeFile(path,"# offline fixture\n"));
+    // Exercise the real Unlock All worker, not just the queue. The simulated
+    // transaction only writes a record under the exact container it receives.
+    auto tickWorker=[](){
+        wardrobe::tick(t);
+        assert(jobs::queued()==1);
+        jobs::runNext();
+        assert(!jobs::busy());
+    };
+    auto openLocker=[](){
+        auto link=byName("Weapon Locker");
+        assert(link.target>=0);
+        if(link.fn)link.fn();
+        ui::push(link.target);
+    };
+    auto rowExists=[](const char* k){
+        const auto& rows=ui::get(ui::currentMenu()).items;
+        return std::any_of(rows.begin(),rows.end(),[&](const ui::Item& row){return row.key==k;});
+    };
+    for(int behavior:{2,3,1,4,5}){
+        testShop(0,0);testShop(1,behavior);testCloset(1);
+        open();assert(byName("Weapon Locker").value()=="1 / 5");
+        openLocker();
+        assert(byName("Store All Weapons").value()=="4 missing");
+        byName("Store All Weapons").fn();
+        tickWorker();
+        const int added=(behavior==2 || behavior==3)?0:behavior==1?3:4;
+        assert(testShop(3,0)==added && !testShop(2,0) && !testCloset(-2));
+        assert(testShop(4,0)==(behavior==4?2:1));
+        assert(byName("Weapons owned").value()==std::to_string(1+added)+" / 5");
+        if(added<4){
+            if(behavior!=3)assert(std::stoi(byName("Not confirmed").value())==4-added);
+            testShop(1,0);byName("Store All Weapons").fn();tickWorker();
+        }
+        assert(!rowExists("Store All Weapons") && byName("Weapons owned").value()=="5 / 5");
+        assert(testShop(3,0)==4 && testShop(2,0)==0);
+        ui::pop();ui::pop();
+    }
+    puts("PASS locker only, ignored commit, unsupported service, partial refusal, busy, delayed, resume");
+    testShop(0,0);testShop(5,1);testCloset(0);open();
+    assert(byName("Weapon Locker").value()=="Unavailable");
+    openLocker();
+    assert(rowExists("Locker unavailable") && !rowExists("Store All Weapons"));
+    ui::pop();
+    byName("Unlock All").fn();tickWorker();
+    assert(testShop(2,0)==16 && !testShop(3,0));
+    byName("Stop").fn();tickWorker();ui::pop();
+    testShop(0,0);testCloset(1);open();
+    *byName("Scope").i=5;ui::refresh();
+    assert(byName("Unlock Selection").value()=="4 missing");
+    byName("Unlock Selection").fn();tickWorker();
+    assert(testShop(3,0)==4 && testShop(2,0)==0 && !flags("jason"));
+    ui::pop();
+    testShop(0,0);open();
+    *byName("Scope").i=6;ui::refresh();
+    byName("Unlock Selection").fn();tickWorker();
+    assert(testShop(3,0)==0 && testShop(2,0)==16 && flags("jason")==15);
+    byName("Stop").fn();tickWorker();ui::pop();
+    puts("PASS independent weapons and cosmetics selections, missing locker leaves wardrobe available");
+    testShop(0,0);testCloset(1);open();byName("Unlock All").fn();
+    testCloset(0);tickWorker();
+    assert(!testShop(4,0) && !testCloset(-2));ui::pop();
+    testCloset(1);open();byName("Unlock All").fn();tickWorker();tickWorker();
+    assert(testShop(3,0)==4 && testShop(2,0)==16);
+    assert(byName("Confirmed").value()=="20");
+    byName("Stop").fn();tickWorker();
+    assert(testShop(4,0)==2 && byName("Last run").value()=="+16 pieces / +4 weapons");
+    ui::pop();
+    puts("PASS missing locker, stale protagonist and cancellation between wardrobe batches");
+    for(int male:{1,0}){
+        testCloset(male);
+        open();
+        const auto before=testShop(2,0)+testShop(3,0);
+        const auto requested=std::stoi(byName("Unlock All").value());
+        assert(requested>2400);
+        const auto original=testStore(6,0);
+        testShop(1,5);
+        byName("Unlock All").fn();
+        unsigned guard=0;
+        while(rowExists("Requests")){
+            tickWorker();
+            assert(++guard<600);
+        }
+        assert(testShop(2,0)+testShop(3,0)==before+requested);
+        assert(testShop(3,0)==4 && byName("Weapon Locker").value()=="5 / 5");
+        assert(!rowExists("Unlock All") && !rowExists("Not confirmed"));
+        assert(testStore(6,0)==original && !testCloset(-2));
+        assert(rowExists("Already available") && flags(male?"jason":"lucia")==15);
+        auto studio=byName("Outfit Studio");studio.fn();ui::push(studio.target);
+        assert(rowExists("Wearing Now") && rowExists("Clothing") && rowExists("Accessories"));
+        auto tattoo=byName("Tattoos");tattoo.fn();ui::push(tattoo.target);
+        int ownedInk=0;
+        for(auto& row:ui::get(ui::currentMenu()).items)if(row.value && row.value()=="Owned")++ownedInk;
+        printf("PASS %s Unlock All %d new pieces, %d weapons, %d stored tattoos, %u batches\n",
+               male?"Jason":"Lucia",testShop(2,0),testShop(3,0),ownedInk,guard);
+        assert(ownedInk>0);
+        ui::pop();ui::pop();ui::pop();
+        open();assert(!rowExists("Unlock All"));ui::pop();
+    }
+    testShop(0,0);testCloset(-1);
+    assert(util::writeFile(path,"# offline fixture\n"));
     puts("PASS Unlock All UI, missing wardrobe, character isolation, tattoo access, persistence and stop without equipping");
 }
 static void checkModAll(int weaponsPage){
@@ -382,7 +513,7 @@ static void checkModAll(int weaponsPage){
     // Workbench path. Applying a strict match removes extra parts only on
     // complete targets. A newly carried gun must be drawn before Auto-Fit.
     testStore(3,15);
-    ui::push(mangoTarget(weaponsPage,"Modify in Store"));
+    ui::push(mangoTarget(weaponsPage,"Modify"));
     byName("Equipped Weapon").fn();
     auto copy=byName("Copy to All");copy.fn();ui::push(copy.target);
     assert(byName("Copy From").opts.front()=="Workbench");
@@ -478,7 +609,6 @@ static void checkModAll(int weaponsPage){
     assert(util::writeFile(ini,"# offline fixture\n"));
     puts("PASS Mod All cancellation, ambiguous names, disappeared target, timeout and character change");
 }
-namespace jobs { void runNext(); }
 // The offline executable links this grant in place of the real inventory
 // request. All carry, draw, native attachment and UI paths stay intact.
 namespace vspawn {
@@ -487,8 +617,59 @@ bool giveItemRaw(const Ped& p,uint32_t weapon,uint64_t count,uint64_t reason,uin
     return testStore(21,weapon)!=0;
 }
 }
+// Only the held rifle's base accepts the replacement optic. The inventory
+// must still equip the newly owned child before it appears as fitted.
+namespace wallet {
+static constexpr uint32_t opticItem=0xC46E2FAEu,opticSlot=0xA801CF6Du;
+static constexpr uint64_t baseGuid[]={335,0xabcdef0123456789ull};
+int slotOwners(const Ped& who,uint32_t item,uint32_t slot,SlotOwner* out,int max){
+    const auto mode=testStore(34,0);
+    if(!mode)return -1;
+    assert(who==game::me() && out && max>0);
+    if(item!=opticItem || (slot && slot!=opticSlot))return 0;
+    out[0]={{baseGuid[0],baseGuid[1]},opticSlot,mode==9?0:1};
+    return 1;
+}
+int addItemTo(const Ped& who,uint32_t item,const uint64_t parent[2],uint32_t slot,int* offered){
+    if(offered)*offered=0;
+    const auto mode=testStore(34,0);
+    if(!mode)return -3;
+    assert(who==game::me() && parent && parent[0]==baseGuid[0] && parent[1]==baseGuid[1]);
+    assert(item==opticItem && slot==opticSlot);
+    if(offered)*offered=1;
+    if(testStore(30,item))return 0;
+    return mode==9?6:5;
+}
+int addItemAt(const Ped& who,uint32_t item,const uint64_t parent[2],uint32_t slot,int quantity){
+    if(!testStore(34,0))return -3;
+    assert(who==game::me() && parent && parent[0]==baseGuid[0] && parent[1]==baseGuid[1]);
+    assert(item==opticItem && slot==opticSlot && quantity==1);
+    return testStore(35,item)?0:1;
+}
+}
 static void checkStore(int garage,int weapons) {
-    auto drain=[](){assert(jobs::queued()==1);jobs::runNext();assert(!jobs::busy());};
+    for(auto key:{"Full Upgrade","Full Perf Upgrade"}){
+        std::string page="vehicle_shop_advanced",row=key,title="Advanced";
+        keybinds::migrateShortcut(page,row,&title);
+        assert(page==ui::pageName(garage) && row=="Full Perf Upgrade" && title=="Vehicles");
+    }
+    {
+        std::string page="weapons",row="Modify in Store";
+        keybinds::migrateShortcut(page,row);
+        assert(page==ui::pageName(weapons) && row=="Modify");
+        assert(ui::get(mangoTarget(weapons,row.c_str())).title=="Modify");
+    }
+    auto drain=[](){
+        const int menu=ui::currentMenu();
+        const bool manual=ui::get(menu).image=="weapon_workbench";
+        assert(ui::isOpen()==!manual && jobs::queued()==1);
+        jobs::runNext();
+        assert(!jobs::busy() && ui::isOpen()==!manual);
+        if(manual){
+            tap(VK_F11);
+            assert(ui::isOpen() && ui::currentMenu()==menu);
+        }
+    };
     auto clickApply=[](){
         testPoint(1635,62,0,2);step();testPoint(1635,62,0,0);step();
     };
@@ -500,11 +681,11 @@ static void checkStore(int garage,int weapons) {
          "preset.7=63701876|0|Test refusal|00000002,00000004\npreset.8=63701876|0|Incompatible|ABCD1234\n"
          "preset.9=63701876|1|Duplicate|00000001,00000001\n"));
     testStore(1,0x63701876);
-    ui::push(mangoTarget(weapons,"Modify in Store"));
+    ui::push(mangoTarget(weapons,"Modify"));
     byName("Equipped Weapon").fn();
     byName("Suppressor").fn();
     byName("Optic").fn();
-    assert(byName("Apply & Inspect").studioFlags==3 && !testStore(0,0));
+    assert(byName("Apply").studioFlags==3 && !testStore(0,0));
     capture(L"Workbench");
     assert(byName("Suppressor").onRight);
     byName("Suppressor").onRight();assert(ui::textInputActive());
@@ -512,12 +693,13 @@ static void checkStore(int garage,int weapons) {
     testPoint(900,510,0,2);step();testPoint(1635,62,0,0);step();
     testPoint(1635,62,0,2);step();testPoint(900,510,0,0);step();
     assert(!jobs::busy() && !testStore(0,0)); // neither drag can equip a gun
-    clickApply();clickApply();drain();
+    clickApply();assert(!ui::isOpen());clickApply();drain();
     assert(testStore(0,0)==3 && !testStore(22,0));
     testStore(9,0);
     tap(VK_UP);tap(VK_UP); // wrap to Tools, then Apply
-    assert(ui::focused()->applyPending);tap(VK_RETURN);drain();
+    assert(ui::focused()->applyPending);tap(VK_RETURN);assert(!ui::isOpen());drain();
     assert(testStore(0,0)==3);
+    puts("PASS mouse and keyboard Apply close Mango, finish fitting and reopen on F11");
     auto inspect=byName("Live Inspect");assert(inspect.b && !*inspect.b);
     *inspect.b=true;inspect.fn();assert(*inspect.b);
     byName("Optic").fn();assert(testStore(0,0)==1);
@@ -526,7 +708,7 @@ static void checkStore(int garage,int weapons) {
     *inspect.b=false;inspect.fn();
     byName("Add to Favorites").fn();assert(ui::textInputActive());
     tap(VK_RETURN);assert(!ui::textInputActive());
-    byName("Clear Selection").fn();byName("Apply & Inspect").fn();drain();
+    byName("Clear Selection").fn();byName("Apply").fn();drain();
     assert(testStore(0,0)==0);
     ui::pop();ui::pop();
     ui::push(mangoTarget(weapons,"Favorite Presets"));
@@ -543,35 +725,35 @@ static void checkStore(int garage,int weapons) {
     byName(star.key).onRight();byName("Delete Preset").fn();
     assert(ui::get(ui::currentMenu()).items.size()==2);ui::pop();
     testStore(1,0x63701876);testStore(15,1);
-    ui::push(mangoTarget(weapons,"Modify in Store"));byName("Equipped Weapon").fn();
+    ui::push(mangoTarget(weapons,"Modify"));byName("Equipped Weapon").fn();
     auto barrel=ui::get(ui::currentMenu()).items.front();
     assert(barrel.partChoice==0x5BEE4058 && barrel.browse);
     barrel.browse(1);assert(byName("Barrel 02").kit=="02ABC062");
     byName("Barrel 02").fn();byName("Suppressor 06").fn();
     auto dot=byName("Red dot 01");dot.fn();dot.browse(1);
     assert(byName("Holo 04").kit=="02ABC0627DDBD62F5C42CB37");
-    assert(byName("Apply & Inspect").kit=="02ABC0627DDBD62F9113FF9A");
+    assert(byName("Apply").kit=="02ABC0627DDBD62F9113FF9A");
     for(int k=0;k<12 && ui::focused()->partChoice!=0x669A40E5;++k)tap(VK_DOWN);
     assert(ui::focused()->partChoice==0x669A40E5 && !testStore(0,0));
     capture(L"Workbench3D");
     assert(testWorkshop(0)==1 && testWorkshop(2)==100);
     if(_wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(1)==0x1301CC6F);
-    tap(VK_SPACE);assert(ui::focused()->key=="Apply & Inspect");
+    tap(VK_SPACE);assert(ui::focused()->key=="Apply");
     capture(L"WorkbenchTools");
     tap(VK_SPACE);assert(ui::focused()->partChoice==0x669A40E5);
     const auto initialWrites=testStore(11,0);
     tap(VK_RETURN);tap(VK_DOWN); // Optic > Holo 04
     capture(L"WorkbenchOptions");
     auto holoView=testWorkshop(4);
-    assert(byName("Apply & Inspect").kit=="02ABC0627DDBD62F9113FF9A");
+    assert(byName("Apply").kit=="02ABC0627DDBD62F9113FF9A");
     testPoint(180,240,0,2);step();testPoint(180,240,0,0);step();
     step();step();step();
     assert(testWorkshop(4)==holoView && testStore(11,0)==initialWrites);
     tap(VK_BACK);step();step();step();
     if(_wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(4)!=holoView);
-    assert(byName("Apply & Inspect").kit=="02ABC0627DDBD62F9113FF9A");
+    assert(byName("Apply").kit=="02ABC0627DDBD62F9113FF9A");
     tap(VK_RIGHT);tap(VK_RETURN); // quick preview and stage
-    assert(byName("Apply & Inspect").kit=="02ABC0627DDBD62F5C42CB37");
+    assert(byName("Apply").kit=="02ABC0627DDBD62F5C42CB37");
     assert(testStore(11,0)==initialWrites);
     auto rapid=[](DWORD key){
         for(int i=0;i<2;++i){
@@ -582,14 +764,15 @@ static void checkStore(int garage,int weapons) {
     };
     rapid(VK_UP);assert(ui::focused()->partChoice==0x4EB1A5DF);
     tap(VK_RETURN);rapid(VK_UP);tap(VK_RETURN); // Barrel 02 -> None
-    assert(byName("Apply & Inspect").kit=="7DDBD62F5C42CB37");
+    assert(byName("Apply").kit=="7DDBD62F5C42CB37");
     testPoint(900,510,WHEEL_DELTA*2,0);step();assert(testWorkshop(2)>100);
     tap(VK_NEXT);capture(L"WorkbenchZoom");assert(testWorkshop(2)==126);
     testPoint(900,510,-WHEEL_DELTA*4,0);step();step();assert(testWorkshop(2)<100);
     testPoint(900,510,0,2);step();testPoint(1110,533,0,2);step();
-    auto during=testWorkshop(4);
-    testPoint(1110,533,0,0);step();assert(testWorkshop(4)!=during);
-    tap(VK_TAB);assert(testWorkshop(2)==100);
+    const int handle=testWorkshop(4),during=testWorkshop(7);
+    testPoint(1110,533,0,0);step();
+    assert(testWorkshop(4)==handle && testWorkshop(7)!=during && testWorkshop(8)>0);
+    tap(VK_TAB);assert(testWorkshop(2)==100 && !testWorkshop(7) && !testWorkshop(8));
     testPoint(800,410,0,3);step();testPoint(948,518,0,3);step();
     testPoint(948,518,0,0);step();step();
     assert(testWorkshop(5)>65 && testWorkshop(6)>90);
@@ -621,7 +804,7 @@ static void checkStore(int garage,int weapons) {
     byName("Duke 556").fn();
     auto& preview=ui::get(ui::currentMenu());
     assert(preview.title.find("Check on equip")!=std::string::npos);
-    assert(byName("Apply & Inspect").applyPending);
+    assert(byName("Apply").applyPending);
     for(const auto& row:preview.items)assert(row.key!="Live Inspect");
     assert(preview.items.front().partChoice);
     auto inspectPart=preview.items.front().fn;
@@ -632,7 +815,7 @@ static void checkStore(int garage,int weapons) {
     byName("Reset preview").fn();
     assert(byName("Reset preview").kit.empty());
     testStore(1,0x298D4E30);byName("Refresh from game").fn();
-    assert(byName("Apply & Inspect").kit.empty());
+    assert(byName("Apply").kit.empty());
     assert(testStore(11,0)==writesBefore);
     puts("PASS archive-only weapon inspection and live compatibility refresh");
     ui::pop();
@@ -662,9 +845,9 @@ static void checkStore(int garage,int weapons) {
     choosePart(scope);tap(VK_RETURN);
     choosePart(handguard); // click directly on Apply from the preview
     assert(!testStore(11,0) && !testStore(22,0));
-    clickApply();assert(*byName("Apply & Inspect").applyPending);
+    clickApply();assert(*byName("Apply").applyPending);
     clickApply();assert(jobs::queued()==1);drain();
-    assert(!*byName("Apply & Inspect").applyPending);
+    assert(!*byName("Apply").applyPending);
     assert(testStore(6,0)==rifle && testStore(22,0)==1 && testStore(7,0)==2);
     assert(testStore(16,scopeMod) && testStore(16,guardMod) && !testStore(16,barrelMod));
     assert(testStore(11,0)==4 && byName("Live Inspect").b);
@@ -690,7 +873,7 @@ static void checkStore(int garage,int weapons) {
     for(int mode:{3,4,0}){
         testStore(3,1);testStore(15,1);testStore(19,mode);testStore(25,1);
         if(!mode)testStore(23,100);
-        if(mode==4)testStore(18,1);
+        if(mode==4){testStore(29,0xC0000002u);testStore(18,1);}
         byName("Duke 556").fn();
         choosePart(scope10);tap(VK_RETURN);choosePart(handguard);clickApply();drain();
         assert(testStore(6,0)==rifle && testStore(22,0)==1);
@@ -698,13 +881,54 @@ static void checkStore(int garage,int weapons) {
         assert(testStore(11,0)==(mode==4?4:2) && byName("Live Inspect").b);
         ui::pop();
         byName("Equipped Weapon").fn();
-        assert(byName("Apply & Inspect").kit.find("B305AFAD")!=std::string::npos);
-        assert(byName("Apply & Inspect").kit.find("D153FD0F")!=std::string::npos);
-        byName("Clear Selection").fn();byName("Apply & Inspect").fn();drain();
+        assert(byName("Apply").kit.find("B305AFAD")!=std::string::npos);
+        assert(byName("Apply").kit.find("D153FD0F")!=std::string::npos);
+        byName("Clear Selection").fn();byName("Apply").fn();drain();
         assert(!testStore(16,scope10Mod) && !testStore(16,guardMod));
         ui::pop();
     }
     puts("PASS Apply with missing, empty and partial catalog via held inventory, re-open and clear");
+    for(uint32_t invalid:{0u,0xFFFFFFFFu}){
+        testStore(3,17);testStore(15,1);testStore(19,3);testStore(25,1);testStore(29,invalid);
+        byName("Duke 556").fn();choosePart(scope10);clickApply();drain();
+        assert(!testStore(27,0) && !testStore(11,0) && !testStore(22,0));
+        ui::pop();
+    }
+    puts("PASS both signed story inventory IDs accepted and 0/-1 rejected before touching parts");
+    // Both discovery APIs are empty. Only the exact held gun's inventory
+    // tree can authorize a replacement, and an owned optic may be inactive.
+    for(unsigned mode:{4u,5u,6u,7u,8u,9u}){
+        const bool noGuid=mode==7 || mode==8;
+        const bool blocked=mode==6 || mode==8; // Stash or two possible carried copies.
+        const bool success=mode==4 || mode==7 || mode==9;
+        testStore(3,17);testStore(15,1);testStore(19,3);testStore(25,mode);
+        testStore(29,mode==5?0xC0000002u:0xC0000003u);
+        testStore(5,4);
+        assert(testStore(31,scopeMod) && !testStore(31,scope10Mod));
+        byName("Duke 556").fn();choosePart(scope10);
+        assert(!testStore(32,0) && !testStore(33,0) && !testStore(36,0));
+        clickApply();drain();
+        assert(testStore(6,0)==rifle);
+        if(noGuid)assert(testStore(37,0)); // Found the locker through the character's wardrobe.
+        else assert(testStore(27,0));
+        assert(!testStore(11,0) && !testStore(22,0)); // No object mutation or extra gun.
+        assert(testStore(32,0)==(blocked?0u:1u));
+        assert((testStore(33,0)>0)==!blocked);
+        assert(testStore(36,0)==(mode==9?1u:0u));
+        assert(bool(testStore(31,scope10Mod))==success && bool(testStore(31,scopeMod))==!success);
+        if(success){
+            // Repeat the same Apply after the new optic is owned and equipped.
+            const auto equips=testStore(33,0);
+            assert(byName("Apply").kit.find("B305AFAD")!=std::string::npos);
+            byName("Apply").fn();drain();
+            assert(testStore(31,scope10Mod) && !testStore(31,scopeMod));
+            assert(testStore(32,0)==1 && testStore(33,0)==equips);
+            assert(testStore(36,0)==(mode==9?1u:0u));
+            assert(!testStore(11,0) && !testStore(22,0));
+        }
+        ui::pop();
+    }
+    puts("PASS held weapon replacement, refusal, stash, missing GUID, duplicate guns, occupied slot and repeat Apply");
     testStore(3,17);testStore(15,1);testStore(19,3);testStore(25,1);
     testStore(28,barrelMod);testStore(28,scopeMod);
     byName("Duke 556").fn();choosePart(scope10);clickApply();drain();
@@ -737,6 +961,21 @@ static void checkStore(int garage,int weapons) {
     }
     puts("PASS carried gun reused, blocked draw, invalid list and character change leave components untouched");
     ui::pop();
+    // A fitted factory optic is not the list of compatible upgrades.
+    // Inventory slots may still authorize its replacement. A second,
+    // unsupported part must stop the entire request before the first add.
+    testStore(3,17);testStore(15,1);testStore(19,3);testStore(25,4);
+    testStore(5,4);testStore(28,scopeMod);
+    assert(util::writeFile(ini,"preset.1=298D4E30|0|New optic|C46E2FAE\n"
+                               "preset.2=298D4E30|0|Mixed slots|C46E2FAE,4482F9B0\n"));
+    ui::push(mangoTarget(weapons,"Accessory Presets"));
+    byName("Mixed slots").fn();drain();
+    assert(testStore(31,scopeMod) && !testStore(32,0) && !testStore(33,0));
+    byName("New optic").fn();drain();
+    assert(testStore(31,scope10Mod) && testStore(32,0)==1 && testStore(33,0)==1);
+    assert(!testStore(11,0) && !testStore(22,0));
+    ui::pop();
+    puts("PASS fitted-only inventory discovery and preflight before any part grant");
     testStore(3,1);testStore(15,1);testStore(19,3);testStore(25,1);
     // Migrate only unambiguous old preview IDs. A pistol barrel cannot
     // authorize a rifle grant, even when the item catalog isn't available.
@@ -859,6 +1098,116 @@ static void checkStore(int garage,int weapons) {
     vshop::studio(view,key,{{0x8CB81681,1},{0x75139CD6,1},{0x975AC445,1}});
     assert(view.studioFlags==7 && view.studioDemo && view.mangoImage=="cars/emerus");
     const int bay=vshop::wheelsMenu();
+    {
+        constexpr uint32_t rim=0x975AC445u,factory=0x9377C44Bu,stock=0x143472DBu,kit=0x008DAB45u;
+        constexpr uint32_t dinka=0xFC2E2BCAu,multi=0x1864F386u;
+        const Vehicle car{100,0};
+        const auto initial=persisted();
+        assert(util::joaat("no_wheels")==vshop::kNoWheels);
+        testRim(0,1);
+        vmods::simReset(true,1);vshop::forgetCar();
+        vmods::simSlot(0xFDB508CBu,{0x100u});
+        vmods::simSlot(rim,{stock,stock,0,UINT32_MAX,rim,0x0236E661u,vshop::kNoWheels,
+                            0x94B4B4BCu,0x74B1193Bu,0x1234FACEu});
+        vmods::simSlot(factory,{});
+        vmods::simSlot(vshop::kTireRemoval,{vshop::kNoWheels});
+        for(auto item:{stock,kit,kit,0x0236E661u,vshop::kNoWheels})vmods::simCatalogItem(item,rim);
+        vmods::simCatalogItem(0x1771567Au,factory);
+        auto installed=[]{return testRim(1,0);};
+        auto clock=std::max(util::now(),t)+1.;
+        auto frame=[&](double dt){clock+=dt;vshop::tick(clock);};
+        auto hover=[&]{frame(.01);frame(.15);};
+        auto leaveRims=[&]{ui::pop();frame(.01);ui::pop();frame(.01);};
+        auto openRims=[&]{
+            enterCategory("Wheels & Tires");
+            assert(hasRow("Rims") && hasRow("Factory Rims") && !hasRow("Tire Removal"));
+            enterCategory("Rims");
+            assert(!hasRow("Remove") && !hasRow("Every Part in the Game"));
+            const auto& rows=ui::get(ui::currentMenu()).items;
+            assert(rows.size()==4 && rows[0].partChoice==stock && rows[1].partChoice==kit);
+            assert(rows[2].partChoice==dinka && rows[3].partChoice==multi);
+            for(const auto& row:rows)assert(row.partSlot==rim && row.candidate && row.key.find('~')==std::string::npos);
+        };
+        openRims();
+        assert(ui::focused()->partChoice==stock);
+        hover();assert(!testRim(3,0));
+        tap(VK_RIGHT);hover();assert(installed()==kit);
+        tap(VK_RIGHT);hover();assert(installed()==dinka);
+        tap(VK_LEFT);hover();assert(installed()==kit);
+        leaveRims();assert(installed()==stock && persisted()==initial);
+        assert(!testRim(2,0) && testStore(13,0)==0x100);
+        puts("PASS rim kit and model choices, deduplication, labels, arrows and cancel");
+        openRims();testRim(4,3);
+        tap(VK_RIGHT);hover();assert(installed()==stock);
+        leaveRims();assert(testRim(10,0) && installed()==kit);
+        frame(.65);frame(.35);assert(installed()==stock && persisted()==initial);
+        openRims();testRim(4,2);
+        tap(VK_RIGHT);hover();frame(.02);assert(installed()==stock);
+        leaveRims();frame(.55);
+        openRims();tap(VK_RIGHT);hover();testRim(5,multi);
+        leaveRims();frame(.55);assert(installed()==multi && persisted()==initial);
+        testRim(5,stock);
+        for(auto mode:{1,2}){
+            testRim(4,mode);vshop::fit(car,rim,dinka,true);frame(.55);frame(.55);
+            assert(installed()==stock && persisted()==initial);
+        }
+        auto fits=testRim(3,0);
+        for(auto bad:{0u,UINT32_MAX,rim,vshop::kNoWheels,0x0236E661u,0x1234FACEu,0x74B1193Bu})
+            vshop::fit(car,rim,bad,true);
+        vshop::fit(car,vshop::kTireRemoval,vshop::kNoWheels,false);
+        vshop::fit(car,0xFDB508CBu,vshop::kNoWheels,false);
+        vshop::fit(car,0xFDB508CBu,kit,false);
+        assert(vshop::wheelItem(kit) && vshop::wheelItem(vshop::kNoWheels) && !vshop::wheelItem(0x100u));
+        testRim(5,rim);vshop::fit(car,rim,kit,false);
+        testRim(5,stock);frame(.6);
+        assert(fits==testRim(3,0) && !testRim(2,0) && persisted()==initial);
+        assert(testStore(13,0)==0x100 && testRim(9,0)==stock);
+        puts("PASS rim refusal, destructive refusal, late write, external edit and invalid favorites");
+        ui::push(byName("Advanced").target);
+        enterCategory("Wheels & Tires");
+        assert(!hasRow("Tire Removal"));
+        enterCategory("Factory Rims");
+        assert(!hasRow("Remove") && ui::get(ui::currentMenu()).items.size()==2);
+        for(auto& row:ui::get(ui::currentMenu()).items)assert(row.partSlot==factory);
+        ui::pop();enterCategory("Rims");
+        assert(!hasRow("Remove") && !hasRow("Every Part in the Game"));
+        ui::pop();ui::pop();ui::pop();
+        openRims();tap(VK_RIGHT);hover();tap(VK_RETURN);
+        leaveRims();frame(.6);assert(installed()==kit);
+        assert(persisted().find("975AC445:8DAB45")!=std::string::npos);
+        byName("Back to Stock").fn();frame(.6);
+        assert(installed()==stock && !testRim(2,0));
+        testRim(5,0);
+        ui::push(bay);enterCategory("Rims");
+        hover();assert(!installed());
+        byName("Race Rims").fn();leaveRims();frame(.6);
+        assert(installed()==stock && !testRim(2,0));
+        testRim(5,vshop::kNoWheels);ui::push(bay);enterCategory("Rims");hover();
+        assert(installed()==vshop::kNoWheels && !hasRow("Wheel 38"));
+        byName("Race Rims").fn();leaveRims();frame(.6);
+        assert(installed()==stock && !testRim(2,0));
+        puts("PASS rim advanced guards, confirmed favorite, stock and empty slot repair");
+        vmods::simReset(true,2);vshop::forgetCar();
+        vmods::simSlot(rim,{vshop::kNoWheels});
+        testStore(2,util::modelKey("sanchez"));testRim(5,0x6E1DFE0Fu);
+        ui::push(bay);enterCategory("Rims");
+        assert(ui::get(ui::currentMenu()).items.size()==3 && hasRow("Spoke Off-Road Rims"));
+        assert(!hasRow("Race Rims"));leaveRims();
+        testStore(2,util::modelKey("banshee"));testRim(5,stock);
+        ui::push(bay);enterCategory("Rims");
+        assert(ui::get(ui::currentMenu()).items.size()==1 && ui::focused()->type==ui::Type::Info);
+        fits=testRim(3,0);tap(VK_RIGHT);tap(VK_RETURN);hover();leaveRims();
+        assert(installed()==stock && testRim(3,0)==fits && !testRim(2,0));
+        testRim(5,0x1234FACEu);vshop::fit(car,rim,stock,false);frame(.6);
+        assert(installed()==stock);
+        byName("Back to Stock").fn();frame(.6);
+        assert(installed()==0x1234FACEu && !testRim(2,0));
+        testRim(5,stock);
+        puts("PASS rim model switch, Sanchez fallback and read-only no_wheels slot");
+        testStore(2,key);vmods::simReset(true,1);vshop::forgetCar();
+        vmods::simSlot(0xFDB508CBu,{0x100u});vmods::simSlot(rim,{stock});vmods::simSlot(factory,{});
+        ui::refresh();
+    }
     auto old=ui::get(bay).rebuild;
     ui::get(bay).rebuild=[](ui::Menu& m){
         m.action("Stock","",[]{});
@@ -900,7 +1249,74 @@ static void checkStore(int garage,int weapons) {
     ui::refresh();assert(builds()==1);
     remove=ui::get(ui::currentMenu()).items.back().onRight;remove();
     assert(persisted().empty());
-    ui::pop();testCar(0);testStore(2,0);
+    testRim(0,0);vmods::simReset(false,0);vshop::forgetCar();
+    ui::pop();
+    {
+        constexpr uint32_t engine=0x1324C9DAu,gear=0x03BC4FB4u,brakes=0x3A25339Au;
+        constexpr uint32_t induction=0xDA2AA669u,intakes=0xBA5DEDEEu,filter=0x235E97C9u;
+        constexpr uint32_t stage1=0x1D07C02Cu,stage3=0x04BF7D0Eu,stage4=0x05F7B77Fu;
+        constexpr uint32_t level1=0xFB581211u,level2=0x31CA7EF5u,level3=0x20D4DD0Au;
+        constexpr uint32_t turbo=0x03B0DBD7u,fullIntake=0x30BEC6CAu,performanceFilter=0x729E03C0u;
+        testPerf(0,1,0);vmods::simReset(true,1);vshop::forgetCar();
+        static int forced=0;
+        vmods::simHooks([](uint64_t,uint32_t){++forced;},nullptr);
+        auto mapItem=[](uint32_t slot,uint32_t id){testPerf(1,slot,id);};
+        auto seed=[](uint32_t slot,uint32_t id){testPerf(2,slot,id);};
+        auto read=[](uint32_t slot){return testPerf(3,slot,0);};
+        auto count=[]{return testPerf(4,0,0);};
+        // Every slot has another candidate, including both bumpers and all wheel,
+        // suspension, preset, exhaust, engine bay and handling slots.
+        auto slots=vshop::knownSlots();
+        assert(slots.size()>=196);
+        for(auto slot:slots){
+            const auto prior=slot^0xC0000000u,other=slot^0x80000000u;
+            mapItem(slot,prior);mapItem(slot,other);
+            seed(slot,prior);vmods::simSlot(slot,{prior,other});
+        }
+        for(auto id:{stage1,stage3,stage4})mapItem(engine,id);
+        for(auto id:{level1,level2,level3})mapItem(gear,id);
+        mapItem(0xE7A4B1F5u,0x83FD8E1Au); // a stage-4 label but the native says bumper
+        mapItem(brakes,0x17A094A5u); // Brake Preset 22 is not level 22
+        mapItem(induction,turbo);mapItem(intakes,fullIntake);mapItem(filter,performanceFilter);
+        seed(engine,stage1);seed(gear,level1);seed(induction,0);seed(filter,0);seed(intakes,0);
+        vmods::simSlot(engine,{0,0x83FD8E1Au,stage1,stage4,stage4,stage3,UINT32_MAX});
+        vmods::simSlot(gear,{level3,level1,level2});
+        vmods::simSlot(brakes,{0x17A094A5u});
+        vmods::simSlot(induction,{turbo});vmods::simSlot(intakes,{fullIntake});
+        vmods::simSlot(filter,{performanceFilter});
+        ui::push(garage);
+        ui::push(mangoTarget(garage,"Modify"));ui::push(byName("Advanced").target);
+        assert(!hasRow("Full Upgrade") && !hasRow("Full Perf Upgrade"));
+        ui::pop();ui::pop();assert(ui::currentMenu()==garage);
+        const auto button=byName("Full Perf Upgrade");
+        assert(button.fn && button.label=="Full Perf Upgrade");
+        auto settle=[]{vshop::tick(util::now()+2);vshop::tick(util::now()+3);};
+        testPerf(8,1,0);button.fn();settle();assert(!count());
+        testPerf(8,0,0);button.fn();button.fn();settle();
+        assert(count()==5 && read(engine)==stage4 && read(gear)==level3);
+        assert(read(induction)==turbo && read(filter)==performanceFilter && read(intakes)==fullIntake);
+        const auto protectedParts=[&]{
+            for(auto slot:slots){
+                if(slot==engine || slot==gear || slot==induction || slot==intakes || slot==filter)continue;
+                assert(read(slot)==(slot^0xC0000000u));
+            }
+            assert(!testPerf(5,0,0) && !testPerf(7,0,0) && !forced);
+        };
+        protectedParts();
+        puts("PASS perf upgrade best stages, all other slots intact including wheels, bumpers and suspension");
+        vmods::simSlot(engine,{stage1,stage3});
+        vmods::simSlot(gear,{level1,level2});
+        button.fn();settle();
+        assert(count()==5 && read(engine)==stage4 && read(gear)==level3);
+        seed(engine,stage1);
+        testPerf(6,0,1);button.fn();settle();assert(count()==6 && read(engine)==stage1);
+        testPerf(6,0,2);button.fn();settle();assert(count()==8 && read(engine)==stage1);
+        seed(engine,0x83FD8E1Au);button.fn();settle();assert(count()==8);
+        protectedParts();
+        puts("PASS perf upgrade repeated input, no downgrade, slot mismatch, refused fit and restoration");
+        ui::pop();testPerf(0,0,0);vmods::simReset(false,0);vshop::forgetCar();
+    }
+    testCar(0);testStore(2,0);
     puts("PASS favorite vehicle capture, confirmed edits, duplicate, other car, refusal and removal");
 }
 extern "C" __declspec(dllimport) int testRank(int player,int attr,int value);
@@ -1021,7 +1437,7 @@ static void checkLoadouts(){
     assert(testStore(4,0)==3);
     saved.fn();ui::push(saved.target);
     byName("Duke 1922").fn();
-    assert(byName("Apply & Inspect").studioParts.size()==2);
+    assert(byName("Apply").studioParts.size()==2);
     tap(VK_UP);tap(VK_UP);assert(ui::focused()->applyPending);
     tap(VK_SPACE);assert(ui::focused()->key=="Update Loadout");
     tap(VK_BACK);
@@ -1390,7 +1806,7 @@ int main(){
     ui::push(mangoTarget(playerPage,"Money"));capture(L"Argent");ui::pop();
     tap(VK_BACK);assert(ui::currentMenu()==0);
     tap(VK_DOWN);tap(VK_RETURN);assert(ui::currentMenu()==home.items[1].target);
-    checkCarHack();capture(L"Vehicles");tap(VK_DOWN);tap(VK_RETURN);
+    checkCarHack();capture(L"Vehicles");tap(VK_DOWN);tap(VK_DOWN);tap(VK_RETURN);
     int sp=ui::currentMenu();int cat=-1;
     for(int i=0;i<ui::menuCount();i++)if(ui::get(i).image=="vehicle_category")cat=i;
     int groups=0;std::set<std::string> gallery;
@@ -1509,7 +1925,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==10);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.20" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.21" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -1518,7 +1934,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.20");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.21");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

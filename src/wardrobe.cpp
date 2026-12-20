@@ -3628,11 +3628,23 @@ int testStoryLastLook() { return game::exists(persPed()) ? lastLook(persPed()) :
 namespace wardrobe {
 int mangoStudio(){
  int page=ui::create("Outfit Studio","mx_looks");
+ closet::studio=page;
  ui::get(page).remember=false;
  ui::get(page).rebuild=[](ui::Menu& m){
   g_liveMode=Live::Self;
   util::Ini file,names;file.load(outfitsPath());auto path=util::dataDir()+L"outfit_names.ini";names.load(path);
   m.action("Wardrobe Anywhere","Original wardrobe in free roam.",nativeWardrobe::open).exp();
+  g_who=0;
+  closet::readFlags();
+  if(closet::order.running){
+   m.link("Unlock progress",closet::page,"Check inventory additions or stop.");
+  }else{
+   closet::Scan s;
+   if(closet::scan(s,closet::clothesOnly)){
+    closet::groupsMenu(m,s);
+    m.link("Wearing Now",g_wearingMenu,"Remove individual pieces.",[]{g_who=0;});
+   }
+  }
   static int rotation=0;
   m.integer("Turn Around",&rotation,-180,180,15,"%d deg","Rotate your character.",[]{
     if(game::exists(game::me())&&!game::vehicle().valid())ENTITY::SET_ENTITY_HEADING(game::me(),float(rotation)*.017453293f);

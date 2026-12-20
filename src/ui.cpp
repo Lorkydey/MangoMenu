@@ -2422,6 +2422,8 @@ void edges(float x, float y, float w, float bh) {
 #include "mango_vitals.inc"
 void drawMenu(double frameTime) {
     if (g_nav.empty()) return;
+    // Closing releases the inspection camera. Don't recreate it during fade-out.
+    if (!g_open && get(g_nav.back().menu).image=="weapon_workbench") return;
     ensureTheme();
     watchTheme();
     const uint32_t acc = accent(), acc2 = accent2();
@@ -2630,7 +2632,7 @@ void drawMenu(double frameTime) {
         if (!cur->storeRow && !cur->mangoImage.empty() && cur->mangoImage.rfind("groups/",0)!=0) {
             desc = cur->mangoImage.rfind("cars/",0)==0 ?
                 "Enter to spawn. Use arrows to browse." :
-                "Enter to equip. Right to modify in store.";
+                "Enter to equip. Right to modify.";
         } else if (cur->key=="Noclip") {
             desc=keyName(hotkey(Hotkey::Noclip))+" Fly   •   Space up   •   Ctrl down   •   Shift boost";
         } else if (desc.size()>65) {
