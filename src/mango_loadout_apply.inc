@@ -45,6 +45,8 @@ struct Carrier {
         return false;
     }
 };
+bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out);
+bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts);
 std::string report;
 struct ReleaseLoadout { ~ReleaseLoadout(){g_applying=false;g_bodyAt=-1;} };
 void apply(Loadout lo,bool keepRest) {
@@ -82,7 +84,7 @@ void apply(Loadout lo,bool keepRest) {
         if(!actor.valid())return changed();
         Setup failed;
         for(auto h:order)if(lo.parts.count(h) && carried(p,h)) {
-            if(!actor.draw(h) || !restoreParts(h,lo.parts.at(h)))failed.push_back(h);
+            if(!restoreParts(actor,h,lo.parts.at(h)))failed.push_back(h);
             if(!actor.valid())return changed();
         }
         uint32_t first=0;

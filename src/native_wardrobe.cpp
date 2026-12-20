@@ -161,7 +161,7 @@ bool callOnStoryScript(uintptr_t entry, ScriptContext context, FunctionRef* func
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         if (saved) *state = previous;
         vmUncertain = true;
-        logLine("[Kerosene] Wardrobe Anywhere: script VM call faulted");
+        logLine("[MangoMenu] Wardrobe Anywhere: script VM call faulted");
         return false;
     }
 }
@@ -234,7 +234,7 @@ void open() {
     FunctionRef function{kStart, 0, script.shared};
     if (!callOnStoryScript(image + kScriptCall, script, &function, 9, args, 1, &result))
         return util::notify("Wardrobe Anywhere: the script call failed; restart the game");
-    logLine("[Kerosene] Wardrobe Anywhere: wardrobe initialization returned");
+    logLine("[MangoMenu] Wardrobe Anywhere: wardrobe initialization returned");
     ui::close();
 }
 }  // namespace nativeWardrobe

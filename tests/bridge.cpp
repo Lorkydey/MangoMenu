@@ -470,6 +470,20 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==37)return slotInventory.wardrobeReads;
     if(op==38)return fraAmmo;
     if(op==39)return guidDraws;
+    if(op==40){
+        // The player owns all three items. Only the marked ones are fitted.
+        assert(slotInventory.pd90() && value<8);
+        slotInventory.pdFitted.clear();
+        for(unsigned i=0;i<std::size(SlotInventory::pdParts);++i){
+            auto item=SlotInventory::pdParts[i];
+            slotInventory.pdOwned.insert(item);
+            if(value&(1u<<i))slotInventory.pdFitted.insert(item);
+        }
+    }
+    if(op==41){
+        assert(inventoryMode==4);
+        slotInventory.optic=value?SlotInventory::original:0;
+    }
     return fitted;
 }
 static bool weaponCatalog(uint32_t hash,uint64_t** out){

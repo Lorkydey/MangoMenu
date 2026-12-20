@@ -36,8 +36,6 @@ namespace weapons {
 using Setup=std::vector<uint32_t>;
 static bool busyBench();
 static void editSavedGun(uint32_t hash);
-static bool restoreParts(uint32_t hash,const Setup& parts);
-static bool snapshotParts(uint32_t hash,Setup& out);
 static void showWeapon(ui::Item&,uint32_t,const Setup&);
 namespace {
 struct Weapon {
@@ -345,7 +343,7 @@ Loadout preset(size_t i) {
     return lo;
 }
 
-// Your loadouts: Kerosene\loadouts.txt, "name|HASH,HASH,...".
+// See mango_loadout_files.inc for the on-disk format.
 std::vector<Loadout> g_saved;
 bool g_savedLoaded = false;
 int g_savedSel = -1;
@@ -453,14 +451,13 @@ void buildLoadoutMenus() {
         }
         m.action("Equip This Loadout", "Puts these weapons on your body with full ammo. What they replace is removed, not dropped.",
                  [] { apply(builderLoadout(), true); });
-        m.action("Save As Loadout...", "Keep these choices as a loadout of your own.", [] {
-            if (builderLoadout().weapons.empty()) return util::notify("Pick at least one weapon first");
-            ui::textInput("Name this loadout:", util::fmt("Loadout %zu", g_saved.size() + 1), [](const std::string& s) {
-                Loadout lo = builderLoadout();
-                lo.name = cleanName(s, util::fmt("Loadout %zu", g_saved.size() + 1));
-                g_saved.push_back(lo);
-                if(!saveSaved())return;
-                util::notify("Saved \"%s\"", lo.name.c_str());
+        m.action("Save As Loadout...", "Save your choices and the fitted parts on guns you carry.", [] {
+            auto lo=builderLoadout();
+            if(lo.weapons.empty())return util::notify("Pick at least one weapon first");
+            auto fallback=util::fmt("Loadout %zu",g_saved.size()+1);
+            ui::textInput("Name this loadout:",fallback,[lo,fallback](const std::string& name) mutable {
+                lo.name=cleanName(name,fallback);
+                saveLoadout(std::move(lo));
             });
         });
         m.action("Start From What I Carry", "Fill the places with your current weapons.", [] {
@@ -641,21 +638,70 @@ static void editSavedGun(uint32_t hash) {
     if(!includes(g_saved[g_savedSel].weapons,hash))return;
     workbench::open(hash,0,g_savedSel);
 }
-static bool snapshotParts(uint32_t hash,Setup& out){
-    auto obj=workbench::held(hash);
-    if(!obj.valid())return false;
-    auto menu=workbench::heldChoices(hash,obj);
-    if(menu.empty())return false;
-    out=workbench::readParts(obj,menu);
-    return out.size()<=workbench::limit;
+namespace {
+// Prefer a stable hand object. If the game keeps the weapon holstered,
+// read its own slots without giving it, changing ammo or equipping it.
+bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out){
+    using namespace workbench;
+    if(!actor.valid() || !carried(actor.p,hash))return false;
+    auto readHand=[&](const Entity& obj){
+        if(!obj.valid())return false;
+        ListState state;
+        auto menu=catalog(hash,&state);
+        if(state==ListState::Invalid || inventoryChoices(hash,obj,menu)==Query::Changed)return false;
+        if(menu.empty())return false;
+        auto fitted=readParts(obj,menu);
+        if(fitted.size()>limit || !(held(hash)==obj))return false;
+        out=std::move(fitted);
+        return true;
+    };
+    if(!held(hash).valid()){
+        if(rack::snapshot(actor,hash,out))return true;
+        if(!actor.draw(hash,30))return false;
+    }
+    Setup previous;
+    bool seen=false;
+    Entity last{};
+    for(int i=0;i<18 && actor.valid();++i){
+        WAIT(0);
+        if(!actor.valid() || !carried(actor.p,hash))return false;
+        auto obj=held(hash);
+        if(!readHand(obj)){
+            seen=false;
+            if(i==2 && rack::snapshot(actor,hash,out))return true;
+            continue;
+        }
+        // The entity and its parts may become available on different frames.
+        if(seen && last==obj && same(previous,out) && (!out.empty() || i>=5)){
+            // An empty or partial object list can hide inventory-only mods.
+            // Prefer a complete slot read when it confirms every live part.
+            Setup inventory;
+            if(rack::snapshot(actor,hash,inventory) && std::all_of(out.begin(),out.end(),
+                [&](uint32_t id){return includes(inventory,id);}))out=std::move(inventory);
+            return true;
+        }
+        last=obj;
+        previous=out;
+        seen=true;
+    }
+    return rack::snapshot(actor,hash,out);
 }
-static bool restoreParts(uint32_t hash,const Setup& parts){
-    const auto owner=game::me();
-    if(!game::exists(owner))return false;
-    Carrier actor{owner,game::modelOf(owner)};
-    workbench::multi::manualEdit(hash);
+bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts){
+    using namespace workbench;
+    if(!actor.valid() || !supported() || !carried(actor.p,hash))return false;
+    Preset p{hash,shownName(hash),parts};
+    migrate(p,archiveChoices(hash));
+    rack::Session wheel{actor,hash,0};
+    wheel.wheelOnly=true;
+    auto target=held(hash).valid()?Selection::Hand:selectWeapon(wheel);
+    if(target==Selection::Unavailable || !actor.valid())return false;
+    multi::manualEdit(hash);
     Setup menu;
-    return workbench::equipParts(actor,{hash,shownName(hash),parts},menu)==workbench::Result::Fitted;
+    auto result=target==Selection::Wheel ? rack::apply(actor,p,nullptr,&wheel,true)
+                                        : equipParts(actor,p,menu,nullptr,false,true);
+    if(result!=Result::Fitted)util::log("Loadout %08X: could not verify %zu parts (%d)",hash,parts.size(),int(result));
+    return result==Result::Fitted;
+}
 }
 static void showWeapon(ui::Item& row,uint32_t h,const Setup& parts){
     workbench::art(row,{h,shownName(h),parts});

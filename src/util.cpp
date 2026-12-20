@@ -30,7 +30,7 @@ void log(const char* f, ...) {
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), f, ap);
     va_end(ap);
-    logLine((std::string("[Kerosene] ") + buf).c_str());
+    logLine((std::string("[MangoMenu] ") + buf).c_str());
 }
 
 void notify(const char* f, ...) {
@@ -40,7 +40,7 @@ void notify(const char* f, ...) {
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
     va_end(ap);
-    logLine((std::string("[Kerosene] ") + buf).c_str());
+    logLine((std::string("[MangoMenu] ") + buf).c_str());
     if (!ui::settings.cleanMode) showNotification(buf);
 }
 

@@ -56,6 +56,7 @@ bool carriedSlot(uint32_t slot){
 struct Step {
     const Spec* spec;
     Guid before{},target{},owner{};
+    bool clear=false;
 };
 // Bind each edit to a single gun and a slot owner that actually belongs
 // to it. Never operate on a different copy after a draw or an async wait.
@@ -234,6 +235,19 @@ struct Session {
     bool install(Step& step){
         const auto& s=*step.spec;
         if(!read(step) || !exact(step,step.before))return false;
+        if(step.clear){
+            // Unequip this specific owned attachment. Never remove the
+            // inventory item or retry a queued request.
+            if(step.before==Guid{} || step.target!=Guid{} || s.isDefault)return false;
+            wardrobe::equip(inv,step.before.data(),false,0);
+            for(int i=0;i<12;++i){
+                WAIT(i?50:0);
+                if(!read(step))return false;
+                if(exact(step,Guid{}))return true;
+                if(!exact(step,step.before))return false;
+            }
+            return false;
+        }
         for(int attempt=0;step.target==Guid{};++attempt){
             // Between attachments, a submitted transaction can still be
             // settling. Recheck ownership before retrying an unqueued add.
@@ -322,6 +336,88 @@ int storyInventory(const Carrier& actor){
     return inv;
 }
 
+// Inspect the standard base and its attachment owners on exactly one
+// carried copy. A missing base is not evidence that the gun is bare.
+// Inventory ownership alone never counts as a fitted part.
+static bool fittedSlots(Session& session,std::vector<Step>& active,Guid& base){
+    const auto hash=session.weapon;
+    auto first=std::lower_bound(std::begin(specs),std::end(specs),hash,
+        [](const Spec& s,uint32_t key){return s.weapon<key;});
+    if(first==std::end(specs) || first->weapon!=hash)return false;
+    Record gun;
+    std::vector<Record> roots;
+    if(!session.resolve(gun) || !children(session.inv,gun,roots))return false;
+    const Record* standard=nullptr;
+    for(auto& row:roots)if(row.slot()==first->baseSlot){
+        if(row.item()!=first->basePart){
+            if(row.on())return false;
+            continue;
+        }
+        if(standard)return false;
+        standard=&row;
+    }
+    if(!standard || standard->id()==gun.id())return false;
+    base=standard->id();
+    std::vector<Guid> seen{gun.id(),base};
+    auto collect=[&](const Record& owner,std::vector<Record>& items){
+        if(!children(session.inv,owner,items))return false;
+        if(seen.size()+items.size()>512)return false;
+        for(auto& item:items){
+            if(std::find(seen.begin(),seen.end(),item.id())!=seen.end())return false;
+            seen.push_back(item.id());
+            if(!item.on())continue;
+            const auto* spec=lookup(hash,item.item());
+            if(!spec){
+                // Ignore cosmetics outside the accessory slots. Unknown
+                // items occupying a known slot make that slot unreadable.
+                for(auto it=first;it!=std::end(specs) && it->weapon==hash;++it)
+                    if(it->slot==item.slot())return false;
+                continue;
+            }
+            if(spec->basePart!=standard->item() || spec->baseSlot!=standard->slot() ||
+               spec->slot!=item.slot() || active.size()>=limit ||
+               std::any_of(active.begin(),active.end(),[&](const Step& old){
+                   return old.spec->slot==spec->slot;
+               }))return false;
+            active.push_back({spec,item.id(),{},owner.id()});
+        }
+        return true;
+    };
+    std::vector<Record> items,nested;
+    if(!collect(*standard,items))return false;
+    for(auto& item:items)if(item.on() && item.word(0x38) && !collect(item,nested))return false;
+    return true;
+}
+
+static bool verifiedSlots(Session& session,std::vector<Step>& active){
+    Guid base{},again{};
+    std::vector<Step> check;
+    if(!fittedSlots(session,active,base) || !fittedSlots(session,check,again) ||
+       base!=again || check.size()!=active.size())return false;
+    for(auto& step:active)if(std::none_of(check.begin(),check.end(),[&](const Step& other){
+        return other.spec==step.spec && other.owner==step.owner && other.before==step.before;
+    }))return false;
+    return true;
+}
+
+static bool snapshot(const Carrier& actor,uint32_t hash,Setup& out){
+    const auto menu=archiveChoices(hash);
+    if(menu.empty())return false;
+    Session session{actor,hash,storyInventory(actor)};
+    // A drawn gun can expose its own GUID even when the item catalog
+    // and the character locker are both unavailable.
+    session.wheelOnly=!held(hash).valid();
+    std::vector<Step> active;
+    if(!session.inv || !verifiedSlots(session,active))return false;
+    Setup result;
+    for(auto& step:active){
+        if(!contains(menu,step.spec->mod))return false;
+        result.push_back(step.spec->mod);
+    }
+    out=std::move(result);
+    return true;
+}
+
 // A hash draw can be ignored while finishing a pickup. Resolve exactly one
 // carried wheel item and retain this binding through the entire retry.
 bool selectCopy(Session& session){
@@ -334,8 +430,50 @@ bool selectCopy(Session& session){
     return true;
 }
 
-Result apply(const Carrier& actor,const Preset& p,Parts* fitted,Session* pinned=nullptr){
-    if(p.parts.empty() || !game::nativeOk(equipInfo) ||
+// Exact loadouts omit unselected accessories. Preflight every removal
+// before any writes, including the empty ('-') case. Leave factory slots
+// alone and prefer an owned stock replacement over an empty slot.
+static bool planResets(Session& session,std::vector<Step>& steps){
+    std::vector<Step> active,resets;
+    if(!verifiedSlots(session,active))return false;
+    for(auto step:active){
+        const auto slot=step.spec->slot;
+        auto requested=std::find_if(steps.begin(),steps.end(),[&](const Step& next){
+            return next.spec->slot==slot;
+        });
+        if(requested!=steps.end()){
+            if(requested->owner!=step.owner || requested->before!=step.before)return false;
+            continue;
+        }
+        if(step.spec->isDefault)continue;
+        if(!session.read(step) || !session.exact(step,step.before))return false;
+        for(auto& row:session.parts)if(row.slot()==slot){
+            auto standard=lookup(session.weapon,row.item());
+            if(!standard || !standard->isDefault)continue;
+            if(standard->slot!=slot || step.target!=Guid{})return false;
+            step.spec=standard;
+            step.target=row.id();
+        }
+        step.clear=step.target==Guid{};
+        resets.push_back(step);
+    }
+    // The scan visits parent slots first. Take off their dependents
+    // before replacing a mount. Undo then restores the mount first.
+    for(auto& step:steps){
+        // A requested child may still be bound to the old mount. Do
+        // not fit it onto a mount that this loadout will detach.
+        auto detachesOwner=[&](const Step& old){
+            return old.before==step.owner && old.before!=old.target;
+        };
+        if(std::any_of(resets.begin(),resets.end(),detachesOwner) ||
+           std::any_of(steps.begin(),steps.end(),detachesOwner))return false;
+    }
+    steps.insert(steps.begin(),resets.rbegin(),resets.rend());
+    return true;
+}
+
+Result apply(const Carrier& actor,const Preset& p,Parts* fitted,Session* pinned=nullptr,bool exactLoadout=false){
+    if((p.parts.empty() && !exactLoadout) || !game::nativeOk(equipInfo) ||
        !compatible(p,archiveChoices(p.weapon)))return Result::Unsupported;
     const int inv=storyInventory(actor);
     if(!inv)return Result::Unsupported;
@@ -378,6 +516,7 @@ Result apply(const Carrier& actor,const Preset& p,Parts* fitted,Session* pinned=
         std::rotate(at,first,first+1);
         provided|=at->spec->gives;
     }
+    if(exactLoadout && !planResets(session,steps))return Result::NotReady;
     size_t done=0;
     auto undo=[&]{
         bool complete=true;
@@ -421,6 +560,17 @@ Result apply(const Carrier& actor,const Preset& p,Parts* fitted,Session* pinned=
             if(!session.exact(step,step.target))return undo();
         }
         if(++verified==3){
+            if(exactLoadout){
+                // Recheck the whole active assembly, including an empty
+                // loadout. Slot-local reads alone can see detached owners.
+                Guid base{};
+                std::vector<Step> active;
+                if(!fittedSlots(session,active,base))return Result::NotReady;
+                for(auto& step:active)if(!step.spec->isDefault && !contains(p.parts,step.spec->mod))return undo();
+                for(auto id:p.parts)if(std::none_of(active.begin(),active.end(),[&](const Step& step){
+                    return step.spec->mod==id;
+                }))return undo();
+            }
             if(fitted)*fitted=p.parts;
             util::log("Workbench %08X: verified %zu inventory slots (%s)",p.weapon,steps.size(),
                       session.wheelOnly?"wheel":"drawn");

@@ -21,11 +21,11 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 21](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.21)
+## New in [beta 22](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.22)
 
-**Weapons → Modify → Apply** can now fit compatible parts even if the game keeps your weapon holstered. Mango checks the selected weapon in your character’s locker, verifies the parts, and tells you whether the weapon is in hand or ready to draw from the wheel.
+Mango now opens with **F11** when another menu starts first. **Loadouts → Guns → Build a Loadout → Save As Loadout** saves fitted accessories on the guns you carry. Use **Equip** to restore them, even if a gun stays on the wheel. If an older save is missing parts, fit them once and save the loadout again.
 
-[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.21/MangoMenu-1.1.0-beta.21-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
+[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.22/MangoMenu-1.1.0-beta.22-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
 
 ## Highlights from [beta 20](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.20)
 
