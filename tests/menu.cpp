@@ -8,13 +8,18 @@
 #include "atlas.inc"
 #include <objbase.h>
 #include <set>
-// Offline counterparts for the two OS calls in release_feed.cpp.
+// Offline counterparts for release checks and all browser launches.
 namespace releases {
 static int opens = 0;
 static std::string opened;
+static std::vector<std::wstring> openedContacts;
+bool openContact(std::wstring_view url) {
+    openedContacts.emplace_back(url);
+    return true;
+}
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.23"};
+    return {Status::Newer, "v1.1.0-beta.24"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -1940,7 +1945,7 @@ int main(){
     auto& home=ui::get(0);
     assert(home.items.size()==9);
     assert(home.items.back().type==ui::Type::Link && home.items.back().label=="Made by Lorkydey");
-    assert(std::size(mango::contacts)==3);
+    assert(std::size(mango::contacts)==5);
     assert(!ui::settings.fullHelp);
     const char* expected[]={"Player","Vehicles","Weapons","Loadouts","World","FUN","Settings","Quick Access"};
     for (size_t i=0;i<std::size(expected);++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
@@ -1965,16 +1970,34 @@ int main(){
     tap(VK_UP);assert(ui::currentMenu()==0);capture(L"Signature");
     tap(VK_RETURN);assert(ui::currentMenu()==home.items.back().target);
     const auto& credits=ui::get(ui::currentMenu());
-    assert(credits.image=="mango_credits" && credits.items.size()==3);
+    assert(credits.image=="mango_credits" && credits.items.size()==5);
+    assert(releases::openedContacts.empty());
     const char* addresses[]={"heythomas.dev","github.com/lorkydey","@lorkydey"};
     for (int i=0;i<3;i++) {
         assert(credits.items[i].type==ui::Type::Info && credits.items[i].value()==addresses[i]);
         assert(home.items.back().desc.find(addresses[i])==std::string::npos);
     }
     capture(L"Lorkydey");
+    assert(testInBounds() && testCopy(L"Donate") && testCopy(L"Join Discord"));
+    const char* labels[]={"Donate","Join Discord"};
+    const wchar_t* links[]={L"https://tipeee.com/mangomenu",L"https://discord.gg/SY2AdKmb6F"};
+    for(size_t i=0;i<3;++i){
+        tap(VK_RETURN);assert(releases::openedContacts.empty());
+        tap(VK_DOWN);
+    }
+    for(size_t i=0;i<std::size(links);++i){
+        const auto& row=credits.items.at(3+i);
+        assert(row.type==ui::Type::Action && row.fn && row.label==labels[i]);
+        assert(ui::focused()==&row && releases::openedContacts.size()==i);
+        tap(VK_RETURN);
+        assert(releases::openedContacts.size()==i+1 && releases::openedContacts.back()==links[i]);
+        assert(ui::currentMenu()==home.items.back().target);
+        if(i+1<std::size(links))tap(VK_DOWN);
+    }
     tap(VK_BACK);assert(ui::currentMenu()==0);
+    assert(releases::openedContacts.size()==2 && !releases::opens);
     tap(VK_DOWN);assert(ui::currentMenu()==0);
-    printf("PASS contacts only on Enter, Back to home\n");
+    puts("PASS credits, Donate and Join Discord destinations, offline activation and Back");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage);
     capture(L"Player");
     for(int i=0;i<3;i++)tap(VK_DOWN);
@@ -2130,7 +2153,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==10);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.23" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.24" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -2139,7 +2162,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.23");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.24");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

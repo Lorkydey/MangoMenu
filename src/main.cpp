@@ -3,6 +3,7 @@
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
 #include "mango_credit.h"
+#include "release_feed.h"
 
 #include <chrono>
 
@@ -157,8 +158,16 @@ void buildMenus() {
     outfits.link("Outfit Studio",studio,"Original wardrobe and named slots.");
     std::iter_swap(outfits.items.end()-1,outfits.items.end()-2);
     const int credits=ui::create("Lorkydey","mango_credits");
-    for (const auto& entry : mango::contacts)
-        ui::get(credits).info(entry.label,"",[address=entry.address]{return std::string(address);});
+    for (const auto& entry : mango::contacts) {
+        auto address = [text=entry.address]{return std::string(text);};
+        if (!entry.url) {
+            ui::get(credits).info(entry.label,"",address);
+            continue;
+        }
+        ui::get(credits).action(entry.label,"Open in your browser.",[url=entry.url]{
+            if (!releases::openContact(url)) util::notify("Could not open link. Check your default browser.");
+        }).val(address).noSave();
+    }
     const int quick=mx::quickMenu();
     ui::get(quick).link("Mango Creator",createM,"Place objects, record shots and build scenes.")
       .link("Workshop",workshop,"Local packs and community catalog.")

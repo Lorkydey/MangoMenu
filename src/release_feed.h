@@ -13,4 +13,5 @@ Result select(std::string_view json, std::string_view installed);
 Result check(std::string_view installed) noexcept;
 std::wstring pageUrl(std::string_view tag);
 bool openPage(std::string_view tag);
+bool openContact(std::wstring_view url);
 }

@@ -21,11 +21,15 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 22](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.22)
+## New in [beta 23](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.23)
+
+Open **F11 → Made by Lorkydey** and choose **Join Discord** to [meet the community](https://discord.gg/SY2AdKmb6F) or **Donate** to [support development on Tipeee](https://tipeee.com/mangomenu).
+
+[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.23/MangoMenu-1.1.0-beta.23-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
+
+## Fixes from [beta 22](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.22)
 
 Mango now opens with **F11** when another menu starts first. **Loadouts → Guns → Build a Loadout → Save As Loadout** saves fitted accessories on the guns you carry. Use **Equip** to restore them, even if a gun stays on the wheel. If an older save is missing parts, fit them once and save the loadout again.
-
-[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.22/MangoMenu-1.1.0-beta.22-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
 
 ## Highlights from [beta 20](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.20)
 

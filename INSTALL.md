@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.22
+# Mango Menu 1.1.0-beta.23
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -27,6 +27,10 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 23
+
+Open **F11 → Made by Lorkydey** and select **Donate** for [Tipeee](https://tipeee.com/mangomenu) or **Join Discord** for the [community server](https://discord.gg/SY2AdKmb6F). Press **Enter** or **A** to open the link in your browser. You decide whether to donate or join on the page that opens.
 
 ## New in beta 22
 

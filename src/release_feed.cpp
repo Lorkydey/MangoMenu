@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include "release_feed.h"
+#include "mango_credit.h"
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "windowsapp.lib")
@@ -55,10 +56,28 @@ std::wstring pageUrl(std::string_view tag) {
     return L"https://github.com/Lorkydey/MangoMenu/releases/tag/" + std::wstring(tag.begin(), tag.end());
 }
 
+static bool openBrowser(const wchar_t* url) {
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
 bool openPage(std::string_view tag) {
     const auto url = pageUrl(tag);
-    if (url.empty()) return false;
-    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+    return !url.empty() && openBrowser(url.c_str());
+}
+
+bool openContact(std::wstring_view url) {
+    // Only the two compiled destinations may reach the shell.
+    static ULONGLONG nextOpen[std::size(mango::contacts)]{};
+    for (size_t i = 0; i < std::size(mango::contacts); ++i) {
+        const auto target = mango::contacts[i].url;
+        if (!target || url != target) continue;
+        const auto now = GetTickCount64();
+        if (now < nextOpen[i]) return true;
+        if (!openBrowser(target)) return false;
+        nextOpen[i] = now + 2000;
+        return true;
+    }
+    return false;
 }
 
 Result select(std::string_view json, std::string_view installed) {
