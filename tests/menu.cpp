@@ -14,7 +14,7 @@ static int opens = 0;
 static std::string opened;
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.22"};
+    return {Status::Newer, "v1.1.0-beta.23"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -1512,10 +1512,11 @@ static void checkLoadouts(){
     saved.onRight();drain();
     assert(testStore(4,0)==3 && testStore(4,1)==16 && testStore(6,0)==0x63701876);
     assert(byName("Last result").value()=="2/2 carried");
+    testStore(9,1); // The saved builder's explicit parts must win over this live change.
     saved.fn();ui::push(saved.target);
     auto edit=byName("Edit in Builder");edit.fn();ui::push(edit.target);
-    byName("Save As Loadout...").fn();tap(VK_RETURN);ui::pop();ui::pop();
-    assert(byName("Loadout 4").studioParts.size()==2);
+    byName("Save As Loadout...").fn();tap(VK_RETURN);drain();ui::pop();ui::pop();
+    assert(byName("Loadout 4").studioParts.size()==2 && testStore(4,0)==1);
     testStore(9,0);byName("Loadout 4").onRight();drain();
     assert(testStore(4,0)==3);
     saved.fn();ui::push(saved.target);
@@ -1534,6 +1535,125 @@ static void checkLoadouts(){
     }));
     saved.onRight();testStore(10,13);drain();
     assert(byName("Last result").value()=="Character changed");
+
+    auto enter=[](const char* key){
+        auto link=byName(key);link.fn();ui::push(link.target);
+    };
+    auto record=[&](const std::string& name){
+        for(auto& line:util::readLines(file))if(line.find(name+"|")==0)return line;
+        assert(false);return std::string{};
+    };
+    // A fresh builder must use this pistol's current mod, not the one
+    // previously edited in Loadout 3 or the other pistol on the wheel.
+    testStore(3,3);testStore(9,2);
+    enter("Build a Loadout");byName("Clear Choices").fn();
+    auto handgun=byName("Handgun 1");
+    auto duke=std::find(handgun.opts.begin(),handgun.opts.end(),"Duke 1922");
+    assert(duke!=handgun.opts.end());
+    *handgun.i=int(duke-handgun.opts.begin());handgun.fn();
+    byName("Save As Loadout...").fn();tap(VK_RETURN);
+    byName("Clear Choices").fn(); // must not change the job already queued
+    drain();ui::pop();
+    assert(record("Loadout 5").find("|63701876|")!=std::string::npos);
+    assert(record("Loadout 5").find("63701876:00000002")!=std::string::npos);
+    assert(!testStore(11,0) && !testStore(22,0));
+    testStore(9,1);
+    enter("Loadout 5");byName("Equip").fn();drain();
+    assert(testStore(4,0)==2 && testStore(4,1)==16);
+    testStore(8,1);testStore(9,0);
+    byName("Overwrite With What I Carry").fn();drain();
+    assert(record("Loadout 5").find("63701876:-")!=std::string::npos);
+    ui::pop();
+    puts("PASS builder selected gun snapshot, independent queued choices, saved Equip and explicit empty");
+
+    // No drawable object or catalog. This specific wheel copy owns three
+    // upgrades under its base record. Reading it must not grant or fit items.
+    testStore(3,1u<<6);testStore(1,0x5595784Fu);testStore(15,1);testStore(19,3);
+    testStore(25,17);testStore(29,0xC0000004u);testStore(12,1);testStore(40,7);
+    byName("Save What I Carry...").fn();tap(VK_RETURN);drain();
+    enter("Build a Loadout");
+    byName("Save As Loadout...").fn();tap(VK_RETURN);drain();ui::pop();
+    for(auto name:{"Loadout 6","Loadout 7"}){
+        auto line=record(name);
+        assert(line.find("|78F78BAD|")!=std::string::npos && line.find("78F78BAD:")!=std::string::npos);
+        for(auto mod:{"085E77E2","14F20FAC","D389CB9D"})assert(line.find(mod)!=std::string::npos);
+    }
+    assert(testStore(37,0) && !testStore(11,0) && !testStore(22,0) && !testStore(32,0) && !testStore(33,0));
+    // A temporary inventory failure on overwrite must not turn a known
+    // setup into an empty one or drop its record.
+    auto preserved=record("Loadout 6");
+    testStore(29,0);enter("Loadout 6");byName("Overwrite With What I Carry").fn();drain();
+    assert(record("Loadout 6")==preserved);
+    testStore(29,0xC0000004u);
+    // Fail an atomic replacement of this test fixture so saveSaved reloads
+    // the real file. Subsequent menu actions now exercise the parsed records.
+    HANDLE reading=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    assert(reading!=INVALID_HANDLE_VALUE);
+    byName("Rename...").fn();tap('X');tap(VK_RETURN);
+    CloseHandle(reading);ui::pop();
+    for(auto name:{"Loadout 6","Loadout 7"}){
+        testStore(40,0);
+        const auto before=testStore(33,0);
+        enter(name);assert(byName("AdB PD-90").value()=="3 parts");
+        byName("Equip").fn();drain();ui::pop();
+        assert(testStore(6,0)==0x5595784Fu && !testStore(11,0) && !testStore(22,0));
+        assert(testStore(33,0)==before+3 && !testStore(32,0));
+        for(auto mod:{0x085E77E2u,0x14F20FACu,0xD389CB9Du})assert(testStore(31,mod));
+        assert(byName("Last result").value().find("Check parts")==std::string::npos);
+    }
+    // Owned and fitted are distinct. An overwrite must replace three known
+    // parts with the single one now fitted, without reinstalling the others.
+    testStore(40,1);enter("Loadout 7");byName("Overwrite With What I Carry").fn();drain();
+    assert(byName("AdB PD-90").value()=="1 part");
+    auto partial=record("Loadout 7");
+    assert(partial.find("78F78BAD:085E77E2")!=partial.npos && partial.find("14F20FAC")==partial.npos && partial.find("D389CB9D")==partial.npos);
+    assert(testStore(33,0)==6 && !testStore(32,0));
+    testStore(40,7);byName("Equip").fn();drain();
+    assert(testStore(31,0x085E77E2u) && !testStore(31,0x14F20FACu) && !testStore(31,0xD389CB9Du));
+    assert(testStore(33,0)==8 && !testStore(32,0));
+    testStore(40,0);byName("Overwrite With What I Carry").fn();drain();
+    assert(record("Loadout 7").find("78F78BAD:-")!=std::string::npos);
+    testStore(40,7);byName("Equip").fn();drain();
+    for(auto mod:{0x085E77E2u,0x14F20FACu,0xD389CB9Du})assert(!testStore(31,mod));
+    assert(testStore(33,0)==11 && !testStore(32,0));ui::pop();
+    byName("Loadout 6").onRight();drain();
+    for(auto mod:{0x085E77E2u,0x14F20FACu,0xD389CB9Du})assert(testStore(31,mod));
+    assert(testStore(33,0)==14 && !testStore(32,0));
+    puts("PASS holstered loadout swap: three, one, bare, restore without new grants");
+    // A parsed '-' clears a readable pistol. A legacy row still leaves it alone.
+    testStore(3,1);byName("Legacy").onRight();drain();assert(testStore(4,0)==3);
+    byName("Loadout 5").onRight();drain();assert(!testStore(4,0));
+    puts("PASS saved wheel-only PD-90, no duplicate grants, unreadable overwrite and loadouts.txt roundtrip");
+    // The hand GUID is the only way to read this rifle. The native
+    // part list is unavailable and the character locker is inaccessible.
+    testStore(3,1u<<4);testStore(5,4);testStore(15,1);testStore(19,3);testStore(25,4);
+    enter("Build a Loadout");byName("Save As Loadout...").fn();tap(VK_RETURN);drain();ui::pop();
+    assert(record("Loadout 8").find("298D4E30:6C4A7835")!=std::string::npos);
+    assert(!testStore(11,0) && !testStore(22,0) && !testStore(32,0) && !testStore(33,0));
+    // A duplicate gun with no valid hand GUID must not erase the good record.
+    auto rifle=record("Loadout 8");
+    testStore(25,8);enter("Loadout 8");byName("Overwrite With What I Carry").fn();drain();
+    assert(record("Loadout 8")==rifle);
+    assert(!testStore(11,0) && !testStore(22,0) && !testStore(32,0) && !testStore(33,0));ui::pop();
+    testStore(25,4);byName("Save What I Carry...").fn();tap(VK_RETURN);
+    testStore(10,13);drain();
+    for(auto& line:util::readLines(file))assert(line.find("Loadout 9|")!=0);
+    puts("PASS drawn inventory GUID, ambiguous copy and character switch during save");
+    // A readable list of choices doesn't mean the object reports the
+    // actual fitted state. Ensure a bare build clears the hidden optic.
+    testStore(10,12);testStore(19,0);testStore(41,0);
+    byName("Save What I Carry...").fn();tap(VK_RETURN);drain();
+    assert(record("Loadout 9").find("298D4E30:-")!=std::string::npos);
+    testStore(41,1);
+    byName("Save What I Carry...").fn();tap(VK_RETURN);drain();
+    assert(record("Loadout 10").find("298D4E30:6C4A7835")!=std::string::npos);
+    byName("Loadout 9").onRight();drain();
+    assert(!testStore(31,0x6C4A7835u) && testStore(33,0)==1 && !testStore(32,0));
+    assert(byName("Last result").value()=="1/1 carried");
+    testStore(19,3);byName("Loadout 10").onRight();drain();
+    assert(testStore(31,0x6C4A7835u) && testStore(33,0)==2 && !testStore(32,0));
+    assert(byName("Last result").value()=="1/1 carried");
+    puts("PASS hidden inventory optic cleared and restored on the drawn gun");
     testStore(3,0);testStore(1,0);ui::pop();ui::pop();
     assert(util::writeFile(file,"# offline fixture\n"));
     puts("PASS loadouts: legacy, incompatible parts, snapshot, wheel, builder, character switch");
@@ -1792,9 +1912,11 @@ static void checkFun() {
 }
 #include "../src/mango_share.h"
 #include "quick.inc"
+#include "instance_coexistence.inc"
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     g_module=GetModuleHandleW(nullptr);
+    checkInstanceCoexistence();
     settingsm::load(); models::load(); buildMenus();
     printf("layer %s\n",ui::layerName());
     assert(ui::hotkey(ui::Hotkey::Menu)==VK_F11);
@@ -2008,7 +2130,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==10);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.22" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.23" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -2017,7 +2139,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.22");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.23");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

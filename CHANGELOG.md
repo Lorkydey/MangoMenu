@@ -1,5 +1,11 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.22
+
+* Fixed a startup conflict that could leave F11 unresponsive when running multiple menus ([#15](https://github.com/Lorkydey/MangoMenu/issues/15)). Mango now checks for duplicate copies of itself only.
+* Fixed **Save As Loadout** losing fitted attachments. The builder keeps explicit workshop edits and reads parts on the other selected guns you carry.
+* **Equip** and the **Right** shortcut restore saved parts on supported holstered guns. Overwriting a loadout keeps the previous setup if the gun cannot be read. Older saves missing attachments need to be saved again with the parts fitted.
+
 ## 1.1.0-beta.21
 
 * Fixed a case where **Apply** added a weapon to the wheel but failed to fit its accessories. Mango now checks the active character’s locker and can identify a holstered weapon even when the game reports empty hands.

@@ -1,5 +1,5 @@
-// Kerosene - entry point. Two script fibers: the UI fiber (input, menu, per-frame features, HUD) never
-// waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
+// Mango Menu - entry point. Two script fibers: the UI fiber (input, menu, per-frame features, HUD) never
+// waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Mango runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
 #include "mango_credit.h"
@@ -188,7 +188,7 @@ void uiMain() {
     }
     started = true;
     if (getGameVersion() != KEROSENE_GAME_BUILD) { util::log("Mango Menu: unsupported story build"); return; }
-    instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
+    instance::waitForTurn();  // wait only for another active copy of Mango Menu
     srand(GetTickCount());
     settingsm::load();
     {
@@ -216,7 +216,7 @@ void uiMain() {
     // One log line for the start (the notification says the same, so it isn't logged a second time).
     const uint32_t ver = getGameVersion();
     const std::string key = ui::keyName(ui::hotkey(ui::Hotkey::Menu));
-    util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", KEROSENE_VERSION_STRING, ver, getHookVersion(),
+    util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", MANGO_VERSION, ver, getHookVersion(),
               ui::layerName(), key.c_str());
     util::toast("Mango Menu   •   %s to open", key.c_str());
 

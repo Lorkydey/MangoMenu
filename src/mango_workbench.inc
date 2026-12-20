@@ -326,7 +326,7 @@ void art(ui::Item& row,const Preset& p) {
 // Revalidate the actual mod IDs after drawing and after each object replacement.
 enum class Result { Fitted, Changed, NotReady, Unsupported, TooMany, Refused, RestoreFailed };
 #include "mango_weapon_inventory.inc"
-Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullptr,bool merge=false){
+Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullptr,bool merge=false,bool exactLoadout=false){
     for(int attempt=0;attempt<2;++attempt){
         Entity obj{};
         int stable=0;
@@ -349,11 +349,11 @@ Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullpt
                         auto q=inventoryChoices(p.weapon,obj,menu);
                         if(q==Query::Changed)return Result::NotReady;
                         usedInventory=q==Query::Ready;
-                        if(stable>=12 && state==ListState::Missing && q!=Query::Ready &&
-                           !compatible(p,menu) && !p.parts.empty()){
+                        if(stable>=12 && !compatible(p,menu) &&
+                           (exactLoadout || (state==ListState::Missing && q!=Query::Ready && !p.parts.empty()))){
                             util::log("Workbench %08X: checking owned inventory slots",p.weapon);
                             menu.clear(); // Preview IDs are never a live object catalog.
-                            return rack::apply(actor,p,fitted);
+                            return rack::apply(actor,p,fitted,nullptr,exactLoadout);
                         }
                     }
                     auto resolved=p;
@@ -376,6 +376,17 @@ Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullpt
             return Result::Unsupported;
         }
         auto before=readParts(obj,menu);
+        if(exactLoadout){
+            // A live catalog lists possible choices. The object can still
+            // report no parts while the inventory has a fitted optic.
+            // Verify hidden slots even if the request itself is empty.
+            Parts inventory;
+            if(rack::snapshot(actor,p.weapon,inventory) && std::any_of(inventory.begin(),inventory.end(),
+                [&](uint32_t id){return !contains(before,id);})){
+                for(auto id:before)if(!contains(inventory,id))return Result::NotReady;
+                return rack::apply(actor,p,fitted,nullptr,true);
+            }
+        }
         // A preview opened before drawing has no snapshot of factory parts.
         // Leave other slots alone. Explicit saved builds and removals stay exact.
         auto want=p.parts;

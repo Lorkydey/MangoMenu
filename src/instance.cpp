@@ -1,32 +1,11 @@
-// Kerosene - one Kerosene per game.
-//
-// Issues #8 and #9 (larp, 0.8.1 and 0.9.0): one click spawned two cars inside each other, and the whole start-up
-// ran twice. ViceHook.log showed two full copies of Kerosene's state at work: the start-up lines twice in one
-// frame, two spawns interleaving (each logging the TLS slot search, which a single copy does once), the same
-// notification twice. One script fiber of one copy can't do that. Two copies of Kerosene's code in the game can:
-// a second .asi built from Kerosene (renamed or repackaged), ViceHook loaded twice (each loads the plugins), or a
-// copy left behind by a hot reload.
-//
-// So every copy of Kerosene from 0.9.1 on takes part in an election held in a block of shared memory named after
-// the game's process: the first copy whose UI fiber runs owns the game and runs; any other copy waits and runs
-// nothing (no settings read, no menu, no hotkeys, no features). The owner bumps a counter every frame; a waiting
-// copy that sees the counter stand still for kOwnerLostFrames of its own frames takes over (the owner's fibers are
-// gone: its plugin was unloaded or its scripts stopped). The owner gives the game back when its DLL unloads.
-//
-// Copies older than 0.9.1 (and forks of them) don't know about the election, so the owner looks for them: any
-// other plugin in the mods folder whose image carries Kerosene's own strings. Their scripts are stopped through
-// ViceHook (scriptUnregister) and the user is told which file it was, so they can remove it.
+// Only Mango copies in the same game share this election. The first UI fiber runs
+// while duplicate Mango copies wait for release or a stalled owner's heartbeat.
+// Other menus manage their own lifetimes, even if they share the same upstream.
 #include "kerosene.h"
 
 #ifdef _WIN32
 #include <tlhelp32.h>
 #endif
-
-#include <atomic>
-
-// Marks this build as one that takes part in the election, so the owner never stops a copy that already waits.
-// Kept in the image as a string (looked for by other copies, see foreignCopy).
-extern "C" const char kKeroseneInstanceMarker[] = "Kerosene-SingleInstance/1";
 
 extern HMODULE g_module;  // main.cpp
 
@@ -67,7 +46,7 @@ bool attach() {
     if (g_shared) return true;
 #ifdef _WIN32
     wchar_t name[64];
-    swprintf(name, 64, L"Local\\Kerosene.Instance.%lu", GetCurrentProcessId());
+    swprintf(name, 64, L"Local\\MangoMenu.Instance.%lu", GetCurrentProcessId());
     g_mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Shared), name);
     if (!g_mapping) return false;
     g_shared = static_cast<Shared*>(MapViewOfFile(g_mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared)));
@@ -108,48 +87,7 @@ bool claim(int64_t from) {
     return true;
 }
 
-// ---- copies that don't take part (before 0.9.1, forks) ----------------------------------------------------
 #ifdef _WIN32
-bool contains(const uint8_t* lo, size_t n, const char* s) {
-    const size_t k = strlen(s);
-    if (n < k) return false;
-    const uint8_t* end = lo + n - k;
-    for (const uint8_t* p = lo; p <= end; ++p) {
-        p = static_cast<const uint8_t*>(memchr(p, s[0], size_t(end - p) + 1));
-        if (!p) return false;
-        if (memcmp(p, s, k) == 0) return true;
-    }
-    return false;
-}
-
-// Does this module carry Kerosene's code? Only its initialised data sections are read (what a compiler puts
-// strings in), each only if Windows says it's readable. 0: no, 1: an older copy or a fork, 2: a copy that waits.
-int kind(uint8_t* base) {
-    __try {
-        auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
-        if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
-        auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-        if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
-        auto sec = IMAGE_FIRST_SECTION(nt);
-        bool prefix = false, spawner = false, marker = false;
-        for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
-            const DWORD c = sec[i].Characteristics;
-            if (!(c & IMAGE_SCN_CNT_INITIALIZED_DATA) || (c & IMAGE_SCN_MEM_EXECUTE) || !(c & IMAGE_SCN_MEM_READ)) continue;
-            const uint8_t* lo = base + sec[i].VirtualAddress;
-            const size_t n = std::min<size_t>(sec[i].Misc.VirtualSize, 64u << 20);
-            MEMORY_BASIC_INFORMATION mi;
-            if (!n || !VirtualQuery(lo, &mi, sizeof(mi)) || mi.State != MEM_COMMIT) continue;
-            prefix = prefix || contains(lo, n, "[Kerosene] ");
-            spawner = spawner || contains(lo, n, "Despawn Previous");
-            marker = marker || contains(lo, n, kKeroseneInstanceMarker);
-        }
-        if (!prefix || !spawner) return 0;
-        return marker ? 2 : 1;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
-    }
-}
-
 struct Seen { uint64_t base; std::wstring path; };  // a module ViceHook may unload, and another may load at its base
 std::vector<Seen> g_seen;
 bool g_warnedHooks = false;
@@ -182,20 +120,8 @@ void scan() {
         if (known) continue;
         g_seen.push_back({base, path});
         // Plugins only: modules ViceHook loaded from the mods folder (its copies report that folder too).
-        int k = 0;
         const bool inMods = !mods.empty() && folderOf(path).size() == mods.size() && _wcsnicmp(folderOf(path).c_str(), mods.c_str(), mods.size()) == 0;
-        if (inMods) k = kind(me.modBaseAddr);
-        if (inMods && k == 0) addons::found(m, path);
-        if (k == 1) {
-            scriptUnregister(m);
-            util::log("instance: %s at %p is another copy of Kerosene (older, or built from it): its scripts are stopped, "
-                      "so nothing runs twice. Keep one of the two in the mods folder.",
-                      fileName(path).c_str(), me.modBaseAddr);
-            util::notify("%s is another copy of Kerosene: stopped it so nothing runs twice. Remove one of them from the mods folder.",
-                         fileName(path).c_str());
-        } else if (k == 2) {
-            util::log("instance: %s at %p is another copy of Kerosene (it waits, so it does nothing)", fileName(path).c_str(), me.modBaseAddr);
-        }
+        if (inMods) addons::found(m, path);
     }
     CloseHandle(snap);
     addons::reap(present);
@@ -228,12 +154,12 @@ bool waitForTurn() {
             const int64_t beat = g_shared->beat;
             if (beat != g_lastBeat) { g_lastBeat = beat; g_still = 0; }
             else if (++g_still >= kOwnerLostFrames && claim(cur)) {
-                util::log("instance: the Kerosene that ran this game stopped; this copy (%s) takes over", fileName(g_selfPath).c_str());
+                util::log("instance: the previous Mango Menu stopped; this copy (%s) takes over", fileName(g_selfPath).c_str());
                 break;
             }
             if (!told) {
                 told = true;
-                util::log("instance: another Kerosene (%s) already runs this game; this copy (%s) waits and does nothing",
+                util::log("instance: another Mango Menu (%s) already runs this game; this copy (%s) waits and does nothing",
                           fileName(g_shared->ownerPath).c_str(), fileName(g_selfPath).c_str());
             }
         }

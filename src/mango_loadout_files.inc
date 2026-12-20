@@ -61,34 +61,36 @@ bool saveSaved(){
     util::notify("Cannot save loadouts.txt");
     return false;
 }
-void saveCarried(std::string name,int index=-1){
+void saveLoadout(Loadout snapshot,int index=-1){
     if(g_applying || jobs::busy() || busyBench())return util::notify("Wait for the current job");
     auto p=game::me();
     Carrier actor{p,game::modelOf(p)};
-    if(!actor.valid())return;
-    Loadout snapshot=current(p,name);
+    if(!actor.valid())return util::notify("Character unavailable");
     if(snapshot.weapons.empty())return util::notify("Nothing carried");
-    g_applying=jobs::post("Reading loadout",[=]()mutable{
+    g_applying=jobs::post("Reading loadout",[actor,p,index,snapshot=std::move(snapshot)]()mutable{
         ReleaseLoadout release;
-        // Only a drawn weapon has a readable parts list. Do not give or
-        // remove any weapon while taking the snapshot.
+        auto changed=[] {util::notify("Character changed. Save cancelled.");};
+        if(!actor.valid())return changed();
+        // An edited builder can have a different lead gun from the one
+        // currently drawn. Restore the player's hand, not the builder slot.
+        const auto original=currentWeapon(p);
         size_t missed=0;
         for(auto h:snapshot.weapons){
-            if(!actor.valid())return util::notify("Character changed. Save cancelled.");
+            if(!actor.valid())return changed();
             if(kindOf(h)!=kLong && kindOf(h)!=kHand)continue;
-            if(!actor.draw(h)){++missed;continue;}
+            // Keep explicit workshop edits (including stock) and never
+            // give an unowned selection just to populate the builder.
+            if(snapshot.parts.count(h) || !carried(p,h))continue;
             Setup parts;
-            bool read=false;
-            for(int i=0;i<18 && actor.valid();++i){
-                WAIT(0);
-                if(actor.valid() && snapshotParts(h,parts)){read=true;break;}
-            }
-            if(read)snapshot.parts[h]=parts;else ++missed;
+            if(snapshotParts(actor,h,parts))snapshot.parts[h]=std::move(parts);
+            else ++missed;
         }
-        if(!actor.valid())return util::notify("Character changed. Save cancelled.");
-        if(snapshot.drawn==kUnarmed)WEAPON::SET_CURRENT_PED_WEAPON(p,kUnarmed,TRUE,0,FALSE,FALSE,0);
-        else if(snapshot.drawn)actor.draw(snapshot.drawn);
-        if(!actor.valid())return;
+        if(!actor.valid())return changed();
+        if(original && currentWeapon(p)!=original){
+            if(original==kUnarmed)WEAPON::SET_CURRENT_PED_WEAPON(p,kUnarmed,TRUE,0,FALSE,FALSE,0);
+            else actor.draw(original);
+        }
+        if(!actor.valid())return changed();
         if(index<0)g_saved.push_back(snapshot);
         else if(index<int(g_saved.size()) && g_saved[index].name==snapshot.name){
             for(auto& entry:g_saved[index].parts)if(includes(snapshot.weapons,entry.first))snapshot.parts.insert(entry);
@@ -99,6 +101,9 @@ void saveCarried(std::string name,int index=-1){
             if(ui::isOpen())ui::refresh();
         }
     });
+}
+void saveCarried(std::string name,int index=-1){
+    saveLoadout(current(game::me(),name),index);
 }
 void loadoutCard(ui::Item& row,const Loadout& lo){
     uint32_t lead=find(lo.drawn)?lo.drawn:0;

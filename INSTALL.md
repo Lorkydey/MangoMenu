@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.21
+# Mango Menu 1.1.0-beta.22
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -6,7 +6,7 @@ For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** an
 
 1. Close the game. Back up your saves or start a separate story profile. Money, inventory and character changes can persist.
 2. Extract the release ZIP. In VODKA use **Mods → Open folder** or find the `mods` folder next to `vodka.exe`.
-3. Back up any existing ViceHook or trainer installation outside the mods folder. Avoid loading duplicate copies of ViceHook, Kerosene or Mango. Copy the **contents** of the ZIP's `mods` folder into VODKA's `mods` folder.
+3. Back up any existing ViceHook or trainer installation outside the mods folder. Avoid loading duplicate copies of ViceHook or Mango. Copy the **contents** of the ZIP's `mods` folder into VODKA's `mods` folder.
 
 ```text
 mods/
@@ -27,6 +27,12 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 22
+
+* **F11** works when another menu starts first. Keep only one copy of Mango, including renamed copies. If another menu also uses F11, rebind that shortcut in its settings.
+* **Loadouts → Guns → Build a Loadout → Save As Loadout** captures fitted parts on the guns you carry. **Save What I Carry** also reads holstered weapons. Choose **Equip** or press **Right** on a saved loadout to restore it. Check **Last result** if a part could not be verified.
+* If an older save has no accessory data, fit your parts and use **Overwrite With What I Carry** once. This replaces the whole weapon list, so check your wheel first. You can also save a separate loadout.
 
 ## New in beta 21
 
