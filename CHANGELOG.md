@@ -1,5 +1,12 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.21
+
+* Fixed a case where **Apply** added a weapon to the wheel but failed to fit its accessories. Mango now checks the active character’s locker and can identify a holstered weapon even when the game reports empty hands.
+* Added a second draw attempt after fitting if the character is still unarmed. The confirmation distinguishes an equipped weapon from a verified fit in inventory.
+* Filtered out preview models with no known attachment slot unless the game reports them as compatible. Added checks for busy inventory transactions and ambiguous copies.
+* Added offline tests for the AdB PD-90 with three parts, the AdB FRA, duplicate weapons and repeated applications.
+
 ## 1.1.0-beta.20
 
 * Moved **Full Perf Upgrade** directly below **Instant Repair** in Vehicles. It chooses the highest verified mechanical upgrades from the current kit, skips unranked parts and leaves the vehicle’s appearance alone.

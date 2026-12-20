@@ -258,7 +258,8 @@ static bool rimCall(uint64_t* result){
 }
 // Different catalogs, two local IDs for a suppressor, one partial match.
 // A carried slot can become unavailable between preview and application.
-static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687,0x298D4E30};
+static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687,0x298D4E30,0xD20C3144,0x78F78BAD};
+static unsigned fraAmmo=0,guidDraws=0;
 static unsigned slot(uint32_t hash){
     for(unsigned i=0;i<std::size(wheel);i++)if(wheel[i]==hash)return i;
     return unsigned(std::size(wheel));
@@ -279,12 +280,23 @@ struct SlotInventory {
     uint32_t optic=original;
     bool published=false;
     unsigned adds=0,equips=0,alternates=0,wardrobeReads=0;
-    bool active() const {return inventoryMode>=4 && inventoryMode<=9 && equipped==wheel[4];}
-    bool noGuid() const {return inventoryMode==7 || inventoryMode==8;}
+    // The pistol stays in hand in these modes. Mode 15 replays the
+    // AdB FRA pickup, stock Apply and a second Apply with an optic.
+    bool fra() const {return inventoryMode==15;}
+    // A three-part PD-90 pickup can stay holstered while unarmed is current.
+    bool pd90() const {return inventoryMode==17 || inventoryMode==18;}
+    unsigned target() const {return pd90()?6:fra()?5:4;}
+    static constexpr uint32_t pdParts[]={0x085E77E2u,0x14F20FACu,0xD389CB9Du};
+    std::set<uint32_t> pdOwned,pdFitted;
+    uint32_t wanted() const {return fra()?0x725DF018u:replacement;}
+    bool holstered() const {return inventoryMode>=10 && inventoryMode<=18 && (carriedMask&(1u<<target()));}
+    bool active() const {return holstered() || (inventoryMode>=4 && inventoryMode<=9 && equipped==wheel[4]);}
+    bool noGuid() const {return inventoryMode==7 || inventoryMode==8 || holstered();}
     bool add(uint64_t item){
         ++adds;
+        if(pd90())return active() && pdOwned.insert(uint32_t(item)).second;
         if(!active() || inventoryMode==6 || inventoryMode==8 || inventoryMode==9 ||
-           item!=replacement || published)return false;
+           item!=wanted() || published)return false;
         published=true;
         return true;
     }
@@ -297,22 +309,29 @@ struct SlotInventory {
     // INVENTORY_GET_INVENTORY_ITEM and GET_CHILD share wardrobe::Rec.
     bool record(bool child,uint64_t id,uint64_t index,void* out) const {
         struct Row {uint64_t guid,parent;uint32_t item,slot;bool fitted,present=true;};
+        const bool duplicate=inventoryMode==8 || inventoryMode==12 || inventoryMode==16;
+        const bool worn=inventoryMode!=14 && inventoryMode!=16 && !pd90();
+        const uint32_t carried=inventoryMode==17?0x2AE8F328u:0x7A78C04Du;
         const Row rows[]={
             // wardrobe::load climbs from 330 to the root, then identifies Jason
             // by the male body. The wardrobe and locker are siblings.
-            {328,0,0,0,true},
-            {329,328,0x4F31C2D3,1,true},
+            {328,0,0x48C58E62,0,true},
+            {329,328,0x4F31C2D3,0xD07C7F8D,true},
             {330,329,0x350BCC77,0x3DABBFA7,true},
             {331,330,0x28B9713F,0,true},
-            {332,329,0x7A2BBA25,0,true},
-            {333,332,wheel[4],inventoryMode==6?0xDEADBEEFu:0x7A78C04Du,true},
-            {334,332,wheel[4],0x7A78C04D,true,inventoryMode==8},
-            {339,334,0xCA5732BE,0x57D30765,true,inventoryMode==8},
+            {332,329,0x7A2BBA25,0x5FF915FB,true},
+            {333,332,wheel[target()],(inventoryMode==6 || inventoryMode==13)?0xDEADBEEFu:carried,worn},
+            {334,332,wheel[4],0x7A78C04D,worn,duplicate},
+            {339,334,0xCA5732BE,0x57D30765,true,duplicate},
             // The marked variant does not own the optic slot in mode 9.
             {338,333,0x1234ABCD,0x57D30765,true,inventoryMode==9},
-            {335,333,0xCA5732BE,0x57D30765,inventoryMode!=9},
-            {336,335,original,0xA801CF6D,optic==original},
-            {337,335,replacement,0xA801CF6D,optic==replacement,published}
+            {335,333,pd90()?0xBD4CC99Du:fra()?0x6B9F99FBu:0xCA5732BEu,
+                     pd90()?0x240E43D6u:fra()?0xCE7B3DBBu:0x57D30765u,inventoryMode!=9},
+            {336,335,original,0xA801CF6D,optic==original,!fra() && !pd90()},
+            {337,335,wanted(),fra()?0xB610AD61u:0xA801CF6Du,optic==wanted(),published},
+            {340,335,pdParts[0],0x11DF8310u,pdFitted.count(pdParts[0])!=0,pdOwned.count(pdParts[0])!=0},
+            {341,335,pdParts[1],0x2B99CEE9u,pdFitted.count(pdParts[1])!=0,pdOwned.count(pdParts[1])!=0},
+            {342,335,pdParts[2],0x611CBAF9u,pdFitted.count(pdParts[2])!=0,pdOwned.count(pdParts[2])!=0}
         };
         for(const auto& row:rows){
             if(!row.present)continue;
@@ -337,9 +356,16 @@ struct SlotInventory {
     }
     bool equip(uint64_t id,bool on){
         ++equips;
+        if(pd90()){
+            assert(id>=340 && id<=342);
+            const auto part=pdParts[id-340];
+            assert(pdOwned.count(part));
+            if(on)pdFitted.insert(part);else pdFitted.erase(part);
+            return true;
+        }
         assert(id==336 || (id==337 && published));
         if(inventoryMode==6 || inventoryMode==8 || (inventoryMode==5 && (id==337 || !on)))return false;
-        const auto item=id==336?original:replacement;
+        const auto item=id==336?original:wanted();
         if(on)optic=item;
         else if(optic==item)optic=0;
         return true;
@@ -391,6 +417,7 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
         mappedCatalog=heldCatalogOnly=replaceOnWrite=false;
         partialLists=delayOnWrite=hiddenFor=0;
         inventoryMode=guidReads=checksByGuid=rejectedPart=0;
+        fraAmmo=guidDraws=0;
         storyInventory=0xC0000003u;
         skippedDraws=gives=catalogMode=0;weaponObject=333;pendingSwap={};
         for(auto& parts:mappedParts)parts.clear();
@@ -434,13 +461,15 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==29)storyInventory=uint32_t(value);
     if(op==3 || op==25)slotInventory={};
     if(op==30)return slotInventory.add(value);
-    if(op==31)return value && slotInventory.optic==value;
+    if(op==31)return slotInventory.pd90()?uint32_t(slotInventory.pdFitted.count(uint32_t(value))):value && slotInventory.optic==value;
     if(op==32)return slotInventory.adds;
     if(op==33)return slotInventory.equips;
     if(op==34)return slotInventory.active()?inventoryMode:0;
     if(op==35)return slotInventory.addAt(value);
     if(op==36)return slotInventory.alternates;
     if(op==37)return slotInventory.wardrobeReads;
+    if(op==38)return fraAmmo;
+    if(op==39)return guidDraws;
     return fitted;
 }
 static bool weaponCatalog(uint32_t hash,uint64_t** out){
@@ -481,6 +510,10 @@ static bool weaponCatalog(uint32_t hash,uint64_t** out){
         --partialLists;
         constexpr uint32_t baseOnly[]={0x276D19EB};
         return publish(baseOnly);
+    }
+    if(mappedCatalog && hash==wheel[5]){
+        constexpr uint32_t fra[]={0x725DF018};
+        return publish(fra);
     }
     if(mappedCatalog)return hash==wheel[4]?publish(rifle):publish(pistol);
     constexpr uint32_t ordinary[]={1,2,4}, alternate[]={8,2,16}, partial[]={1};
@@ -600,13 +633,17 @@ VH_API unsigned testCloset(int sex){
     if(sex!=-2)closetSex=sex;
     return wardrobeWrites;
 }
+// A ped index (42) is not a persistent character handle (61).
+static void storyPedCall(uint64_t* r,uint32_t owner,bool direct=true){
+    if(current==0xCFF4391AEED220A9ull && args[0]==owner)r[0]=61;
+    if(direct && current==0x9351E011CE38F58Eull && args[0]==61)r[0]=42;
+    if(current==0xC2AFEF69CD5E1C47ull && args[0]==42)r[0]=61;
+    if(current==0xE14D40F7F7B2B95Dull && args[0]==61)r[0]=owner;
+}
 static void closetCall(uint64_t* r){
     if(closetSex<0)return;
     const bool male=closetSex!=0;
-    uint32_t owner=male?0x072B3FF4u:0xD058819Fu;
-    if(current==0xCFF4391AEED220A9ull && args[0]==owner)r[0]=61;
-    if(current==0x9351E011CE38F58Eull && args[0]==61)r[0]=42;
-    if(current==0xE14D40F7F7B2B95Dull && args[0]==42)r[0]=owner;
+    storyPedCall(r,male?0x072B3FF4u:0xD058819Fu);
     if(current==0x8B7745B99260A055ull && args[0]==42)r[0]=male;
     const uint32_t inventoryId=male?0xC0000003u:0xC0000002u;
     if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=inventoryId;
@@ -770,19 +807,39 @@ VH_API uint64_t* nativeCall(){
     if((carriedMask || equipped || mappedCatalog) && args[0]==42){
         if(current==0x6DEF2C9A2589560Cull)r[0]=character;
         if(current==0x2BD74AAD0D65E791ull)r[0]=(carriedMask>>slot(uint32_t(args[2])))&1;
+        // A newly given AdB FRA cannot be drawn until its ammo type is filled.
+        constexpr uint32_t fraType=0x22CDA91D;
+        if(current==0xCD94608B80152C74ull && args[2]==wheel[5])r[0]=fraType;
+        if(current==0x85DF36CC23E9EDD3ull && args[3]==wheel[5]){
+            assert(args[2]);*reinterpret_cast<int*>(args[2])=180;r[0]=1;
+        }
+        if(current==0xEE189281A02E1E0Full && args[2]==fraType){
+            assert((carriedMask&(1u<<5)) && args[3]==180);
+            fraAmmo=unsigned(args[3]);
+        }
         if(current==0xAB6883F352096D4Dull){
             ++draws;
+            if(args[2]==wheel[5] && !fraAmmo)return r;
             if(skippedDraws)--skippedDraws;
             else if(!blockDraw && (carriedMask&(1u<<slot(uint32_t(args[2])))))drawItem(uint32_t(args[2]));
         }
+        if(current==0xC2A86DC7ED046A01ull){
+            assert(slotInventory.holstered() && draws && blockDraw && argcells==8 && args[2] && args[3]);
+            auto guid=reinterpret_cast<const uint64_t*>(args[2]);
+            assert(!(args[2]&15) && guid[0]==333 && guid[1]==SlotInventory::high && !guid[2] && !guid[3]);
+            ++guidDraws;
+            if(inventoryMode==10)drawItem(wheel[4]);
+            if(inventoryMode==18 && slotInventory.pdFitted.size()==3)drawItem(wheel[6]);
+        }
     }
     if(slotInventory.active()){
+        storyPedCall(r,0x072B3FF4u,!slotInventory.pd90());
+        if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=storyInventory;
         if(slotInventory.noGuid()){
             if(current==0xC498B5E24B6DE1D7ull && args[0]==42){
                 assert(argcells==3 && args[2]);
                 return r;
             }
-            if(current==0xE14D40F7F7B2B95Dull && args[0]==42)r[0]=0x072B3FF4u;
             if(current==0x8B7745B99260A055ull && args[0]==42)r[0]=1;
             if(current==0xE7A37576779202C1ull && args[2]==0x350BCC77){
                 assert(argcells==5 && args[0]==storyInventory && args[1] && args[3]==0x3DABBFA7 && args[4]);
@@ -845,7 +902,7 @@ VH_API uint64_t* nativeCall(){
         r[0]=weaponCatalog(uint32_t(args[0]),reinterpret_cast<uint64_t**>(args[1]));
     if(equipped){
         if(current==0x465FE2ABC5781BB4ull && args[0]==42){*reinterpret_cast<uint64_t*>(args[2])=equipped;r[0]=1;}
-        if(current==0x650F4A03C4C6F56Cull && args[0]==42)r[0]=weaponObject;
+        if(current==0x650F4A03C4C6F56Cull && args[0]==42 && equipped!=0x5595784Fu)r[0]=weaponObject;
         if(args[0]==weaponObject){
             if(current==0xD1F0E9882BD42914ull)r[0]=1;
             if(current==0x0BBE7D0D80981DB3ull && !hiddenFor)
@@ -888,8 +945,8 @@ VH_API uint64_t* nativeCall(){
     if(current==0x04D21127C5AD3A60ull)clockHour=(unsigned)args[0];
     if(current==0x01F6A4A5A6E8B0E5ull && args[1]==1 && args[2]==1)weatherHash=(unsigned)args[0];
     if(current==0x09D5557CAEFDE2C9ull || current==0x4358CD16B414BD51ull)r[0]=weatherHash;
-    if(current==0xA30CCB4C6C838EE9ULL) r[0]=(args[0]==0x63701876||args[0]==0x298D4E30||args[0]==0x29EB8AE0||args[0]==0x362C337E||args[0]==0x29E48687);
-    if(current==0xAE6600DA1235EB35ULL) r[0]=args[0]==0x29E48687 ? 0xD49321D4 : args[0]==0x298D4E30 ? 0x39D5C192 : 0x18D5FA97;
+    if(current==0xA30CCB4C6C838EE9ULL) r[0]=slot(uint32_t(args[0]))<std::size(wheel);
+    if(current==0xAE6600DA1235EB35ULL) r[0]=args[0]==wheel[3] ? 0xD49321D4 : args[0]==wheel[6] ? 0xC6E9A5C5 : (args[0]==wheel[4] || args[0]==wheel[5]) ? 0x39D5C192 : 0x18D5FA97;
     if(street.key){
         auto& s=street;
         const auto id=args[0];

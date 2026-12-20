@@ -21,7 +21,13 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 20](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.20)
+## New in [beta 21](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.21)
+
+**Weapons → Modify → Apply** can now fit compatible parts even if the game keeps your weapon holstered. Mango checks the selected weapon in your character’s locker, verifies the parts, and tells you whether the weapon is in hand or ready to draw from the wheel.
+
+[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.21/MangoMenu-1.1.0-beta.21-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
+
+## Highlights from [beta 20](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.20)
 
 * **Vehicles → Full Perf Upgrade** sits directly below **Instant Repair**. It picks the best verified mechanical upgrades in the current kit and keeps your wheels, bumpers and ride height.
 * **Vehicles → Modify → Wheels & Tires** separates aftermarket and factory rims. Preview a replacement with the arrows and press **Backspace** to cancel.
