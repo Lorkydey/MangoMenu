@@ -1175,7 +1175,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     IWICStream* stream=nullptr; IWICBitmapEncoder* enc=nullptr; IWICBitmapFrameEncode* frame=nullptr;
     const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
-    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 405 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 795 : wcsstr(file,L"Powers.") ? 716 : 965)};
+    WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 478 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 795 : wcsstr(file,L"Powers.") ? 716 : 965)};
     if(wcsstr(file,L"Workbench")||wcsstr(file,L"Spoof"))area={0,0,w,h};
     if(wcsstr(file,L"VehicleShop"))area={26,33,1214,760};
     if(wcsstr(file,L"ModAll"))area={26,33,1214,637};

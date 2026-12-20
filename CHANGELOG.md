@@ -1,5 +1,10 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.23
+
+* Added **Donate** and **Join Discord** to **F11 → Made by Lorkydey**. One opens the [Mango Menu Tipeee page](https://tipeee.com/mangomenu), the other opens the [Discord invite](https://discord.gg/SY2AdKmb6F).
+* Added keyboard and controller hints for both links. Holding the button won't open a stack of tabs.
+
 ## 1.1.0-beta.22
 
 * Fixed a startup conflict that could leave F11 unresponsive when running multiple menus ([#15](https://github.com/Lorkydey/MangoMenu/issues/15)). Mango now checks for duplicate copies of itself only.

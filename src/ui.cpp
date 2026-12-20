@@ -2684,6 +2684,7 @@ void drawMenu(double frameTime) {
 
     // 6. Footer
     if (settings.showHints || draft.active) {
+        const bool creditLink = creditPage && cur && cur->type == Type::Action;
         bool adj = cur && cur->adjustable();
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
         const bool cars=cur && !g_pick && carArrows(*cur);
@@ -2709,7 +2710,7 @@ void drawMenu(double frameTime) {
             footerCell(cars && alternate?"← →   Browse":"↑ ↓   Browse", x, w * 0.5f, r1, true);
             footerCell((cars ? carLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : std::string(page ? "← →   Page" : "← →   Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
-            footerCell(g_pick ? "Enter   Bind" : "Enter   Select", x, w / 3.f, r2, !creditPage);
+            footerCell(g_pick ? "Enter   Bind" : creditLink ? "Enter   Open" : "Enter   Select", x, w / 3.f, r2, !creditPage || creditLink);
             footerCell("⌫   Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + "   Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
@@ -2727,7 +2728,7 @@ void drawMenu(double frameTime) {
             const char* sel = fam == 1 ? "\xE2\x9C\x95" : fam == 2 ? "B" : "A";   // cross (U+2715)
             const char* back = fam == 1 ? "\xE2\x97\x8B" : fam == 2 ? "A" : "B";  // circle (U+25CB)
             const char* shoulder = fam == 1 ? "R1" : fam == 2 ? "R" : "RB";
-            footerCell(relabel(i18n::tr(g_pick ? "A: Bind This Row" : "A: Select"), "A", sel).c_str(), x, w / 3.f, r2, !creditPage);
+            footerCell(relabel(i18n::tr(g_pick ? "A: Bind This Row" : creditLink ? "A: Open" : "A: Select"), "A", sel).c_str(), x, w / 3.f, r2, !creditPage || creditLink);
             footerCell(relabel(i18n::tr("B: Back"), "B", back).c_str(), x + w / 3.f, w / 3.f, r2, true);
             (void)shoulder;
             std::string combo = padComboName(padCombo(Hotkey::Menu));  // in this pad's labels, without the spaces

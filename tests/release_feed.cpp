@@ -6,9 +6,13 @@
 
 int main() {
     using releases::Status;
-    constexpr auto preview = R"([{"tag_name":"v1.1.0-beta.22","draft":false,"prerelease":true}])";
-    assert(releases::select(preview,"v1.1.0-beta.21").status==Status::Newer);
-    assert(releases::select(preview,"v1.1.0-beta.22").status==Status::Current);
+    constexpr auto preview = R"([{"tag_name":"v1.1.0-beta.23","draft":false,"prerelease":true}])";
+    assert(releases::select(preview,"v1.1.0-beta.22").status==Status::Newer);
+    assert(releases::select(preview,"v1.1.0-beta.23").status==Status::Current);
+    for (auto url : {L"", L"https://example.com", L"https://discord.gg/another",
+                     L"https://tipeee.com/mangomenu-extra", L"https://discord.gg/SY2AdKmb6F?x"})
+        assert(!releases::openContact(url));
+    puts("PASS unlisted credit destinations rejected");
     constexpr auto feed = R"([
         {"tag_name":"v1.1.0-beta.9","draft":false,"prerelease":true},
         {"tag_name":"v1.1.0-beta.11","draft":false,"prerelease":true},
