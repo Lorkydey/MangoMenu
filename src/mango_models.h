@@ -22,6 +22,12 @@ inline bool local(const std::wstring& name) {
 }
 enum Shape { Sport, Saloon, Pickup, Van, Bike, Boat, Jet, Heli, Bus, Utility,
              Sidearm, Revolver, Carbine, LongGun, Launcher, Blade, Club, Grenade, Tool, Limit };
+// Shared by the gallery and the optional offline first-view renderer.
+inline unsigned vehiclePaint(uint32_t hash){
+    constexpr unsigned paints[]={0xDD533C,0x3784AF,0xFFA329,0x37A7A0,0x667488,0xCFD6D7,0x7C69B4,0xB42238};
+    return paints[hash%std::size(paints)];
+}
+constexpr unsigned vehicleTrim=0x88939F;
 struct Point {float x,y,z;};
 struct Builder {
     Model& m;

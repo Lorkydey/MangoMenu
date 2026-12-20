@@ -18,6 +18,28 @@ const Spec* lookup(uint32_t weapon,uint32_t mod){
     for(;it!=std::end(specs) && it->weapon==weapon;++it)if(it->mod==mod)return it;
     return nullptr;
 }
+// A hand object can report its entire assembly, including e.g. the FRA
+// bolt. Ignore only exact, single-option components with no inventory slot
+// on this weapon. Keep unknown IDs and alternate variants for validation.
+static void excludeFixed(uint32_t weapon,Parts& ids){
+    if(ids.empty())return;
+    const auto model=listing(weapon);
+    if(!model || model->similar || !model->count)return;
+    const auto first=firstComponent(weapon);
+    auto last=first;
+    while(last!=std::end(components) && last->weapon==weapon)++last;
+    ids.erase(std::remove_if(ids.begin(),ids.end(),[&](uint32_t id){
+        if(lookup(weapon,id))return false;
+        auto part=std::find_if(first,last,[&](const Component& c){return c.mod==id;});
+        if(part==last)return false;
+        auto mount=mango_native::mountFor(model,part->model);
+        if(!mount || !mount->socket)return false;
+        return std::none_of(first,last,[&](const Component& c){
+            auto other=mango_native::mountFor(model,c.model);
+            return c.mod!=id && other && other->socket==mount->socket;
+        });
+    }),ids.end());
+}
 constexpr uint64_t itemInfo=0x3B546F7668FF1710ull,childInfo=0xD4C7C4BB3265B7A0ull,
                    equipInfo=0x7AD89F2F8CBCEE1Dull;
 struct Record {

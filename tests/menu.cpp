@@ -19,7 +19,7 @@ bool openContact(std::wstring_view url) {
 }
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.24"};
+    return {Status::Newer, "v1.1.0-beta.25"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -628,6 +628,11 @@ namespace wallet {
 static constexpr uint32_t opticItem=0xC46E2FAEu,opticSlot=0xA801CF6Du;
 static constexpr uint64_t baseGuid[]={335,0xabcdef0123456789ull};
 static uint32_t expectedSlot(unsigned mode,uint32_t item){
+    if(mode>=19 && mode<=21){
+        if(item==0xD666D93Du)return 0xB610AD61u;
+        if(item==0x7B031D14u)return 0xD7E3F96Bu;
+        return 0;
+    }
     if(mode==17 || mode==18){
         if(item==0x085E77E2u)return 0x11DF8310u;
         if(item==0x14F20FACu)return 0x2B99CEE9u;
@@ -1592,10 +1597,13 @@ static void checkLoadouts(){
     testStore(29,0xC0000004u);
     // Fail an atomic replacement of this test fixture so saveSaved reloads
     // the real file. Subsequent menu actions now exercise the parsed records.
-    HANDLE reading=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
-    assert(reading!=INVALID_HANDLE_VALUE);
-    byName("Rename...").fn();tap('X');tap(VK_RETURN);
-    CloseHandle(reading);ui::pop();
+    auto reloadFromDisk=[&]{
+        HANDLE reading=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+        assert(reading!=INVALID_HANDLE_VALUE);
+        byName("Rename...").fn();tap('X');tap(VK_RETURN);
+        CloseHandle(reading);ui::pop();
+    };
+    reloadFromDisk();
     for(auto name:{"Loadout 6","Loadout 7"}){
         testStore(40,0);
         const auto before=testStore(33,0);
@@ -1659,6 +1667,70 @@ static void checkLoadouts(){
     assert(testStore(31,0x6C4A7835u) && testStore(33,0)==2 && !testStore(32,0));
     assert(byName("Last result").value()=="1/1 carried");
     puts("PASS hidden inventory optic cleared and restored on the drawn gun");
+
+    // A legacy FRA record mixes seven slotted items with four drawable-only
+    // IDs. Load the original ordering from the simulator's loadouts.txt.
+    {
+        std::ofstream fixture(file,std::ios::binary|std::ios::app);
+        fixture<<"FRA archive|D20C3144|D20C3144|D20C3144:3ADA1B5B,7B031D14,805F48BB,B06BFBA8,"
+                 "BEFBA407,C9D3CE77,D666D93D,E491431A,E9FA5AC4,EA7A6369,FB5EE0D6\n"
+                 "FRA unknown|D20C3144|D20C3144|D20C3144:7B031D14,FFFFFFFF\n"
+                 "FRA display only|D20C3144|D20C3144|D20C3144:805F48BB,B06BFBA8,E9FA5AC4,EA7A6369\n";
+        assert(fixture.good());
+    }
+    enter("Legacy");reloadFromDisk();
+    const uint32_t slotted[]={0x3ADA1B5Bu,0xC9D3CE77u,0xBEFBA407u,0xE491431Au,0xFB5EE0D6u,0xD666D93Du,0x7B031D14u};
+    auto fra=[&](unsigned mode){
+        testStore(3,mode==20?0:1u<<5);
+        testStore(1,mode==21?0xD20C3144u:0x5595784Fu);
+        testStore(15,1);testStore(19,3);testStore(25,mode);testStore(12,1);
+        for(unsigned i=0;i<std::size(slotted);++i)assert(bool(testStore(31,slotted[i]))==(i<5));
+    };
+    auto checkFra=[&](unsigned mode){
+        assert(testStore(6,0)==(mode==21?0xD20C3144u:0x5595784Fu));
+        assert(!testStore(11,0) && testStore(22,0)==unsigned(mode==20));
+        assert(testStore(32,0)==(mode==20?2u:0u) && testStore(33,0)==2 && !testStore(36,0));
+        for(auto id:slotted)assert(testStore(31,id));
+    };
+    for(unsigned mode:{19u,20u,21u}){
+        fra(mode);
+        enter("FRA archive");byName("Equip").fn();drain();ui::pop();
+        checkFra(mode);
+        assert(byName("Last result").value().find("Check parts")==std::string::npos);
+        byName("FRA archive").onRight();drain();
+        checkFra(mode);
+        assert(byName("Last result").value().find("Check parts")==std::string::npos);
+        // Filtering a record to zero must never be treated as an explicit
+        // clear. A truly unknown ID must also protect the other fitted part.
+        byName("FRA unknown").onRight();drain();checkFra(mode);
+        assert(byName("Last result").value().find("Check parts")!=std::string::npos);
+        byName("FRA display only").onRight();drain();checkFra(mode);
+    }
+    puts("PASS FRA saved assembly, owned or fresh, drawn or holstered, repeat Equip and unsafe IDs");
+    // All eleven IDs are in the native hand catalog. The object reports
+    // fixed pieces and the stock, while the optic is inventory-only.
+    testStore(42,1);
+    assert(testStore(16,0x805F48BBu) && testStore(16,0x7B031D14u));
+    assert(!testStore(16,0xD666D93Du) && testStore(31,0xD666D93Du));
+    enter("Build a Loadout");byName("Save As Loadout...").fn();tap(VK_RETURN);drain();ui::pop();
+    checkFra(21);
+    auto built=util::readLines(file).back();
+    auto fields=util::split(built,'|');
+    assert(fields.size()==4 && fields[1]=="D20C3144" && fields[3].find("D20C3144:")==0);
+    auto parts=util::split(fields[3].substr(9),',');
+    assert(parts.size()==std::size(slotted));
+    for(auto id:slotted)assert(std::find(parts.begin(),parts.end(),util::fmt("%08X",id))!=parts.end());
+    enter("Legacy");reloadFromDisk();
+    testStore(42,0); // stock removed, hidden optic still fitted
+    assert(!testStore(16,0x7B031D14u) && !testStore(31,0x7B031D14u));
+    byName(fields[0]).onRight();drain();
+    assert(byName("Last result").value()=="1/1 carried" && testStore(33,0)==3);
+    assert(!testStore(11,0) && !testStore(32,0) && !testStore(22,0));
+    for(auto id:slotted)assert(testStore(31,id));
+    for(auto id:{0x805F48BBu,0xB06BFBA8u,0xE9FA5AC4u,0xEA7A6369u})assert(testStore(16,id));
+    puts("PASS native FRA hand catalog preserves fixed pieces and restores stock alongside hidden optic");
+    fra(19);byName(fields[0]).onRight();drain();checkFra(19);
+    puts("PASS FRA builder save and reload with exactly the seven fitted inventory IDs");
     testStore(3,0);testStore(1,0);ui::pop();ui::pop();
     assert(util::writeFile(file,"# offline fixture\n"));
     puts("PASS loadouts: legacy, incompatible parts, snapshot, wheel, builder, character switch");
@@ -2153,7 +2225,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==10);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.24" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.25" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -2162,7 +2234,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.24");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.25");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

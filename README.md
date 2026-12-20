@@ -21,11 +21,15 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 23](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.23)
+## New in [beta 24](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.24)
+
+Vehicle previews now fit tyres to each axle and show reflections that move as you rotate the model. Saved gun loadouts also restore attachments when the game reports fixed parts alongside them.
+
+[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.24/MangoMenu-1.1.0-beta.24-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
+
+### Community
 
 Open **F11 → Made by Lorkydey** and choose **Join Discord** to [meet the community](https://discord.gg/SY2AdKmb6F) or **Donate** to [support development on Tipeee](https://tipeee.com/mangomenu).
-
-[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.23/MangoMenu-1.1.0-beta.23-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
 
 ## Fixes from [beta 22](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.22)
 

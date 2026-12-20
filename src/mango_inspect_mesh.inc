@@ -51,10 +51,17 @@ inline void inspectMesh(const std::vector<unsigned char>& vertices,const Coating
         const auto* face=index<coat.faces.size()?&coat.faces[index]:nullptr;
         const auto* map=face && face->map && face->map<=coat.maps.size()?&coat.maps[face->map-1]:nullptr;
         for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){
-            const float u=((x-a.x)*dy-(y-a.y)*dx)*inv;
-            const float v=((y-a.y)*bx-(x-a.x)*by)*inv;
-            const float w=1-u-v;
+            float u=((x-a.x)*dy-(y-a.y)*dx)*inv;
+            float v=((y-a.y)*bx-(x-a.x)*by)*inv;
+            float w=1-u-v;
             if(std::min({u,v,w})<-.00001f)continue;
+            // Use one perspective-correct interpolation for the chassis,
+            // glass, shading normals and UVs. Affine screen-space depth
+            // can put the interior in front of slanted windscreens.
+            if(camera){
+                const float reciprocal=1.f/(w*a.scale+u*b.scale+v*d.scale);
+                u*=b.scale*reciprocal;v*=d.scale*reciprocal;w=1-u-v;
+            }
             const auto idx=y*width+x;
             const float depth=w*a.z+u*b.z+v*d.z;
             if(depth<=(samples==1?z[idx]:buffer[idx].depth))continue;
@@ -67,13 +74,13 @@ inline void inspectMesh(const std::vector<unsigned char>& vertices,const Coating
             Sample p{0,0,0,int8_t(w*a.v.nx+u*b.v.nx+v*d.v.nx),int8_t(w*a.v.ny+u*b.v.ny+v*d.v.ny),
                      int8_t(w*a.v.nz+u*b.v.nz+v*d.v.nz),a.v.r,a.v.g,a.v.b,a.v.gloss};
             if(map){
-                // Interpolate UVs in model space for both perspective cameras.
+                // The live inspector uses its own perspective lens.
                 float du=u,dv=v;
-                if(camera || turn.live){
+                if(!camera && turn.live){
                     float reciprocal=1.f/(w*a.scale+u*b.scale+v*d.scale);
                     du*=b.scale*reciprocal;dv*=d.scale*reciprocal;
                 }
-                face->shade(*map,du,dv,p,quality==2);
+                face->shade(*map,du,dv,p,camera || quality==2);
             }
             if(samples==1){
                 z[idx]=depth;
@@ -87,6 +94,7 @@ inline void inspectMesh(const std::vector<unsigned char>& vertices,const Coating
         const int i=y*W+x;
         const Hit* row=buffer.data()+y*2*width+x*2;
         int nx=0,ny=0,nz=0,r=0,g=0,b=0,gloss=0,n=0;
+        int windows=0,lenses=0,paint=0;
         for(int off:{0,1,width,width+1}){
             const auto& hit=row[off];
             if(!glass.empty()){
@@ -95,6 +103,7 @@ inline void inspectMesh(const std::vector<unsigned char>& vertices,const Coating
                     z[i]=std::max(z[i],cover.depth);
                     nx+=cover.x;ny+=cover.y;nz+=cover.z;
                     gloss+=cover.kind;++n;
+                    windows+=cover.kind==249;lenses+=cover.kind==248;
                     if(hit.depth>-3){
                         const float dot=(hit.nx*cover.x+hit.ny*cover.y+hit.nz*cover.z)*(1.f/16129.f);
                         const float k=.43f+.54f*std::abs(dot);
@@ -106,11 +115,21 @@ inline void inspectMesh(const std::vector<unsigned char>& vertices,const Coating
             if(hit.depth<-3)continue;
             z[i]=std::max(z[i],hit.depth);
             nx+=hit.nx;ny+=hit.ny;nz+=hit.nz;
+            paint+=hit.gloss==202;
             r+=hit.r;g+=hit.g;b+=hit.b;gloss+=hit.gloss;++n;
         }
         if(!n)continue;
         coverage[i]=uint8_t(n);
+        // These three values identify shaders, not continuous roughness.
+        // Averaging them used to turn thin paint edges into bare metal.
+        int finish=gloss/n;
+        if(camera){
+            if(windows*2>=n)finish=249;
+            else if(lenses*2>=n)finish=248;
+            else if(paint*2>=n)finish=202;
+            else if(finish==249 || finish==248 || finish==202)finish-=2;
+        }
         surface[i]={0,0,0,int8_t(nx/n),int8_t(ny/n),int8_t(nz/n),
-                    uint8_t(r/n),uint8_t(g/n),uint8_t(b/n),uint8_t(gloss/n)};
+                    uint8_t(r/n),uint8_t(g/n),uint8_t(b/n),uint8_t(finish)};
     }
 }

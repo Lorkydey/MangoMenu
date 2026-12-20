@@ -2,6 +2,7 @@
 // one selection at a time, without running a game or creating gallery files.
 #define MANGO_ARCHIVE_VIEW
 #include "../src/mango_models.h"
+#include "../src/mango_vehicle_views.h"
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -10,6 +11,63 @@ using namespace mango_native;
 template<class T> void put(Bytes& bytes,size_t off,T value) {
     assert(off+sizeof(T)<=bytes.size());
     memcpy(bytes.data()+off,&value,sizeof value);
+}
+static void wheelFixture(){
+    Bones rig;
+    rig["wheel_lr"]={};
+    rig["wheel_lr_drive"]={};
+    rig["wheel_lm1_inr"].origin={1,0,0};
+    rig["wheel_turn_lf"]={};
+    auto wheels=wheelPivots(rig);
+    assert(wheels.size()==2);
+    rig["track_bones_l"]={};
+    assert(wheelPivots(rig).empty());
+
+    Bytes sys(0x400);
+    put(sys,0x10,uint8_t(6));
+    put(sys,0x70,uint64_t(0x500000A0));
+    put(sys,0x78,uint64_t(0x50000100));
+    put(sys,0x98,uint16_t(4));put(sys,0x9A,uint16_t(4));
+    auto disc=[&](size_t i,float x,float r,float w){
+        size_t k=0x200+i*0x60;
+        put(sys,0xA0+i*8,uint64_t(0x50000000+k));
+        put(sys,0x100+i*64+48,Vec{x,0,0});
+        put(sys,k+0x10,uint8_t(8));
+        put(sys,k+0x14,r);put(sys,k+0x20,Vec{w,r,r});put(sys,k+0x2C,w);
+    };
+    disc(0,-1,1.3822f,.4162f);
+    disc(1,.12f,.268f,.02f);
+    disc(2,0,.268f,.02f);
+    disc(3,0,.13f,.01f); // brake disc on the same axis
+    fitWheels(Page(sys.data(),0x120),wheels);
+    for(auto& w:wheels)assert(!w.radius);
+    fitWheels(Page(sys),wheels);
+    assert(wheels[0].radius==1.3822f && wheels[0].halfWidth==.4162f);
+    auto bike=wheels[1];
+    assert(bike.center.x==0 && bike.radius==.268f && bike.halfWidth==.02f);
+    WheelTransform t{{},{},-bike.halfWidth/.44f,bike.radius/.62f};
+    auto v=t({{.44f,0,.62f},{1,0,1}});
+    assert(std::abs(v.p.x+.02f)<.00001f && std::abs(v.p.z-.268f)<.00001f);
+    assert(v.n.x<-.98f && std::abs(v.n.length()-1.f)<.0001f);
+    put(sys,0x78,~uint64_t(0));
+    for(auto& w:wheels)w.radius=0;
+    fitWheels(Page(sys),wheels);
+    for(auto& w:wheels)assert(!w.radius);
+    puts("PASS independent tyre width, brake rejection, twin hubs, oversize truck and track exclusions");
+}
+
+static void checkTyres(const Listing& item){
+    Mesh mesh,tyres;
+    assert(build(mesh,root(),item,true,0x445C6C,0xCDD0D4) && mesh.highDetail);
+    for(auto& face:mesh.faces)if(face.color==0x1C1F25 && face.gloss==14){
+        tyres.include(face.a.p);tyres.include(face.b.p);tyres.include(face.c.p);
+    }
+    auto size=tyres.high-tyres.low;
+    std::wstring_view id=item.id;
+    if(id==L"cars/bmx")assert(std::abs(size.x-.04f)<.002f && std::abs(size.z-.536f)<.002f);
+    if(id==L"cars/sanchez")assert(std::abs(size.x-.1022f)<.002f);
+    if(id==L"cars/dump")assert(size.z>2.75f && size.z<2.8f);
+    if(id==L"cars/rhino")assert(size.x<0);
 }
 // Two intersecting plates with marks at the pivot, above it and near
 // the tip. End-on, the centre marks should remain at the same scale,
@@ -111,6 +169,29 @@ static void fixture() {
     mango_scene::Model model;
     assert(sample(mesh,false,model) && model.h.room==2);
     assert(model.data.size()==model.h.count*mango_scene::stride);
+    {
+        // A single colour patch has no tangent basis. The archived
+        // texel still colours the vehicle. Do not lose the entire page.
+        auto vehicle=mesh;
+        vehicle.faces.front().map=1;
+        vehicle.maps.push_back({1,1,2,0,{92,128,128,0,192,192}});
+        mango_scene::Model m;
+        assert(sample(vehicle,true,m,true) && m.coat.faces.size()==1);
+        const auto& face=m.coat.faces.front();
+        assert(face.map==1 && !face.tx && !face.ty && !face.tz && !face.bx && !face.by && !face.bz);
+        mango_scene::Sample s{0,0,0,0,0,127,128,128,128,202};
+        face.shade(m.coat.maps.front(),0,0,s,true);
+        assert(s.r<128 && !s.nx && !s.ny && s.nz==127);
+        using namespace mango_views;
+        Frame f{};f.w=16;f.h=8;f.offset=sizeof(Index);
+        assert(valid(f,sizeof(Index)+512) && !valid(f,sizeof(Index)+511));
+        f.x=W-15;
+        assert(!valid(f,sizeof(Index)+512));
+        f.x=0;f.wide=2;
+        assert(!valid(f,sizeof(Index)+512));
+        assert(nameKey(L"cars/emerus")!=nameKey(L"cars/bison"));
+        puts("PASS constant vehicle UVs, bounded frame cache and distinct models");
+    }
     auto before=mesh.faces.size();
     put(ib,36,uint16_t(999));
     surface(mesh,Page(vb),Page(ib),Basis{},0,0);
@@ -130,6 +211,7 @@ static void fixture() {
 }
 int wmain(int argc,wchar_t** argv) {
     fixture();
+    wheelFixture();
     // Allow launcher arguments after --installed so auto-detection is exercised
     // with an executable path and with no inherited game directory.
     bool installed=argc>=2 && !wcscmp(argv[1],L"--installed");
@@ -149,6 +231,11 @@ int wmain(int argc,wchar_t** argv) {
     assert(customize(bare,L"-") && bare.count<stock.count);
     assert(customize(bare,L"-!02ABC062",&focused) && focused>0 && bare.pieces[focused]==1039);
     if(installed){
+        for(auto id:{L"cars/bmx",L"cars/sanchez",L"cars/dump",L"cars/rhino"}){
+            auto item=find(id);assert(item);
+            checkTyres(*item);
+        }
+        puts("PASS fitted BMX, Sanchez and Dump tyre meshes, no road tyres on Rhino tracks");
         mango_scene::Model a,b;
         auto weapon=prefix+L"items\\63701876\\";
         assert(mango_models::load(a,weapon+L"11_4C5B68_818285_00_0.m3d"));
@@ -354,7 +441,8 @@ int wmain(int argc,wchar_t** argv) {
             assert(model.triangles && model.h.count && !model.highDetail);
             ++benchItems;
         }
-        if(id==L"cars\\emerus" || id==L"cars\\lazer" || id==L"items\\298D4E30" || id==L"groups\\melee") {
+        if(id==L"cars\\bmx" || id==L"cars\\hauler" || id==L"cars\\rhino" || id==L"cars\\dump" ||
+           id==L"cars\\emerus" || id==L"cars\\lazer" || id==L"items\\298D4E30" || id==L"groups\\melee") {
             // Start the full overlay dispatcher with an empty model, avoiding
             // the previous false positive from returning a cached request.
             mango_scene::Model fresh;
@@ -377,7 +465,7 @@ int wmain(int argc,wchar_t** argv) {
         printf("DETAIL %d high-detail vehicles and %d workshop imports (incl. 8 variants)\n",detailed,benchItems);
         assert(detailed==cars && variants==8 && benchItems==inventory+variants);
     }
-    if(installed){assert(verified==4);puts("PASS fresh overlay models and rotation for car, jet, item and melee");}
+    if(installed){assert(verified==8);puts("PASS fresh overlay models and rotation for car, jet, item and melee");}
     printf("PASS %s, %d vehicles, %d inventory (%d related), %d categories\n",
         installed?"installed previews":"preview index and fixtures",cars,inventory,similar,groups);
 }

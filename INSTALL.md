@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.23
+# Mango Menu 1.1.0-beta.24
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -27,6 +27,11 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 24
+
+* **Loadouts → Guns** restores saved attachments more reliably. If an old loadout never recorded a part, fit it once and use **Save As Loadout** again. Keep your existing `loadouts.txt` when upgrading.
+* **Vehicles** shows revised wheel proportions and reflections. Both the initial view and rotation use the new wheel fitting. The standard ZIP uses your local models. An optional first-view cache is supported for custom installations. Its builder lives in `scripts/vehicle_views.cpp` in the source tree. No cache files are included or required.
 
 ## New in beta 23
 
