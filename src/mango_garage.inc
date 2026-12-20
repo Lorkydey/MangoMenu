@@ -146,7 +146,8 @@ void shopChanged(const Vehicle& car) {
         return util::notify("Incomplete vehicle data. Favorite unchanged.");
     // Refuse to replace a complete capture with a partial read of the same kit.
     if(prev.kit==fresh.kit)for(const auto& item:prev.slots)
-        if(std::none_of(fresh.slots.begin(),fresh.slots.end(),[&](auto& p){return p.first==item.first;}))
+        if(item.first!=vshop::kTireRemoval && item.second!=vshop::kNoWheels &&
+           std::none_of(fresh.slots.begin(),fresh.slots.end(),[&](auto& p){return p.first==item.first;}))
             return util::notify("Missing slots. Favorite unchanged.");
     fresh.name=prev.name;
     if(!fresh.preset && fresh.kit==prev.kit)fresh.preset=prev.preset;

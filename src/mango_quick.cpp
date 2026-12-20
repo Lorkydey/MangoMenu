@@ -217,6 +217,7 @@ int quickMenu(){
  util::Ini in;pins.clear();
  if(in.load(util::dataDir()+L"quick.ini"))for(int i=0;i<48;i++){
   auto page=in.get("page"+std::to_string(i)),key=in.get("row"+std::to_string(i));
+  keybinds::migrateShortcut(page,key);
   if(!page.empty()&&!key.empty())pins.push_back({page,key});
  }
  return quick;

@@ -70,6 +70,7 @@ void mangoPlayer(int pl, int weapons) {
 void mangoVehicles(int veh, int spawn) {
     auto& v=ui::get(veh);
     ui::Menu top;
+    vshop::addPerfUpgrade(top);
     top.link("Spawn Vehicle",spawn,"Browse or search by name.");
     top.toggle("Car Hack", &vnokey::enabled(), "Start cars before Chapter 3. Includes spawns.", vnokey::changed).noSave();
     top.action("Unlock Current Vehicle","One-time unlock. Leaves Car Hack unchanged.",[]{

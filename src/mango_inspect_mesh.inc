@@ -21,13 +21,15 @@ inline void inspectMesh(const std::vector<unsigned char>& vertices,const Coating
     const auto vertex=[&](size_t offset){
         Sample v{};
         std::memcpy(&v,vertices.data()+offset,stride);
-        float vx=v.x,vy=v.y;turn.apply(vx,vy);
-        float right=vx*c-v.z*s,front=vx*s+v.z*c;
+        float vx=v.x,vy=v.y,vz=v.z;turn.rotate(vx,vy,vz);
+        float right=vx*c-vz*s,front=vx*s+vz*c;
         if(camera){
             const auto pt=camera->project(right/60000.f,v.y/60000.f,front/60000.f);
             return Vertex{pt.x*2-.5f,pt.y*2-.5f,pt.depth,v,pt.scale};
         }
-        return Vertex{(cx+right*k)*samples-.5f,(cy+(front*st-vy*ct)*k)*samples-.5f,(front*ct+vy*st)/60000.f,v};
+        const float depth=(front*ct+vy*st)/60000.f;
+        const float lens=turn.lens(depth);
+        return Vertex{(cx+right*k*lens)*samples-.5f,(cy+(front*st-vy*ct)*k*lens)*samples-.5f,depth*lens,v,lens};
     };
     // Ignore degenerate or unreasonably expensive input, even in a modified archive.
     uint64_t remaining=90ull*width*height;
@@ -65,9 +67,9 @@ inline void inspectMesh(const std::vector<unsigned char>& vertices,const Coating
             Sample p{0,0,0,int8_t(w*a.v.nx+u*b.v.nx+v*d.v.nx),int8_t(w*a.v.ny+u*b.v.ny+v*d.v.ny),
                      int8_t(w*a.v.nz+u*b.v.nz+v*d.v.nz),a.v.r,a.v.g,a.v.b,a.v.gloss};
             if(map){
-                // Gallery vehicles use perspective; inspection is orthographic.
+                // Interpolate UVs in model space for both perspective cameras.
                 float du=u,dv=v;
-                if(camera){
+                if(camera || turn.live){
                     float reciprocal=1.f/(w*a.scale+u*b.scale+v*d.scale);
                     du*=b.scale*reciprocal;dv*=d.scale*reciprocal;
                 }

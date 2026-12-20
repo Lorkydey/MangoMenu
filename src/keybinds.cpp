@@ -256,6 +256,18 @@ bool padUsed(int combo, std::string* who) {
     return false;
 }
 
+void migrateShortcut(std::string& page, std::string& row, std::string* title) {
+    if ((row == "Full Upgrade" || row == "Full Perf Upgrade") && (page == "vehicle_shop_advanced" || page == "Advanced")) {
+        page = "vehicle_options";
+        row = "Full Perf Upgrade";
+        if (title) *title = "Vehicles";
+    } else if (row == "Modify in Store" && (page == "weapons" || page == "Weapons")) {
+        page = "weapons";
+        row = "Modify";
+        if (title) *title = "Weapons";
+    }
+}
+
 void load() {
     util::Ini ini;
     ini.load(path());
@@ -284,6 +296,7 @@ void load() {
         b.when = std::max(0, std::min(int(WhenCount) - 1, atoi(f[at].c_str())));
         b.keep = util::trim(f[at + 1]) != "0";
         b.row = util::trim(f[f.size() == 5 ? 4 : 5]);
+        migrateShortcut(b.page, b.row, &b.title);
         if (b.page.empty() || b.row.empty()) continue;
         if (int(g_binds.size()) >= kMax) {
             util::log("keybinds: more than %d bindings in settings.ini; the rest are skipped", kMax);

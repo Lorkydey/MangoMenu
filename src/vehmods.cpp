@@ -15,6 +15,10 @@
 
 namespace vmods {
 
+namespace {
+constexpr bool wheelSlot(uint32_t slotHash) { return slotHash == 0x975AC445u || slotHash == 0x9377C44Bu; }
+}
+
 // The offline bridge also exercises the RGB native through its simulated item data.
 #if defined(_WIN32) && defined(_MSC_VER)
 namespace {
@@ -69,6 +73,7 @@ int g_kersState = 0;  // 0 unchecked, 1 usable, -1 unavailable or faulted
 // or one of its traits (+0x50 table, ids from +0x71 x4, +0x2C total, +0x70 first) is 0x03, the paint trait.
 constexpr uint64_t kItemDatabaseBaseRva = 0x0AB83EC0;
 constexpr uint64_t kModItemCatalogRva = 0x0AB83EB8;
+constexpr uint64_t kModKitCatalogRva = 0x0A922F20;
 constexpr uint64_t kModItemSlotNative = 0xAC7E989CA0303B7Aull;   // (item) -> slot hash
 constexpr uint32_t kTraitPaint = 0x03u;
 constexpr size_t kMaxPaintCandidates = 65536;
@@ -313,6 +318,79 @@ bool readList(const Info& info, uint32_t slotHash, bool slots, std::vector<uint3
 
 bool slotList(const Info& info, std::vector<uint32_t>* out) { return readList(info, 0, true, out); }
 bool slotParts(const Info& info, uint32_t slotHash, std::vector<uint32_t>* out) { return readList(info, slotHash, false, out); }
+
+// VISE's 1.0.2.1 vehicle mod kit layout (player-swap-and-mods, section 2.6).
+// The slot list can omit choices present in the fitted kit's item groups. Keep the
+// lookup and all pointer reads in a single guarded pass, without script arrays.
+namespace {
+int guardedKitWheels(uint64_t comp, CatalogItem* out, int cap) {
+    __try {
+        const uint32_t kitHash = *reinterpret_cast<const uint32_t*>(comp + 0x2E0);
+        const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kModKitCatalogRva);
+        const uint64_t db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
+        if (!kitHash || !pointerLike(cat) || !pointerLike(db)) return -1;
+        const uint32_t count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
+        const uint64_t offsets = *reinterpret_cast<const uint64_t*>(cat + 0x18);
+        if (!count || count > 16384 || !pointerLike(offsets)) return -1;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t off = reinterpret_cast<const uint32_t*>(offsets)[i];
+            if (!off) continue;
+            const uint64_t entry = db + off;
+            if (!pointerLike(entry)) return -1;
+            if (*reinterpret_cast<const uint32_t*>(entry + 0x20) != kitHash ||
+                *reinterpret_cast<const uint8_t*>(entry + 0x19) != 1) continue;
+
+            const uint32_t groupCount = *reinterpret_cast<const uint32_t*>(entry + 0x4C);
+            const uint64_t groups = *reinterpret_cast<const uint64_t*>(entry + 0x50);
+            if (!groupCount || groupCount > 256 || !pointerLike(groups)) return -1;
+            int n = 0;
+            uint32_t remaining = 65536;
+            for (uint32_t g = 0; g < groupCount; ++g) {
+                const uint64_t group = reinterpret_cast<const uint64_t*>(groups)[g];
+                if (!group) continue;
+                if (!pointerLike(group)) return -1;
+                const uint32_t size = *reinterpret_cast<const uint32_t*>(group + 0x2C);
+                const uint64_t items = *reinterpret_cast<const uint64_t*>(group + 0x30);
+                if (!size) continue;
+                if (size > 1024 || size > remaining || !pointerLike(items)) return -1;
+                remaining -= size;
+                for (uint32_t j = 0; j < size; ++j) {
+                    const uint64_t def = reinterpret_cast<const uint64_t*>(items)[j];
+                    if (!def) continue;
+                    if (!pointerLike(def)) return -1;
+                    const uint64_t meta = *reinterpret_cast<const uint64_t*>(def + 0x10);
+                    if (!meta) continue;
+                    if (!pointerLike(meta)) return -1;
+                    const uint32_t slotHash = *reinterpret_cast<const uint32_t*>(meta + 0x0C);
+                    if (!wheelSlot(slotHash)) continue;
+                    const uint32_t hash = *reinterpret_cast<const uint32_t*>(def + 0x20);
+                    if (!hash) continue;
+                    if (n >= cap) return -1;
+                    out[n].hash = hash;
+                    out[n].slot = slotHash;
+                    out[n].def = def;
+                    ++n;
+                }
+            }
+            return *reinterpret_cast<const uint32_t*>(comp + 0x2E0) == kitHash ? n : -1;
+        }
+        return -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+}  // namespace
+
+bool kitWheels(const Info& info, std::vector<CatalogItem>* out) {
+    out->clear();
+    const uint64_t comp = info.compC1E ? info.compC1E : info.comp;
+    if (!check() || !pointerLike(comp)) return false;
+    constexpr int kCap = 4096;
+    out->resize(kCap);
+    const int n = guardedKitWheels(comp, out->data(), kCap);
+    out->resize(n < 0 ? 0 : size_t(n));
+    return n >= 0;
+}
 
 // The whole mod item catalog (0.11.1): the same walk as the paint catalog's, keeping every mod item with the slot its meta
 // names (+0x10 meta, slot hash at +0x0C; the paint catalog checks it against the game's own slot native). One guarded pass,
@@ -630,6 +708,13 @@ bool findItems(const uint32_t* hashes, int n, uint64_t* out) {  // the simulator
 bool catalog(std::vector<CatalogItem>* out) {
     *out = sim().catalog;
     return sim().on;
+}
+bool kitWheels(const Info&, std::vector<CatalogItem>* out) {
+    out->clear();
+    if (!sim().on) return false;
+    for (const auto& item : sim().catalog)
+        if (item.hash && wheelSlot(item.slot)) out->push_back(item);
+    return true;
 }
 const std::vector<PaintItem>& paints() {
     static const std::vector<PaintItem> none;

@@ -21,11 +21,14 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 19](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.19)
+## New in [beta 20](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.20)
 
-**Apply** now translates 3D previews into inventory attachments for 52 weapon variants. If the game returns an incomplete parts list, Mango checks the weapon in your hands. Drawing a weapon from the workbench keeps existing parts in the other slots.
+* **Vehicles → Full Perf Upgrade** sits directly below **Instant Repair**. It picks the best verified mechanical upgrades in the current kit and keeps your wheels, bumpers and ride height.
+* **Vehicles → Modify → Wheels & Tires** separates aftermarket and factory rims. Preview a replacement with the arrows and press **Backspace** to cancel.
+* **Weapons → Modify** opens the workbench. Drag to rotate the weapon with a little momentum at a steady camera distance. Once Mango accepts **Apply**, F11 closes and fitting continues in the background. Wait for the confirmation before switching weapons.
+* **Player → Outfits → Unlock All** can add eligible cosmetics to the wardrobe and weapons to the active character’s locker. Back up your save first.
 
-Click **Apply** in the top right of the weapon workbench to equip the build you see, including the attachment you’re previewing. Mango waits for the weapon to be in hand and checks the fitted parts before confirming. [Workshop controls](INSTALL.md#workshops)
+[Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta) · [Workshop controls](INSTALL.md#workshops) · [Changelog](CHANGELOG.md)
 
 ## Highlights from [beta 17](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.17)
 
@@ -40,8 +43,8 @@ Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go
 | Page | Controls |
 | --- | --- |
 | Player | Health, armor, flight, physique, strength, stamina, wanted level, money and character profiles |
-| Vehicles | Instant Repair, Modify, Personal Garage, Driving and time trials |
-| Weapons | Inventory, ammo, loadouts, presets and Mod All Weapons |
+| Vehicles | Instant Repair, Full Perf Upgrade, Modify, Personal Garage, Driving and time trials |
+| Weapons | Modify, Weapon Locker, ammo, loadouts, presets and Mod All Weapons |
 | Loadouts | Cars, guns, accessory presets, Outfit Studio and Workshop |
 | World | Bodyguards, Squad & Convoy, Mango Creator, time, weather and teleportation |
 | Quick Access | Search, favorites wheel, recent actions, profiles and undo |
@@ -65,7 +68,7 @@ Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare u
   <img src="docs/physique.png" width="370" alt="Player physique editor in the offline simulator with separate strength, muscle and body fat controls">
 </p>
 
-**Player → Outfits → Unlock All** opens clothing, accessories, tattoos and beauty options for your active character. Choose a category or everything. [See how game ownership and local Mango access work](INSTALL.md#unlock-all).
+**Player → Outfits → Unlock All** lets you choose clothing, accessories, tattoos, beauty items or weapons. **Weapons → Weapon Locker** shows which weapons the current character owns. [Game storage and local Mango access](INSTALL.md#unlock-all).
 
 <p align="center">
   <img src="docs/unlock-all.png" width="370" alt="Jason's wardrobe unlock options and category counts in the offline simulator">
@@ -77,10 +80,10 @@ Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare u
 
 **Vehicles → Favorite Vehicles** saves your current build. Choose **Vehicles → Modify** to preview and fit parts. Mango remembers confirmed shop changes on that exact vehicle. Press **Right** on a version in the spawner to bookmark it before spawning.
 
-**Weapons → Modify in Store** opens the workbench. Preview parts with **← / →** and keep each choice with **Enter**. Click **Apply** at the top right to receive and equip the build, or select **Apply** in the list. Open **Tools** with **Space** to manage presets. Use **Right** on a saved preset to edit it. [Workshop controls](INSTALL.md#workshops).
+**Weapons → Modify** opens the workbench. Preview parts with **← / →** and keep each choice with **Enter**. Click **Apply** at the top right to receive and equip the build, or select **Apply** in the list. Open **Tools** with **Space** to manage presets. Use **Right** on a saved preset to edit it. [Workshop controls](INSTALL.md#workshops).
 
 <p align="center">
-  <img src="docs/garage.png" width="48%" alt="Modify in Store showing a painted vehicle and favorite controls">
+  <img src="docs/garage.png" width="48%" alt="Modify showing a painted vehicle and favorite controls">
   <img src="docs/workbench.png" width="48%" alt="The accessory workbench with two parts selected">
 </p>
 

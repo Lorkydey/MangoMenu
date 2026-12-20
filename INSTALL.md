@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.19
+# Mango Menu 1.1.0-beta.20
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -28,11 +28,11 @@ To use the optional Mechanic app with a separately installed PhoneSDK host, copy
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
 
-## New in beta 19
+## New in beta 20
 
-In **Weapons → Modify in Store**, click **Apply** in the top right. Mango checks the attachments on the weapon in your hands before confirming. If the game reports an incomplete parts list, Mango checks each supported attachment against the inventory copy.
-
-Mango recognizes older preview IDs when they match a single compatible attachment. Open an old preset with **Right**, check the parts and choose **Update Preset** to save the new IDs. If a part cannot be confirmed, draw the weapon on foot and select a compatible part in **Equipped Weapon**. [Workshop controls](#workshops)
+* **Vehicles → Full Perf Upgrade** is the second row, just below **Instant Repair**. The upgrade keeps your car’s appearance. [Vehicle controls and rim recovery](#vehicles)
+* **Weapons → Modify** opens the workbench. Once Mango accepts **Apply**, the menu closes and fitting continues in the background. [Weapon controls](#weapons)
+* **Player → Outfits → Unlock All** lets you choose wardrobe items, weapons or both. **Weapons → Weapon Locker** lists stored and missing models. [Storage options and limits](#unlock-all)
 
 ## New in beta 17
 
@@ -111,14 +111,15 @@ Use **Player → Outfits** with the active story character. The seven looks are 
 
 ### Unlock All
 
-Open **Player → Outfits → Unlock All** while playing Jason or Lucia. The same shortcut appears in the active character's **Wardrobe**. Check the name in the title. Choose **Everything** or a single category under **Scope**, then press the first row to start.
+Back up your story save first. Open **Player → Outfits → Unlock All** with Jason or Lucia. Check the character name at the top. Choose **Everything** and **Game + Mango**, then select **Unlock All**. You can also choose a cosmetic group, all cosmetics or weapons only.
 
-* **Game + Mango** requests storage of missing compatible catalog items in batches. Back up your save first. The game can keep these additions. **Stop** cancels remaining requests. You can reopen this page to see progress or retry missing pieces.
-* **Mango Only** provides immediate access in the menu without sending any inventory requests. This option is also the fallback for pieces the game does not store. Applying an individual piece still changes your look.
-* The four category counts show actual game ownership. Browse a category for **Owned**, **Wearing** and **Mango** labels. The last label means Mango can try the item directly on your character. The game may still reject a look.
-* Run the action separately for each protagonist. Keep the local access file **MangoMenu/wardrobe_unlocks.ini** when upgrading. It applies across saves on that installation. **Reset Mango Access** clears that character's local access and keeps the game's inventory intact.
+* Mango submits missing items to the game in batches of up to 16. These are item-only shop transactions. They do not charge cash or equip the items. Weapons go to the active character’s locker. The weapon wheel still has its normal limits.
+* **Requests** counts processed entries. **Confirmed** counts new items read back from game storage. **Stop** keeps previous additions. After a partial run, open the page again to retry missing items. Changing characters interrupts the run.
+* **Weapons → Weapon Locker** lets you check individual models or select **Store All Weapons**. A missing locker cannot receive items. Return to free roam and refresh.
+* **Outfit Studio** lets you pick clothing, accessories, tattoos, hair and beauty items, remove pieces in **Wearing Now** and save a look. **Owned** means it is in the game inventory. **Mango** means access through this mod only.
+* **Mango Only** provides local cosmetic access without any game storage requests. Keep **MangoMenu/wardrobe_unlocks.ini** when upgrading. **Reset Mango Access** clears this character’s local access and keeps the game inventory intact.
 
-Changing characters interrupts the batch. The menu excludes base bodies and pieces marked as never unlockable. Story-only pieces and unverified shared variants stay local. The action does not complete missions, set awards or alter shop progression.
+Run separately for each protagonist. Base bodies, cut content, mission-only weapons and non-player items are excluded. Story-only clothes and shared variants without a verified body stay local. The game can refuse individual items. Owning a piece does not complete a challenge or change a shop’s progression rules.
 
 ### Physique
 
@@ -133,12 +134,14 @@ Open **Player → Physique** as Jason or Lucia. Check the character name in the 
 
 ### Weapons
 
-* In **Weapons → Modify in Store** choose **Equipped Weapon** or a model. You can also press **Right** on a weapon under **Give Weapons**.
-* Select a part with **↑ / ↓**. Use **← / →** to preview or **Enter** to browse choices. Drag with the left mouse button to rotate or the right button to pan. Zoom with the wheel and reset with **Tab**.
+* In **Weapons → Modify**, choose **Equipped Weapon** or a model. You can also press **Right** on a weapon under **Give Weapons**.
+* Select a part with **↑ / ↓**. Use **← / →** to preview or **Enter** to browse choices. Drag with the left mouse button to rotate. Release it and the weapon glides to a stop. The camera keeps its distance while you rotate. Right-drag to pan, use the wheel to zoom and press **Tab** to reset.
 * Press **Enter** to keep a part and move on to another slot. Click **Apply** at the top right to equip the whole build, including the part you’re previewing. With a keyboard or controller, confirm the last part and select **Apply** in the list.
-* Mango draws the weapon or requests it if you don’t have it. Equipping can replace a carried weapon. If the game only lists parts after you draw, keep a free slot. Wait for the confirmation showing the weapon and part count. Open **Tools** with **Space** to manage the setup.
+* Once Mango accepts **Apply**, F11 closes. Mango draws the weapon or requests it if you don’t have it, then fits the parts in the background. Equipping can replace a carried weapon. Wait for the weapon name and part count before switching weapons or characters.
+* If the game returns an incomplete parts list, Mango checks the inventory slots on the carried weapon. If the game only lists parts after a draw, keep a free slot. When a fit fails, try drawing the weapon on foot and selecting **Equipped Weapon**. Look for the matching `Workbench` entry in `mods/ViceHook.log`.
+* Press **Space** in the workbench for **Tools**. Mango can read older preset IDs that match a single compatible attachment. Open the preset with **Right**, review the parts and choose **Update Preset** to save the new IDs.
 * **Save As...** creates a named preset. **Add to Favorites** saves the current selection and stars it. From **Accessory Presets** or **Favorite Presets**, press **Enter** to equip or **Right** to edit, update, unstar or delete. Use **Mod All Weapons** to reuse a setup across models. **Loadouts** controls your inventory.
-* Unsupported weapons show **No accessories**. An incompatible combination may be rejected. Mango checks the result and tries to put the previous parts back if application fails.
+* Unsupported weapons show **No accessories**. An incompatible combination may be rejected. Mango checks the result and tries to restore the previous parts after a failed fit. Newly acquired parts can remain in inventory.
 
 ### Mod All Weapons
 
@@ -155,7 +158,9 @@ Automatic matching uses identical component IDs first. If two IDs differ, name t
 ### Vehicles
 
 * Use **Vehicles → Favorite Vehicles → Favorite Current Vehicle** while seated. You can also press **Right** on a spawner model to see versions, then **Right** on a version to bookmark its factory setup.
+* While seated, select **Vehicles → Full Perf Upgrade**. Mango skips unranked parts and complete presets. Wheels, tires, suspension, bumpers, paint, exhausts and bodywork stay as they are. This action leaves global driving settings alone. Use **Instant Repair** separately for damage.
 * Select **Vehicles → Modify** while seated. Choose a category, preview parts with **← / →** and press **Enter** to confirm. Open **Advanced** for extra slots. What you can see and fit varies by vehicle.
+* **Vehicles → Modify → Wheels & Tires** lists **Rims** and **Factory Rims** separately when available. Choose with **← / →**, confirm with **Enter** or cancel with **Backspace**. Mango keeps the original wheel in place until the replacement goes on. If a previous version left the slot empty, choose a listed rim and press **Enter** to fit it. Previews resume once there’s a wheel to restore. The game may refuse some options.
 * Mango saves confirmed shop edits to the favorite you just created or spawned. A different car of the same model stays separate. If the game cannot report the full setup, check the notification. **Saved Vehicles** still maintains independent snapshots.
 
 Keep `mods/MangoMenu/weapon_presets.ini` and `mods/MangoMenu/vehicle_favorites.ini` when upgrading. Mango creates them on the first write. Each list holds up to 200 entries. Personal files stay local.

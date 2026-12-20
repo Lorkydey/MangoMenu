@@ -19,6 +19,17 @@ struct Sheet {
                focus==other.focus && edge==other.edge && row==other.row && panX==other.panX && panY==other.panY;
     }
 };
+// Optional extension. The original Sheet and mangoInspect ABI remain intact.
+struct Motion {
+    Sheet view;
+    float yaw=0,pitch=0,vx=0,vy=0;
+    int32_t x=0,y=0,height=0;
+    uint32_t dragging=0,reset=0;
+    bool operator==(const Motion& o)const{
+        return view==o.view && yaw==o.yaw && pitch==o.pitch && vx==o.vx && vy==o.vy &&
+            x==o.x && y==o.y && height==o.height && dragging==o.dragging && reset==o.reset;
+    }
+};
 struct Anchor {uint32_t slot;float x,y,z;};
 struct Point {uint32_t slot;float x,y;};
 }

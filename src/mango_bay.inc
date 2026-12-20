@@ -5,6 +5,7 @@ struct Sample {
     Vehicle v{};
     uint64_t model=0;
     uint32_t slot=0,original=0,preview=0;
+    double started=0;
 } sample;
 struct Angle {Vector3 eye{},target{};float fov=44.f;};
 Angle camera;
@@ -21,6 +22,11 @@ void restore(){
     sample={};
     if(!s.v.valid() || !game::exists(s.v) || game::modelOf(s.v)!=s.model)return;
     const auto actual=readSlot(s.v,s.slot);
+    if(wheel::required(s.slot)){
+        g_cur.at=0;
+        wheel::restore(s.v,s.model,s.slot,s.original,s.preview,actual,s.started);
+        return;
+    }
     if(actual==s.original)return;
     if(actual!=s.preview && actual!=0)return; // another game edit owns this slot
     if(actual>0)nativeRemove(s.v,uint32_t(actual));
@@ -31,12 +37,20 @@ void restore(){
 }
 bool confirm(Vehicle v,uint32_t slot,uint32_t part){
     if(sample.v!=v || sample.slot!=slot || sample.preview!=part ||
-       game::modelOf(v)!=sample.model || readSlot(v,slot)!=part)return false;
+       game::modelOf(v)!=sample.model)return false;
+    const auto actual=readSlot(v,slot);
+    if(wheel::required(slot)){
+        if(actual!=part && actual!=sample.original){
+            restore();
+            util::notify("Wheel change not confirmed");
+            return true;
+        }
+    }else if(actual!=part)return false;
     rememberStock(v,slot,sample.original);
     g_pending.push_back({v,slot,part,util::now()+.4,true,0,true,sample.original,sample.model});
     sample={};
     g_cur.at=0;
-    util::notify("Fitted %s",partName(part).c_str());
+    if(!wheel::required(slot))util::notify("Fitted %s",partName(part).c_str());
     return true;
 }
 void leave(){
@@ -134,14 +148,33 @@ void tick(double now){
         restore();viewSlot=slot;hover=choice;due=now+.10;
     }
     if(sample.v.valid()){
-        if(now>due+.35 && readSlot(v,slot)!=sample.preview){restore();due=now+3600;}
+        if(now>due+.35 || wheel::required(slot)){
+            const auto actual=readSlot(v,slot);
+            if(actual!=sample.preview && (actual==0 || now>due+.35)){
+                restore();due=now+3600;
+            }
+        }
         return;
     }
     if(!choice || now<due || !natives())return;
     for(const auto& pending:g_pending)if(pending.v==v)return;
     hover=choice;
     auto original=readSlot(v,slot);
-    if(original<0 || original==choice){due=now+3600;return;}
+    if(original<0 || original==choice || choice==kNoWheels || slot==kTireRemoval){due=now+3600;return;}
+    if(wheel::required(slot)){
+        // An empty slot has no safe return target. Allow explicit repair only.
+        if(!wheel::hasOriginal(slot,original) || !wheel::selectable(slot,choice)){
+            due=now+3600;return;
+        }
+        due=now;
+        sample={v,watchedModel,slot,uint32_t(original),choice,now};
+        wheel::replace(v,choice);
+        g_cur.at=0;
+        return;
+    }
+    if(wheelItem(choice) || (original>0 && wheelItem(uint32_t(original)))){
+        due=now+3600;return;
+    }
     due=now;
     sample={v,watchedModel,slot,uint32_t(original),choice};
     if(original)nativeRemove(v,uint32_t(original));

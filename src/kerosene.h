@@ -185,6 +185,23 @@ Result set(int64_t value, int64_t* before = nullptr, int64_t* after = nullptr, B
 bool creditSupported(std::string* why = nullptr);
 Result cashOf(const Ped& who, int64_t* cash);                                          // who: the ped you control
 Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber (waits for the game)
+// 0.13.0 (weapon customization): one item into a slot of one owned item, through the same transaction: of the slots the
+// game's own slot search offers for it, the one whose owner is `parent` (a gun's GUID) and, when given, of type `slot`.
+// 0 committed, 5 no such slot, 6 slot full, -3 simulator, -1 build check or fault, -2 no inventory,
+// 1 not ready, 2 no transaction, 3 not committed, 4 a fault inside. Optional offered receives the slot count.
+int addItemTo(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t slot, int* offered = nullptr);
+// One of each distinct item, at most 16, in the specified wardrobe or weapon locker. Only unambiguous slots.
+// On commit slots[i] is the selected slot or 0 when skipped. Verify actual ownership after the game processes it.
+// 0 committed, 1 not ready, 2 no transaction, 3 no eligible changes, 4 fault, negative unavailable or invalid.
+int addItemsTo(const Ped& who, const uint64_t parent[2], const uint32_t* items, int count, uint32_t* slots);
+// The game's add-item request with the parent and slot named (Maxello1's pull request #122, the Stash Bag example): the
+// engine builds and submits its own transaction, with its own item and destination checks, under the inventory lock.
+// 0 queued; 1 refused; -1 not this build / unavailable; -3 the simulator; 4 a fault inside.
+int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t slot, int quantity = 1);
+// 0.13.0: the owners the game's slot search offers for `item` in slots of type `slot` (0: any), as the inventory records
+// write their GUIDs, and how many more each takes. How many were written (up to max); -1 not usable here.
+struct SlotOwner { uint64_t guid[2]; uint32_t slot; int64_t fits; };
+int slotOwners(const Ped& who, uint32_t item, uint32_t slot, SlotOwner* out, int max);
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
@@ -202,6 +219,8 @@ bool slotParts(const Info& info, uint32_t slotHash, std::vector<uint32_t>* out);
 // slot its meta names (0 when it has none). Read once, under SEH; false: unreadable (off build 1.0.2.1).
 struct CatalogItem { uint32_t hash = 0, slot = 0; uint64_t def = 0; };
 bool catalog(std::vector<CatalogItem>* out);
+// Only rim and factory layout candidates from this vehicle's fitted kit. An unreadable kit returns false and no items.
+bool kitWheels(const Info& info, std::vector<CatalogItem>* out);
 // The simulator's stand-in for a car's mod component (tests/sim; not in the game build): off until a test turns it on.
 void simReset(bool on, uint32_t kit);
 void simSlot(uint32_t slot, const std::vector<uint32_t>& parts);  // the parts the game lists for a slot
@@ -233,10 +252,15 @@ void tick(double now);
 // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
 // the game lists for it, its other kits' parts and every part in the game; names from data\vehicle_parts.txt.
 namespace vshop {
+// "Wheel 38" in the original catalog is the no_wheels instruction, not a rim.
+constexpr uint32_t kNoWheels=0x7AA9E314u;
+constexpr uint32_t kTireRemoval=0xBCBDA116u;
+bool wheelItem(uint32_t item); // never add a wheel outside the validated slot path
 void endPreview();
 void listedOption(ui::Menu& menu,uint32_t slot,uint32_t part);
 bool inspecting();
 int buildMenu();   // Vehicle > Mod Shop
+void addPerfUpgrade(ui::Menu& m);
 int wheelsMenu();  // Vehicle > Wheels & Tires
 void tick(double now);
 std::string slotName(uint32_t slot);
@@ -245,9 +269,10 @@ struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; 
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
-// The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
+// Physical wheels are replaced in place, never removed or force-added. Other slots use
+// remove then fit (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
-// counted together ("Full Upgrade: 9 of 9 parts on").
+// counted together ("Full Perf Upgrade: 3 of 3 parts on").
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool remember = true);
 void studio(ui::Item& row,uint64_t key,const std::vector<std::pair<uint32_t,uint32_t>>& parts);
 void beginBatch(const std::string& what);
@@ -544,6 +569,7 @@ bool hotkeyUsesPad(int combo, std::string* who);
 // Key Bindings (keybinds.cpp, 0.11.0; Gamen0ut's #109): any key, a combination such as Alt+E, or two pad buttons run a
 // menu row with the menu closed. UI fiber.
 namespace keybinds {
+void migrateShortcut(std::string& page, std::string& row, std::string* title = nullptr);
 void load();
 int buildMenu();          // Settings > Key Bindings
 void tick(double now);    // after ui::tick: this frame's keys and pad
@@ -597,6 +623,8 @@ bool aimPoint(Vector3* at);
 bool aimPoint(Vector3 origin, Vector3 direction, Vector3* at);
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
+std::vector<uint32_t> lockerCatalog();            // sorted, unique player weapon IDs validated by the running game
+std::string lockerLabel(uint32_t weapon);         // localized display name for a locker entry
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
 void tick(double now);
 std::string inventory(const Ped& p);
@@ -618,6 +646,7 @@ bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain wri
 // Clothing, hair and cosmetics of the story characters, through their inventory (wardrobe.cpp).
 namespace wardrobe {
 int buildMangoOutfits();
+int lockerMenuId();
 struct Owned { uint32_t item = 0, slot = 0; bool worn = false; uint64_t guid[2] = {}; };
 struct Contents { int inv = -1; uint32_t characterSlot = 0; int male = -1; uint64_t wardrobe[2] = {}; std::vector<Owned> items; };
 int inventoryOf(const Ped& p);                                        // -1: not a story character

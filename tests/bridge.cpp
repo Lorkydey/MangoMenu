@@ -3,12 +3,14 @@
 #include "../third_party/vicehook/tests/overlaytest.cpp"
 #undef wmain
 #include <filesystem>
+#include <map>
 #include <set>
 VH_API void scriptRegister(HMODULE,void(*)()){}
 VH_API void scriptUnregister(HMODULE){}
 static unsigned requests=0,releases=0,waits=0,checks=0;
 static void advanceStore();
-VH_API void scriptWait(DWORD ms){ if(ms==0){++waits;advanceStore();} }
+static void advanceShop();
+VH_API void scriptWait(DWORD ms){ if(ms==0){++waits;advanceStore();advanceShop();} }
 VH_API unsigned testStream(unsigned counter){
     if (counter==4) requests=releases=waits=checks=0;
     return counter==0 ? requests : counter==1 ? releases : counter==2 ? waits : checks;
@@ -130,6 +132,130 @@ VH_API unsigned testCare(){unsigned mask=care;care=0;return mask;}
 // Exercise the same cell layout used by the public ViceHook API.
 static bool bayCamera=false,mappedCatalog=false;
 static uint32_t equipped=0, fitted=0, carPaint=0x100;
+// Opt-in performance kit for vehicle 100. A missing item-slot lookup can
+// be simulated independently of the game's ability to fit a known part.
+static struct PerfFixture {
+    bool enabled=false,disableLookup=false;
+    std::map<uint32_t,uint32_t> itemSlots,installed;
+    uint32_t fits=0,removes=0,nextFit=0,unknown=0;
+} perfKit;
+VH_API uint32_t testPerf(unsigned op,uint32_t slot,uint32_t value){
+    auto& p=perfKit;
+    switch(op){
+    case 0:p={};p.enabled=slot!=0;break;
+    case 1:p.itemSlots[value]=slot;break;
+    case 2:p.installed[slot]=value;break;
+    case 3:return p.installed.count(slot)?p.installed.at(slot):0;
+    case 4:return p.fits;
+    case 5:return p.removes;
+    case 6:p.nextFit=value;break; // next fit only: 1 refuses, 2 empties
+    case 7:return p.unknown;
+    case 8:p.disableLookup=slot!=0;break;
+    }
+    return 0;
+}
+static bool perfCall(uint64_t* result){
+    auto& p=perfKit;
+    if(current==0xAC7E989CA0303B7Aull && argcells==1){
+        const auto it=p.itemSlots.find(uint32_t(args[0]));
+        result[0]=!p.disableLookup && it!=p.itemSlots.end()?it->second:0;
+        return true;
+    }
+    if(argcells<3 || args[0]!=100)return false;
+    const uint32_t id=uint32_t(args[2]);
+    if(current==0x5F92584040AFFA8Bull){
+        result[0]=p.installed.count(id)?p.installed.at(id):0;
+        return true;
+    }
+    if(current==0xBAF45734DD937C4Eull){
+        ++p.removes;
+        for(auto& entry:p.installed)if(id && entry.second==id){
+            entry.second=0;
+            return true;
+        }
+        if(!id || !p.itemSlots.count(id))++p.unknown;
+        return true;
+    }
+    if(current==0xF8D9720AB9633C40ull){
+        ++p.fits;
+        const auto behavior=p.nextFit;
+        p.nextFit=0;
+        const auto it=p.itemSlots.find(id);
+        if(!id || it==p.itemSlots.end() || !it->second)++p.unknown;
+        else if(behavior!=1)p.installed[it->second]=behavior==2?0:id;
+        return true;
+    }
+    return false;
+}
+// Real Emerus kit entries, a catalog-only wheel, and an unnamed reference.
+// Opt in separately from the legacy paint fixture. Vehicles 100 and 101
+// have independent installed parts even when they share the same model.
+static constexpr uint32_t rimSlot=0x975AC445u, stockRim=0x143472DBu, catalogRim=0x008DAB45u;
+static struct RimFixture {
+    bool enabled=false;
+    uint32_t installed[2]={stockRim,stockRim};
+    uint32_t removes=0,fits=0,nextFit=0,lastFit=0;
+    uint32_t deferred=0,deferredCar=0;
+} rims;
+VH_API uint32_t testRim(unsigned op,uint32_t value){
+    switch(op){
+    case 0:rims={};rims.enabled=value!=0;break;
+    case 1:return rims.installed[0];
+    case 2:return rims.removes;
+    case 3:return rims.fits;
+    case 4:rims.nextFit=value;break; // next fit only: 1 refuses, 2 empties, 3 defers
+    case 5:rims.installed[0]=value;break; // 0 empty, slot hash unreadable
+    case 8:return rims.lastFit;
+    case 9:return rims.installed[1];
+    case 10:
+        if(!rims.deferred)return 0;
+        rims.installed[rims.deferredCar]=rims.deferred;
+        rims.deferred=0;
+        return 1;
+    }
+    return 0;
+}
+static uint32_t rimItemSlot(uint32_t item){
+    switch(item){
+    case stockRim:case catalogRim:case 0xFC2E2BCAu:case 0x1864F386u:case 0x1234FACEu:
+    case 0x7AA9E314u:case 0x94B4B4BCu:case 0x74B1193Bu:
+    case 0x6E1DFE0Fu:case 0xC1E02592u:case 0x79E4159Bu:return rimSlot;
+    case 0x1771567Au:case 0x13DFA405u:return 0x9377C44Bu; // Factory Rims
+    case 0x0236E661u:return 0x90C4FF07u; // tire preset, not a rim
+    default:return 0;
+    }
+}
+static bool rimCall(uint64_t* result){
+    if(current==0xAC7E989CA0303B7Aull){
+        result[0]=rimItemSlot(uint32_t(args[0]));
+        return true;
+    }
+    if(argcells<3 || (args[0]!=100 && args[0]!=101))return false;
+    auto& installed=rims.installed[args[0]-100];
+    const uint32_t id=uint32_t(args[2]);
+    if(current==0x5F92584040AFFA8Bull && id==rimSlot){
+        result[0]=installed;
+        return true;
+    }
+    if(rimItemSlot(id)!=rimSlot && (!id || id!=installed))return false;
+    if(current==0xBAF45734DD937C4Eull){
+        ++rims.removes;
+        if(id==installed)installed=0;
+        return true;
+    }
+    if(current==0xF8D9720AB9633C40ull){
+        ++rims.fits;
+        rims.lastFit=id;
+        if(rims.nextFit==3){
+            rims.deferred=id;
+            rims.deferredCar=uint32_t(args[0]-100);
+        }else if(rims.nextFit==2)installed=0;
+        else if(!rims.nextFit)installed=id;
+        rims.nextFit=0;
+        return true;
+    }
+    return false;
+}
 // Different catalogs, two local IDs for a suppressor, one partial match.
 // A carried slot can become unavailable between preview and application.
 static constexpr uint32_t wheel[]={0x63701876,0x29EB8AE0,0x362C337E,0x29E48687,0x298D4E30};
@@ -145,7 +271,85 @@ static bool blockDraw=false, heldCatalogOnly=false, replaceOnWrite=false;
 static unsigned skippedDraws=0, gives=0, catalogMode=0, weaponObject=333;
 static unsigned partialLists=0,delayOnWrite=0,hiddenFor=0;
 static unsigned inventoryMode=0,guidReads=0,checksByGuid=0;
+// In modes 4-9 the object exposes no component list. The story inventory
+// has a separate owned / fitted state, observable only through its records.
+struct SlotInventory {
+    static constexpr uint32_t original=0x6C4A7835u,replacement=0xC46E2FAEu;
+    static constexpr uint64_t high=0xabcdef0123456789ull;
+    uint32_t optic=original;
+    bool published=false;
+    unsigned adds=0,equips=0,alternates=0,wardrobeReads=0;
+    bool active() const {return inventoryMode>=4 && inventoryMode<=9 && equipped==wheel[4];}
+    bool noGuid() const {return inventoryMode==7 || inventoryMode==8;}
+    bool add(uint64_t item){
+        ++adds;
+        if(!active() || inventoryMode==6 || inventoryMode==8 || inventoryMode==9 ||
+           item!=replacement || published)return false;
+        published=true;
+        return true;
+    }
+    bool addAt(uint64_t item){
+        ++alternates;
+        if(!active() || inventoryMode!=9 || adds!=1 || item!=replacement || published)return false;
+        published=true;
+        return true;
+    }
+    // INVENTORY_GET_INVENTORY_ITEM and GET_CHILD share wardrobe::Rec.
+    bool record(bool child,uint64_t id,uint64_t index,void* out) const {
+        struct Row {uint64_t guid,parent;uint32_t item,slot;bool fitted,present=true;};
+        const Row rows[]={
+            // wardrobe::load climbs from 330 to the root, then identifies Jason
+            // by the male body. The wardrobe and locker are siblings.
+            {328,0,0,0,true},
+            {329,328,0x4F31C2D3,1,true},
+            {330,329,0x350BCC77,0x3DABBFA7,true},
+            {331,330,0x28B9713F,0,true},
+            {332,329,0x7A2BBA25,0,true},
+            {333,332,wheel[4],inventoryMode==6?0xDEADBEEFu:0x7A78C04Du,true},
+            {334,332,wheel[4],0x7A78C04D,true,inventoryMode==8},
+            {339,334,0xCA5732BE,0x57D30765,true,inventoryMode==8},
+            // The marked variant does not own the optic slot in mode 9.
+            {338,333,0x1234ABCD,0x57D30765,true,inventoryMode==9},
+            {335,333,0xCA5732BE,0x57D30765,inventoryMode!=9},
+            {336,335,original,0xA801CF6D,optic==original},
+            {337,335,replacement,0xA801CF6D,optic==replacement,published}
+        };
+        for(const auto& row:rows){
+            if(!row.present)continue;
+            if(child){
+                if(row.parent!=id)continue;
+                if(index){--index;continue;}
+            }else if(row.guid!=id)continue;
+            uint32_t rec[16]{};
+            const uint64_t guid[]={row.guid,high},parent[]={row.parent,row.parent?high:0};
+            memcpy(rec,guid,sizeof guid);
+            rec[4]=row.item;
+            memcpy(rec+5,parent,sizeof parent);
+            rec[9]=row.slot;
+            rec[10]=row.fitted;
+            rec[12]=1;
+            for(const auto& entry:rows)
+                if(entry.present && entry.parent==row.guid)++rec[14];
+            memcpy(out,rec,sizeof rec);
+            return true;
+        }
+        return false;
+    }
+    bool equip(uint64_t id,bool on){
+        ++equips;
+        assert(id==336 || (id==337 && published));
+        if(inventoryMode==6 || inventoryMode==8 || (inventoryMode==5 && (id==337 || !on)))return false;
+        const auto item=id==336?original:replacement;
+        if(on)optic=item;
+        else if(optic==item)optic=0;
+        return true;
+    }
+};
+static SlotInventory slotInventory;
 static uint32_t rejectedPart=0;
+// The story inventory lives in the high-bit domain. Both valid identifiers
+// are negative when returned through the SDK's signed int ABI.
+static uint32_t storyInventory=0xC0000003u;
 static struct {
     uint32_t hash=0,mask=0;
     std::set<uint32_t> parts;
@@ -187,6 +391,7 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
         mappedCatalog=heldCatalogOnly=replaceOnWrite=false;
         partialLists=delayOnWrite=hiddenFor=0;
         inventoryMode=guidReads=checksByGuid=rejectedPart=0;
+        storyInventory=0xC0000003u;
         skippedDraws=gives=catalogMode=0;weaponObject=333;pendingSwap={};
         for(auto& parts:mappedParts)parts.clear();
         std::fill(std::begin(arms),std::end(arms),0u);
@@ -226,16 +431,25 @@ VH_API uint32_t testStore(unsigned op,uint64_t value){
     if(op==26)rejectedPart=uint32_t(value);
     if(op==27)return checksByGuid;
     if(op==28)mappedParts[4].insert(uint32_t(value));
+    if(op==29)storyInventory=uint32_t(value);
+    if(op==3 || op==25)slotInventory={};
+    if(op==30)return slotInventory.add(value);
+    if(op==31)return value && slotInventory.optic==value;
+    if(op==32)return slotInventory.adds;
+    if(op==33)return slotInventory.equips;
+    if(op==34)return slotInventory.active()?inventoryMode:0;
+    if(op==35)return slotInventory.addAt(value);
+    if(op==36)return slotInventory.alternates;
+    if(op==37)return slotInventory.wardrobeReads;
     return fitted;
 }
 static bool weaponCatalog(uint32_t hash,uint64_t** out){
-    if(!out || (hash!=equipped && (heldCatalogOnly || !carriedMask || slot(hash)>=3)))return false;
+    assert(out && *out==nullptr);
+    if(hash!=equipped && (heldCatalogOnly || !carriedMask || slot(hash)>=3))return false;
     if(catalogMode==3)return false;
-    if(catalogMode==4)return true; // valid empty list
     auto publish=[out](const auto& ids){
         if(catalogMode){
-            // Some natives return their own list through the out parameter.
-            // Leave caller storage empty to catch clients using the old list.
+            // Return packed u32 entries, malformed stride or a valid empty array.
             struct alignas(16) PackedList {
                 uint64_t reserved;
                 uint32_t count,capacity,step,padding[5],hashes[11];
@@ -243,17 +457,20 @@ static bool weaponCatalog(uint32_t hash,uint64_t** out){
             static_assert(offsetof(PackedList,hashes)==0x28);
             static PackedList packed{};
             if(std::size(ids)>std::size(packed.hashes))return false;
-            packed.count=uint32_t(std::size(ids));
+            packed.count=catalogMode==4?0:uint32_t(std::size(ids));
             packed.capacity=uint32_t(std::size(packed.hashes));
-            packed.step=catalogMode==1?4:3;
+            packed.step=catalogMode==2?3:4;
             std::copy(std::begin(ids),std::end(ids),packed.hashes);
             *out=reinterpret_cast<uint64_t*>(&packed);
             return true;
         }
-        auto list=*out;
-        if(!list || (list[1]>>32)<std::size(ids) || list[2]!=8)return false;
-        list[1]|=std::size(ids);
+        // The native owns the output even when each entry occupies a full cell.
+        alignas(16) static uint64_t list[5+11]{};
+        assert(std::size(ids)<=std::size(list)-5);
+        list[1]=(uint64_t(std::size(list)-5)<<32)|std::size(ids);
+        list[2]=8;
         std::copy(std::begin(ids),std::end(ids),list+5);
+        *out=list;
         return true;
     };
     // Game modification hashes, never the mesh IDs used by the renderer.
@@ -282,10 +499,103 @@ VH_API int testRank(int player,int attr,int value) {
     if(value>=0)ranks[player][attr]=value;
     return ranks[player][attr];
 }
-// An isolated story inventory with one shirt and a body item. Reuse the
-// player handle on a character switch, as in the other story fixtures.
+// The same ped handle may point to two different persistent inventories.
+// GUIDs deliberately share their low words between the characters.
 static int closetSex=-1;
 static unsigned wardrobeWrites=0;
+namespace shop {
+#include "../src/weapons_default.inc"
+bool weapon(uint32_t item){
+    if(item==0x57DF654Fu || item==0xCD41EFD4u)return true;
+    for(auto& gun:kWeaponTable)if(gun.hash==item)return true;
+    return false;
+}
+constexpr uint32_t gunSlot=0x7A78C04Du,clothesSlot=0x50000001u;
+struct Row {
+    uint32_t item,slot;
+    uint64_t parent;
+    bool worn;
+    std::vector<uint64_t> children;
+};
+struct Inventory {
+    uint64_t high=0;
+    std::vector<Row> rows;
+    std::map<uint32_t,uint64_t> ids;
+    void insert(uint64_t parent,uint32_t item,uint32_t slot,bool worn=false){
+        const uint64_t id=11+rows.size();
+        assert(!ids.count(item));
+        rows.push_back({item,slot,parent,worn,{}});
+        ids[item]=id;
+        if(parent)rows[parent-11].children.push_back(id);
+    }
+    void init(bool male){
+        if(high)return;
+        high=male?0xA1B2C3D400000003ull:0xA1B2C3D400000002ull;
+        insert(0,0x48C58E62,0);
+        insert(11,0x4F31C2D3,male?0xD07C7F8Du:0xDEA71BFAu);
+        insert(12,0x350BCC77,0x3DABBFA7);
+        insert(13,male?0x28B9713Fu:0xF31883A7u,0x50000002,true);
+        insert(13,male?0x5A25A67Eu:0xEE8FED89u,clothesSlot,true);
+        insert(12,0x7A2BBA25,0x5FF915FB);
+        insert(16,0x63701876,gunSlot,true);
+    }
+};
+struct Pending {bool male;uint64_t parent;uint32_t item,slot;};
+static Inventory characters[2];
+static std::vector<Pending> pending;
+static int mode=0,calls=0;
+static bool busy=false,missing=false;
+Inventory& inventory(bool male){
+    auto& inv=characters[male];
+    inv.init(male);
+    return inv;
+}
+} // namespace shop
+static void advanceShop(){
+    for(auto& p:shop::pending)shop::inventory(p.male).insert(p.parent,p.item,p.slot);
+    shop::pending.clear();
+}
+VH_API int testShop(int op,int param){
+    using namespace shop;
+    switch(op){
+    case 0:
+        for(auto& inv:characters)inv={};
+        pending.clear();mode=calls=0;busy=missing=false;wardrobeWrites=0;
+        break;
+    case 1:assert(param>=0 && param<=5);mode=param;busy=param==4;break;
+    case 2:return int(inventory(closetSex!=0).rows[2].children.size())-2;
+    case 3:return int(inventory(closetSex!=0).rows[5].children.size())-1;
+    case 4:return calls;
+    case 5:missing=param!=0;break;
+    default:assert(false);
+    }
+    return 0;
+}
+VH_API int testPurchase(const uint64_t parent[2],const uint32_t* items,int count,uint32_t* slots){
+    using namespace shop;
+    assert(closetSex==0 || closetSex==1);
+    assert(parent && items && slots && count>=1 && count<=16);
+    auto& inv=inventory(closetSex!=0);
+    const bool locker=parent[0]==16;
+    assert(parent[1]==inv.high && (locker?!missing:parent[0]==13));
+    std::fill_n(slots,count,0u);
+    ++calls;
+    std::set<uint32_t> unique;
+    for(int i=0;i<count;++i){
+        assert(items[i] && weapon(items[i])==locker && !inv.ids.count(items[i]));
+        assert(unique.insert(items[i]).second);
+        for(const auto& p:pending)assert(p.male!=(closetSex!=0) || p.item!=items[i]);
+    }
+    if(mode==3)return -1;
+    if(busy){busy=false;return 1;}
+    for(int i=0;i<count;++i){
+        if(mode==1 && i==0)continue;
+        slots[i]=locker?gunSlot:clothesSlot;
+        if(mode==5)pending.push_back({closetSex!=0,parent[0],items[i],slots[i]});
+        else if(mode!=2)inv.insert(parent[0],items[i],slots[i]);
+    }
+    return 0;
+}
 VH_API unsigned testCloset(int sex){
     if(sex!=-2)closetSex=sex;
     return wardrobeWrites;
@@ -298,28 +608,49 @@ static void closetCall(uint64_t* r){
     if(current==0x9351E011CE38F58Eull && args[0]==61)r[0]=42;
     if(current==0xE14D40F7F7B2B95Dull && args[0]==42)r[0]=owner;
     if(current==0x8B7745B99260A055ull && args[0]==42)r[0]=male;
-    if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=21;
+    const uint32_t inventoryId=male?0xC0000003u:0xC0000002u;
+    if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=inventoryId;
     if(current==0x7AD89F2F8CBCEE1Dull || current==0xF6B90B9A3B4F8493ull)++wardrobeWrites;
-    if(args[0]!=21)return;
-    if(current==0xE7A37576779202C1ull && args[2]==0x350BCC77){
-        *reinterpret_cast<uint64_t*>(args[4])=13;r[0]=1;
+    if(args[0]!=inventoryId)return;
+    auto& inv=shop::inventory(male);
+    auto valid=[&](uint64_t low,uint64_t high){
+        return high==inv.high && low>=11 && low-11<inv.rows.size() &&
+               !(shop::missing && (low==16 || inv.rows[low-11].parent==16));
+    };
+    if(current==0xE7A37576779202C1ull){
+        assert(argcells==5 && args[1] && args[4]);
+        const auto parent=reinterpret_cast<const uint64_t*>(args[1]);
+        auto found=inv.ids.find(uint32_t(args[2]));
+        if(found==inv.ids.end() || !valid(found->second,inv.high))return;
+        const auto& row=inv.rows[found->second-11];
+        if((parent[0] || parent[1]) && (!valid(parent[0],parent[1]) || row.parent!=parent[0]))return;
+        if(args[3] && args[3]!=row.slot)return;
+        auto guid=reinterpret_cast<uint64_t*>(args[4]);
+        guid[0]=found->second;guid[1]=inv.high;r[0]=1;
+        return;
     }
     const bool child=current==0xD4C7C4BB3265B7A0ull;
     if(!child && current!=0x3B546F7668FF1710ull)return;
-    uint64_t id=*reinterpret_cast<const uint64_t*>(args[1]);
+    assert(argcells==4 && args[1] && args[child?3:2]);
+    const auto guid=reinterpret_cast<const uint64_t*>(args[1]);
+    uint64_t id=guid[0];
+    if(!valid(id,guid[1]))return;
     if(child){
         if(id==13 && closetSex==2 && args[2]==1)return;
-        id+=1+args[2];
+        const auto& kids=inv.rows[id-11].children;
+        if(args[2]>=kids.size())return;
+        id=kids[args[2]];
+        if(!valid(id,inv.high))return;
     }
-    auto* out=reinterpret_cast<uint32_t*>(args[child?3:2]);
-    out[0]=uint32_t(id);
-    if(id>11)out[5]=uint32_t(id-1);
-    if(id==11)out[14]=1;
-    else if(id==12){out[4]=0x4F31C2D3;out[14]=1;}
-    else if(id==13){out[4]=0x350BCC77;out[9]=0x3DABBFA7;out[14]=2;}
-    else if(id==14)out[4]=male?0x28B9713F:0xF31883A7;
-    else if(id==15){out[4]=male?0x5A25A67E:0xEE8FED89;out[10]=1;}
-    else return;
+    const auto& row=inv.rows[id-11];
+    const uint64_t self[]={id,inv.high},parent[]={row.parent,row.parent?inv.high:0};
+    uint32_t rec[16]{};
+    memcpy(rec,self,sizeof self);
+    rec[4]=row.item;
+    memcpy(rec+5,parent,sizeof parent);
+    rec[9]=row.slot;rec[10]=row.worn;rec[12]=1;
+    rec[14]=uint32_t(row.children.size())-unsigned(shop::missing && id==12);
+    memcpy(reinterpret_cast<void*>(args[child?3:2]),rec,sizeof rec);
     r[0]=1;
 }
 // The story ability accepts only capped charges. Capacity changes by rank.
@@ -375,6 +706,8 @@ VH_API int testAdSheet(int i){
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
+    if(perfKit.enabled && perfCall(r))return r;
+    if(rims.enabled && rimCall(r))return r;
     closetCall(r);
     if(current==0x817D5675EEA93911ull)garageFX[4]=float(args[0]);
     if(current==0xB1C924780BB2BB92ull)garageFX[5]=float(args[0]);
@@ -443,10 +776,54 @@ VH_API uint64_t* nativeCall(){
             else if(!blockDraw && (carriedMask&(1u<<slot(uint32_t(args[2])))))drawItem(uint32_t(args[2]));
         }
     }
+    if(slotInventory.active()){
+        if(slotInventory.noGuid()){
+            if(current==0xC498B5E24B6DE1D7ull && args[0]==42){
+                assert(argcells==3 && args[2]);
+                return r;
+            }
+            if(current==0xE14D40F7F7B2B95Dull && args[0]==42)r[0]=0x072B3FF4u;
+            if(current==0x8B7745B99260A055ull && args[0]==42)r[0]=1;
+            if(current==0xE7A37576779202C1ull && args[2]==0x350BCC77){
+                assert(argcells==5 && args[0]==storyInventory && args[1] && args[3]==0x3DABBFA7 && args[4]);
+                auto parent=reinterpret_cast<const uint64_t*>(args[1]);
+                assert(!parent[0] && !parent[1]);
+                auto guid=reinterpret_cast<uint64_t*>(args[4]);
+                guid[0]=330;guid[1]=SlotInventory::high;
+                ++slotInventory.wardrobeReads;
+                r[0]=1;
+                return r;
+            }
+        }
+        if(current==0xD7FA81D97726E299ull){
+            assert(argcells==3 && args[0]==storyInventory && args[1]);
+            auto guid=reinterpret_cast<const uint64_t*>(args[1]);
+            assert(guid[0]==333 && guid[1]==SlotInventory::high);
+            ++checksByGuid;
+            return r; // The weapon compatibility native confirms no mods.
+        }
+        const bool child=current==0xD4C7C4BB3265B7A0ull;
+        const bool equip=current==0x7AD89F2F8CBCEE1Dull;
+        if(child || equip || current==0x3B546F7668FF1710ull){
+            assert(argcells==4 && args[0]==storyInventory && args[1]);
+            auto guid=reinterpret_cast<const uint64_t*>(args[1]);
+            assert(guid[1]==SlotInventory::high);
+            if(equip){
+                assert(args[2]<=1);
+                r[0]=slotInventory.equip(guid[0],args[2]!=0);
+            }else{
+                assert(child || !args[3]);
+                auto out=reinterpret_cast<void*>(args[child?3:2]);
+                assert(out);
+                r[0]=slotInventory.record(child,guid[0],args[2],out);
+            }
+            return r;
+        }
+    }
     // A held rifle may expose its inventory compatibility without ever
     // publishing a complete item catalog. The two GUID words identify this copy.
     if(inventoryMode && equipped==wheel[4]){
-        if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=21;
+        if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=storyInventory;
         if(current==0xC498B5E24B6DE1D7ull && args[0]==42){
             assert(argcells==3 && args[2]);
             auto guid=reinterpret_cast<uint64_t*>(args[2]);
@@ -455,7 +832,7 @@ VH_API uint64_t* nativeCall(){
             r[0]=1;
         }
         if(current==0xD7FA81D97726E299ull){
-            assert(argcells==3 && args[0]==21 && args[1]);
+            assert(argcells==3 && args[0]==storyInventory && args[1]);
             auto guid=reinterpret_cast<const uint64_t*>(args[1]);
             assert(guid[0]==weaponObject && (inventoryMode==3 || guid[1]==0xabcdef0123456789ull));
             ++checksByGuid;
@@ -475,11 +852,14 @@ VH_API uint64_t* nativeCall(){
                 r[0]=mappedCatalog?mappedParts[slot(equipped)].count(uint32_t(args[2])):(fitted&args[2])!=0;
             if(current==0x097C22FBD51D88D4ull){writeComponent(uint32_t(args[2]),false);r[0]=1;}
             if(current==0x7EB4D8252084C7E1ull){
-                auto list=reinterpret_cast<uint64_t*>(args[2]);
-                if(!list || uint32_t(list[1])>40 || list[2]!=8)return r;
-                for(uint32_t i=0;i<uint32_t(list[1]);i++){
-                    if(list[i+5]==4 || list[i+5]==rejectedPart)return r; // Deliberate partial rejection
-                    writeComponent(uint32_t(list[i+5]),true);
+                assert(argcells==3 && args[2]);
+                auto words=reinterpret_cast<const uint32_t*>(args[2]);
+                const uint32_t count=words[2],capacity=words[3];
+                assert(count && count<=40 && count<=capacity && words[4]==4);
+                for(uint32_t i=0;i<count;i++){
+                    const auto id=words[i+10];
+                    if(id==4 || id==rejectedPart)return r; // Deliberate partial rejection
+                    writeComponent(id,true);
                 }
                 r[0]=1;
             }
@@ -650,6 +1030,8 @@ VH_API int testWorkshop(int field){
         if(item.kind==RECT_ && item.w*item.h>.085f)return -1;
         if(!item.workshop)continue;
         if(field==4)return item.align;
+        if(field==7)return item.motion?int(item.motion->yaw*1000):0;
+        if(field==8)return item.motion?int(item.motion->vx*1000):0;
         if(field==1)return int(item.workshop->socket);
         if(field==5)return int(item.workshop->panX*1000);
         if(field==6)return int(item.workshop->panY*1000);
@@ -699,20 +1081,22 @@ VH_API int testSave(const wchar_t* file, int w, int h){
         if (!bytes || bytes>24u*1024u*1024u) return 0;
         puts("PASS gallery bitmap budget and reload by ID");
     }
-    // Route a deterministic drag through the normal texture decoder and
-    // pin renderer. No system input, game window or live navigation required.
-    if(wcsstr(file,L"WorkbenchDrag")){
-        for(auto& row:g_building)if(row.workshop && row.align>=0){
-            auto path=g_textures.at(row.align).path;
-            auto split=path.find(L'#');
-            if(split==std::wstring::npos)return 0;
-            mango_scene::Drag drag;
-            drag.move(true,150,240,h);drag.move(true,299,347,h);drag.move(false,299,347,h);
-            const int pose=drag.pose(0)+mango_scene::Turn::fine;
-            row.align=int(g_textures.size());
-            g_textures.push_back({std::to_wstring(pose)+path.substr(split)});
-            auto bp=texture(rt,wic,row.align);
-            if(!bp || bp->GetPixelSize().width!=1600 || g_textures[row.align].pins.empty())return 0;
+    // Exercise the same live D2D surface as the game, including updates at
+    // the same resolution and the high-resolution pass after release.
+    for(auto& row:g_building)if(row.motion){
+        row.orbit={row.motion->yaw,row.motion->pitch,!row.motion->dragging};
+        if(wcsstr(file,L"WorkbenchDrag")){
+            WorkshopSurface test;
+            const size_t count=g_textures.size();
+            row.orbit={38.25f,14.f,false};
+            auto first=test.render(rt,row);
+            if(!first || first->GetPixelSize().width!=800 || test.pins.empty())return 0;
+            row.orbit.yaw+=.34f;
+            if(test.render(rt,row)!=first || test.pose.yaw!=row.orbit.yaw)return 0;
+            row.orbit.fine=true;
+            auto fine=test.render(rt,row);
+            if(!fine || fine->GetPixelSize().width!=1600 || test.pins.empty() || count!=g_textures.size())return 0;
+            puts("PASS D2D continuous orbit, reused bitmap and high-resolution finish");
         }
     }
     rt->BeginDraw(); paintArea(rt,dw,wic,g_building,nullptr,w,h,{0,0,float(w),float(h)});

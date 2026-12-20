@@ -196,6 +196,29 @@ struct Turn {
     static constexpr int first=1000,steps=360,limit=65,end=first+steps*(2*limit+1);
     static_assert(end<fine && end+fine<100000);
     float a=1,b=0,pitch=0;
+    // Continuous inspection uses the model centre as a fixed pivot. Tilt
+    // around its long axis before orbiting so a long barrel never swings
+    // through the top of the horizontal viewport and triggers a refit.
+    bool live=false;
+    float rollC=1,rollS=0;
+    Turn(float yaw,float elevation):live(true){
+        constexpr float rad=3.141592654f/180.f;
+        a=std::cos(yaw*rad);b=std::sin(yaw*rad);
+        rollC=std::cos(elevation*rad);rollS=std::sin(elevation*rad);
+    }
+    void rotate(float& x,float& y,float& z)const{
+        const float side=rollC*y-rollS*z;
+        z=rollS*y+rollC*z;
+        y=side;apply(x,y);
+    }
+    float lens(float depth)const{
+        // Mild perspective enlarges the near end without moving the camera.
+        return live?1.f/std::max(.45f,1.f-.78f*depth):1.f;
+    }
+    static float framing(const Header& h){
+        const float radius=std::sqrt(h.y*h.y+h.z*h.z);
+        return std::min(684.f,264.f*h.span()/std::max(radius,.001f));
+    }
     explicit Turn(int id){
         if(id<first || id>=end)return;
         id-=first;
@@ -209,6 +232,8 @@ struct Turn {
     }
 };
 struct Drag {
+    static constexpr float horizontalGain=294.f,verticalGain=185.f,damping=9.4f;
+    static float travel(float dt){return -std::expm1(-damping*dt)/damping;}
     float horizontal=0,vertical=0,vx=0,vy=0;
     int x=0,y=0;
     bool held=false,turned=false;
@@ -225,14 +250,15 @@ struct Drag {
         const float dt=std::clamp(seconds,.001f,.10f);
         if(pressed && !held)vx=vy=0;
         else if(pressed && height>0){
-            float dx=float(u-x)*248.f/height,dy=float(v-y)*168.f/height;
-            float weight=1-std::exp(-dt*27.f);
-            vx+=weight*(std::clamp(dx/dt,-420.f,420.f)-vx);
-            vy+=weight*(std::clamp(dy/dt,-255.f,255.f)-vy);
+            float dx=float(u-x)*horizontalGain/height,dy=float(v-y)*verticalGain/height;
+            const float weight=1-std::exp(-dt*32.f);
+            vx+=weight*(std::clamp(dx/dt,-510.f,510.f)-vx);
+            vy+=weight*(std::clamp(dy/dt,-300.f,300.f)-vy);
             if(dx||dy)spin(dx,dy);
-        }else if(std::abs(vx)+std::abs(vy)>2.f){
-            const float fall=std::exp(-12.f*dt);
-            spin(vx*(1-fall)/12.f,vy*(1-fall)/12.f);
+        }else if(std::abs(vx)+std::abs(vy)>.6f){
+            const float fall=std::exp(-damping*dt);
+            const float step=travel(dt);
+            spin(vx*step,vy*step);
             vx*=fall;vy*=fall;
         }else vx=vy=0;
         x=u;y=v;held=pressed;
@@ -241,6 +267,45 @@ struct Drag {
         if(!turned)return fallback;
         return Turn::first+(Turn::limit+int(std::round(vertical)))*Turn::steps+
             (int(std::round(horizontal))+Turn::steps)%Turn::steps;
+    }
+};
+// The display thread can sample the cursor in between game updates. The
+// game owns the authoritative turn; prediction is never added back to it.
+struct OrbitFrame {
+    float yaw=0,pitch=0;
+    bool fine=false;
+    bool operator==(const OrbitFrame& o)const{return yaw==o.yaw && pitch==o.pitch && fine==o.fine;}
+};
+struct OrbitFilter {
+    OrbitFrame frame;
+    double last=-1,changed=-1,received=-1;
+    float aimX=0,aimY=0;
+    bool tick(const mango_inspect::Motion& cmd,double now,bool fresh,bool pointer,int x,int y){
+        const bool start=last<0 || now<last || now-last>.25;
+        if(start || fresh)received=now;
+        const float dt=float(std::clamp(now-last,0.,.08));
+        const float age=float(std::clamp(now-received,0.,.10));
+        last=now;
+        if(cmd.dragging && pointer && cmd.height>0){
+            aimX=cmd.yaw+(float(x)-cmd.x)*Drag::horizontalGain/cmd.height;
+            aimY=cmd.pitch+(float(y)-cmd.y)*Drag::verticalGain/cmd.height;
+        }else if(!cmd.dragging || fresh || start){
+            const float lead=cmd.dragging?0:Drag::travel(age);
+            aimX=cmd.yaw+cmd.vx*lead;aimY=cmd.pitch+cmd.vy*lead;
+        }
+        aimX=std::remainder(aimX,360.f);
+        aimY=std::clamp(aimY,-float(Turn::limit),float(Turn::limit));
+        const float gap=std::remainder(aimX-frame.yaw,360.f);
+        const float weight=1-std::exp(-dt*(cmd.dragging?91.f:63.f));
+        const auto before=frame;
+        if(start || (cmd.reset && !cmd.dragging) || std::abs(gap)<.009f)frame.yaw=aimX;
+        else frame.yaw=std::remainder(frame.yaw+gap*weight,360.f);
+        if(start || (cmd.reset && !cmd.dragging) || std::abs(aimY-frame.pitch)<.009f)frame.pitch=aimY;
+        else frame.pitch+=(aimY-frame.pitch)*weight;
+        const bool moving=frame.yaw!=before.yaw || frame.pitch!=before.pitch;
+        if(start || moving)changed=now;
+        frame.fine=now-changed>=.135 && !cmd.dragging;
+        return cmd.dragging || !frame.fine;
     }
 };
 #include "mango_finish.inc"
@@ -265,18 +330,19 @@ struct Model {
         return true;
     }
     bool project(int view,std::vector<Pixel>& output,const std::vector<Pixel>* plate=nullptr,
-                 std::vector<mango_inspect::Point>* pins=nullptr) const {
+                 std::vector<mango_inspect::Point>* pins=nullptr,const Turn* orbit=nullptr) const {
         if(pins)pins->clear();
         const bool fine=view>=Turn::fine;
         if(fine)view-=Turn::fine;
         const bool drag=view>=Turn::first && view<Turn::end;
         if(view<0 || (view>=angles*zooms && !drag) || key.empty())return false;
-        const Turn turn(view);
+        const Turn turn=orbit?*orbit:Turn(view);
         const bool air=h.room==1;
         const float span=h.span(), floor=-h.y*.5f/span;
         const bool inspectGun=!air && key.find(L"\\kit_")!=key.npos;
         const bool floating=inspectGun && key.find(L"\\kit_-")!=key.npos;
-        if((drag || fine) && !floating)return false;
+        if((drag || fine || orbit) && !floating)return false;
+        if(orbit && (!turn.live || view!=0))return false;
         // Render directly at the display resolution after the player stops
         // moving the model. The same pose and normalized anchors are reused.
         const int resolution=fine && triangles?2:1;
@@ -289,10 +355,13 @@ struct Model {
         const float c=std::cos(yaw),s=std::sin(yaw);
         FlightCamera camera=air && compare ? FlightCamera::compare(h) : fitted;
         camera.focal*=zoom[stop];
-        const float tilt=inspectGun?1.50f+turn.pitch:1.13f;
+        const float tilt=turn.live?1.570796327f:inspectGun?1.50f+turn.pitch:1.13f;
         const float ct=air?camera.ct:std::cos(tilt),st=air?camera.st:std::sin(tilt);
         float scale=camera.focal/camera.eye, cx=0,cy=0;
-        if(!air) {
+        if(turn.live){
+            scale=Turn::framing(h)*resolution;
+            cx=W*.5f;cy=H*.5f;
+        }else if(!air) {
             float minX=2,maxX=-2,minY=2,maxY=-2;
             for(uint32_t i=0;i<h.count;i++) {
                 Sample p{};std::memcpy(&p,data.data()+size_t(i)*stride,stride);
@@ -346,8 +415,8 @@ struct Model {
         // Keep contact and cast shadows, using mesh vertices as shadow taps.
         if(!triangles || !floating)for(uint32_t i=0;i<h.count;i++) {
             Sample p{};std::memcpy(&p,data.data()+size_t(i)*stride,stride);
-            float vx=p.x,vy=p.y;turn.apply(vx,vy);
-            float right=vx*c-p.z*s, nearZ=vx*s+p.z*c;
+            float vx=p.x,vy=p.y,vz=p.z;turn.rotate(vx,vy,vz);
+            float right=vx*c-vz*s, nearZ=vx*s+vz*c;
             float px,py,depth,dist;
             int sx,sy,ax,ay,size=fixedSize;
             if(air) {
@@ -371,8 +440,9 @@ struct Model {
                     }
                 }
             } else {
-                px=cx+right*k;py=cy+(nearZ*st-vy*ct)*k;
                 depth=(nearZ*ct+vy*st)/60000.f;
+                const float focal=k*turn.lens(depth);
+                px=cx+right*focal;py=cy+(nearZ*st-vy*ct)*focal;
                 dist=std::max(0.f,p.y*k-floor*scale);
                 sx=int(px+dist*.43f);sy=int(py+dist*(ct+st*.32f));
                 ax=int(px);ay=int(py+dist*ct);
@@ -434,8 +504,8 @@ struct Model {
             Sample p{};
             if(!surfaces.empty())p=surfaces[j];
             else std::memcpy(&p,data.data()+size_t(visible[j])*stride,stride);
-            float vx=p.nx,vy=p.ny;turn.apply(vx,vy);
-            float nx=(vx*c-p.nz*s)/127.f,n=(vx*s+p.nz*c)/127.f;
+            float vx=p.nx,vy=p.ny,vz=p.nz;turn.rotate(vx,vy,vz);
+            float nx=(vx*c-vz*s)/127.f,n=(vx*s+vz*c)/127.f;
             float ny=n*st-vy*ct/127.f,nz=n*ct+vy*st/127.f;
             if(nz<0) {nx=-nx;ny=-ny;nz=-nz;}
             float diffuse=sat(-.52f*nx-.73f*ny+.46f*nz);
@@ -546,9 +616,10 @@ struct Model {
             // Empty mounts sometimes sit a few pixels off the body. Snap to
             // its nearest visible surface, never to an unrelated screen point.
             for(const auto& a:anchors){
-                float vx=a.x,vy=a.y;turn.apply(vx,vy);
-                float x=cx+(vx*c-a.z*s)*scale;
-                float y=cy+((vx*s+a.z*c)*st-vy*ct)*scale;
+                float vx=a.x,vy=a.y,vz=a.z;turn.rotate(vx,vy,vz);
+                const float focal=scale*turn.lens((vx*s+vz*c)*ct+vy*st);
+                float x=cx+(vx*c-vz*s)*focal;
+                float y=cy+((vx*s+vz*c)*st-vy*ct)*focal;
                 if(!std::isfinite(x) || !std::isfinite(y) || x<0 || y<0 || x>=W || y>=H)continue;
                 int bx=-1,by=-1;
                 const int radius=26*resolution;

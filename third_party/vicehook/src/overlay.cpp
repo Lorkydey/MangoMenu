@@ -70,9 +70,12 @@ struct Item {
     int align;         // image: texture id
     std::wstring str;
     std::shared_ptr<const mango_inspect::Sheet> workshop;
+    std::shared_ptr<const mango_inspect::Motion> motion;
+    mango_scene::OrbitFrame orbit;
     bool operator==(const Item& o) const {
         return kind == o.kind && x == o.x && y == o.y && w == o.w && h == o.h && rgba == o.rgba && align == o.align &&
-               str == o.str && (workshop==o.workshop || (workshop && o.workshop && *workshop==*o.workshop));
+               str == o.str && orbit==o.orbit && (motion==o.motion || (motion && o.motion && *motion==*o.motion)) &&
+               (workshop==o.workshop || (workshop && o.workshop && *workshop==*o.workshop));
     }
 };
 
@@ -669,7 +672,7 @@ void dropOldLayouts() {
 
 // Where an item can put pixels on a w x h picture (a pixel's padding for antialiasing); empty when it draws nothing.
 dirty::Box itemBox(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, const Item& it, int w, int h) {
-    if(it.workshop)return {0.f,h*.069f,float(w),h*.921f};
+    if(it.workshop)return {it.workshop->edge*w-2.f,h*.069f,float(w),h*.921f};
     if (it.kind == TEXT_) {
         float ox, oy;
         const Laid* l = textLayout(dw, it, w, h, &ox, &oy);
@@ -694,6 +697,14 @@ dirty::Box itemBox(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory
 void drawItem(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, ID2D1SolidColorBrush* brush,
               const Item& it, int w, int h) {
     if (it.kind == IMAGE_) {
+        if(it.motion){
+            // The overlay owns a single replaceable surface, never a bitmap
+            // or texture registration for every angle along the mouse path.
+            static WorkshopSurface surface;
+            if(auto* bmp=surface.render(rt,it))
+                paintWorkshop(rt,dw,brush,bmp,*it.workshop,surface.pins,w,h);
+            return;
+        }
         ID2D1Bitmap* bmp = texture(rt, wic, it.align);
         if (!bmp) return;
         if(it.workshop){
@@ -809,11 +820,12 @@ DWORD WINAPI overlayThread(void*) {
     bool repaintAll = false;                  // the last paint failed: the whole window next
     bool partialOk = true;                    // Windows takes part-window updates
     int drawFails = 0;
+    WorkshopClock clock;
     OverlayPerf ovPerf;
     vhLog("overlay: ready, covering the window in front (per-monitor DPI %s)", perMonitor ? "on" : "off");
 
     for (;;) {
-        WaitForSingleObject(g_wake, 250);
+        WaitForSingleObject(g_wake,clock.delay());
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
         bool newList;
@@ -837,6 +849,7 @@ DWORD WINAPI overlayThread(void*) {
         Why why = Why::NothingToDraw;
         HWND want = items.empty() ? nullptr : pickTarget(target, &why);
         if (!want) {
+            clock={};
             if (shown) ShowWindow(overlay, SW_HIDE);
             shown = false;
             // Say why the menu can't be seen, once per reason and window in front. Another program being in front is
@@ -906,6 +919,7 @@ DWORD WINAPI overlayThread(void*) {
         // Repaint on a new list, on coming back into view, or when the window moved or resized.
         bool moved = org.x != lastOrg.x || org.y != lastOrg.y || w != dibW || h != dibH;
         lastOrg = org;
+        if(clock.advance(items,target,newList))newList=true;
         if (!newList && shown && !moved && !repaintAll) {
             // Keep it above the game: a window made topmost after this one (a scaler's picture) would otherwise cover it.
             // Raised only then (0.3.4): raising it every half second moved it in the z-order for nothing.
@@ -1113,12 +1127,22 @@ VH_API void drawImage(int texture, float x, float y, float w, float h, float opa
 
 // Optional versioned overlay command. Submit the pin layout and texture
 // together so a cached view cannot inherit a different angle's labels.
+static bool validInspect(int id,const mango_inspect::Sheet& s){
+    return id>=0 && s.abi==mango_inspect::version && s.edge>=.12f && s.edge<=.40f &&
+        s.row>=0 && s.row<=1 && std::abs(s.panX)<=.4f && std::abs(s.panY)<=.5f &&
+        s.scale>=.60f && s.scale<=2.25f && s.fade>=0 && s.fade<=1 && s.focus>=0 && s.focus<=1;
+}
+VH_API BOOL mangoInspectLive(int textureId,const mango_inspect::Motion* spec,unsigned size){
+    if(!spec || size!=sizeof(*spec) || !validInspect(textureId,spec->view) ||
+       !(std::abs(spec->yaw)<=180 && std::abs(spec->pitch)<=mango_scene::Turn::limit &&
+         std::abs(spec->vx)<=520 && std::abs(spec->vy)<=310))return FALSE;
+    auto copy=std::make_shared<mango_inspect::Motion>(*spec);
+    std::shared_ptr<const mango_inspect::Sheet> sheet(copy,&copy->view);
+    g_building.push_back({IMAGE_,0,0,1,1,255,textureId,{},std::move(sheet),std::move(copy)});
+    return TRUE;
+}
 VH_API BOOL mangoInspect(int textureId,const mango_inspect::Sheet* spec,unsigned size){
-    if(!spec || size!=sizeof(*spec) || spec->abi!=mango_inspect::version ||
-       !(spec->edge>=.12f && spec->edge<=.40f && spec->row>=0 && spec->row<=1) ||
-       !(std::abs(spec->panX)<=.4f && std::abs(spec->panY)<=.5f) ||
-       textureId<0 || !(spec->scale>=.60f && spec->scale<=2.25f) ||
-       !(spec->fade>=0 && spec->fade<=1) || !(spec->focus>=0 && spec->focus<=1))return FALSE;
+    if(!spec || size!=sizeof(*spec) || !validInspect(textureId,*spec))return FALSE;
     auto copy=std::make_shared<mango_inspect::Sheet>(*spec);
     g_building.push_back({IMAGE_,0,0,1,1,255,textureId,{},std::move(copy)});
     return TRUE;

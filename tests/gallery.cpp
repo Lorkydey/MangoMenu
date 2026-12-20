@@ -3,6 +3,7 @@
 #define MANGO_ARCHIVE_VIEW
 #include "../src/mango_models.h"
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 
 using namespace mango_native;
@@ -10,7 +11,79 @@ template<class T> void put(Bytes& bytes,size_t off,T value) {
     assert(off+sizeof(T)<=bytes.size());
     memcpy(bytes.data()+off,&value,sizeof value);
 }
+// Two intersecting plates with marks at the pivot, above it and near
+// the tip. End-on, the centre marks should remain at the same scale,
+// even though the visible width changes dramatically.
+static void orbitFixture() {
+    using namespace mango_scene;
+    Mesh mesh;
+    auto quad=[&](Vertex a,Vertex b,Vertex c,Vertex d){
+        mesh.add(a,b,c,0x806854,80);
+        mesh.add(c,d,a,0x806854,80);
+    };
+    quad({{-.5f,0,-.12f}},{{.5f,0,-.12f}},{{.5f,0,.12f}},{{-.5f,0,.12f}});
+    quad({{.5f,-.05f,-.12f}},{{.5f,.05f,-.12f}},{{.5f,.05f,.12f}},{{.5f,-.05f,.12f}});
+    mesh.anchors={{1,{0,0,0}},{2,{0,0,.08f}},{3,{.47f,0,.08f}}};
+    Model model;
+    assert(sample(mesh,false,model,true));
+    model.key=L"fixture\\kit_-\\orbit.m3d";
+    std::vector<Pixel> pixels;
+    std::vector<mango_inspect::Point> pins;
+    auto capture=[&](float yaw,bool fine=false){
+        Turn turn(yaw,0.f);
+        assert(model.project(fine?Turn::fine:0,pixels,nullptr,&pins,&turn));
+        int r=fine?2:1;
+        assert(pixels.size()==N*r*r && pins.size()==3);
+        assert(std::abs(pins[0].x-.5f)<.002f && std::abs(pins[0].y-.5f)<.002f);
+        for(auto q:pins){
+            assert(q.x>=0 && q.x<1 && q.y>=0 && q.y<1);
+            assert(pixels[int(q.y*H*r)*W*r+int(q.x*W*r)].a>0);
+        }
+        return pins;
+    };
+    const auto side=capture(0.f);
+    const auto almost=capture(89.7f);
+    const auto previous=pixels;
+    const auto front=capture(90.f);
+    assert(std::abs(side[1].y-front[1].y)<.003f);
+    assert(front[2].y<front[1].y-.02f); // the near end comes closer
+    assert(almost[2].x>front[2].x+.001f); // neither pose rounds to a whole degree
+    assert(memcmp(previous.data(),pixels.data(),pixels.size()*sizeof(Pixel)));
+    const auto fine=capture(89.7f,true);
+    for(size_t i=0;i<fine.size();++i){
+        assert(std::abs(fine[i].x-almost[i].x)<.002f);
+        assert(std::abs(fine[i].y-almost[i].y)<.003f);
+    }
+    puts("PASS continuous sub-degree orbit, fixed pivot and scale, near-end perspective and fine anchors");
+}
 static void fixture() {
+    orbitFixture();
+    {
+        mango_inspect::Motion cmd;
+        cmd.dragging=1;cmd.height=1080;cmd.x=cmd.y=150;cmd.yaw=179.9f;
+        mango_scene::OrbitFilter camera;
+        assert(camera.tick(cmd,0.,true,true,150,150));
+        assert(camera.tick(cmd,.01,false,true,151,150));
+        assert(camera.frame.yaw<-179.f); // cross the seam on a sub-degree drag
+        assert(camera.tick(cmd,.02,false,true,158,150));
+        const float target=std::remainder(179.9f+8*mango_scene::Drag::horizontalGain/1080,360.f);
+        assert(camera.frame.yaw<target);
+        cmd.dragging=0;cmd.yaw=target;cmd.vx=50;
+        camera.tick(cmd,.03,true,false,0,0);
+        camera.tick(cmd,.05,false,false,0,0);
+        assert(camera.frame.yaw>target && camera.frame.yaw<target+1.f);
+        cmd.reset=1;cmd.yaw=cmd.vx=0;
+        camera.tick(cmd,.06,true,false,0,0);
+        assert(camera.frame.yaw==0 && !camera.frame.fine);
+        assert(!camera.tick(cmd,.21,false,false,0,0) && camera.frame.fine);
+        mango_scene::Drag flick,slow;
+        for(auto* d:{&flick,&slow})d->move(true,0,0,1080);
+        flick.move(true,48,0,1080,.015f);slow.move(true,48,0,1080,.09f);
+        assert(flick.vx>slow.vx && slow.vx>0);
+        for(int i=0;i<60;++i)slow.move(true,48,0,1080);
+        slow.move(false,48,0,1080);assert(!slow.vx);
+        puts("PASS independent orbit sampling, wrap, velocity, hold-to-stop, reset and idle");
+    }
     {
         mango_scene::FinishMap m{2,2,1,0,{
             90,90,90,80,128,128, 170,170,170,120,128,128,
@@ -144,6 +217,22 @@ int wmain(int argc,wchar_t** argv) {
         }
         assert(inFocus>100);
         puts("PASS real weapon mesh swap and projection");
+        const mango_scene::Turn inspection(17.375f,4.125f);
+        assert(b.project(0,pb,nullptr,&anchors,&inspection));
+        auto moving=pin(0x1301CC6F);
+        assert(b.project(mango_scene::Turn::fine,pb,nullptr,&anchors,&inspection));
+        auto still=pin(0x1301CC6F);
+        assert(std::abs(moving.x-still.x)<.004f && std::abs(moving.y-still.y)<.004f);
+        assert(pb[int(still.y*2*mango_scene::H)*2*mango_scene::W+int(still.x*2*mango_scene::W)].a);
+        constexpr int poses=24;
+        const auto start=std::chrono::steady_clock::now();
+        for(int i=0;i<poses;++i){
+            const mango_scene::Turn orbit(90.f+(i-12)*.35f,4.125f);
+            assert(b.project(0,pb,nullptr,&anchors,&orbit));
+        }
+        const auto elapsed=std::chrono::steady_clock::now()-start;
+        printf("TIMING %d native weapon projections in %.2f ms\n",poses,
+               std::chrono::duration<double,std::milli>(elapsed).count());
     }
     // Check every slot and every unique accessory against the local archive.
     static constexpr struct { uint32_t weapon,mod,model; } components[]={
@@ -151,9 +240,11 @@ int wmain(int argc,wchar_t** argv) {
     };
     uint64_t previous=0;
     std::set<uint32_t> mods,drawables,specs;
+    std::set<uint64_t> weaponMods;
     for(const auto& part:components){
         uint64_t key=uint64_t(part.weapon)<<32 | part.mod;
         assert(key>previous && part.mod && part.model);
+        weaponMods.insert(key);
         previous=key;
         wchar_t lookup[32]{};
         swprintf_s(lookup,L"items/%08X",part.weapon);
@@ -164,6 +255,25 @@ int wmain(int argc,wchar_t** argv) {
     for(auto id:drawables)assert(!mods.count(id));
     printf("PASS %zu inventory component IDs mapped to exact models for %zu weapon specs\n",
            std::size(components),specs.size());
+    static constexpr struct {
+        uint32_t weapon,mod,baseSlot,basePart,slot;
+        uint16_t needs,gives;
+        bool isDefault;
+    } inventorySlots[]={
+#include "../src/mango_weapon_slots.inc"
+    };
+    previous=0;
+    std::set<uint32_t> weaponsWithSlots;
+    for(const auto& item:inventorySlots){
+        uint64_t key=uint64_t(item.weapon)<<32 | item.mod;
+        assert(key>previous && weaponMods.count(key));
+        assert(item.baseSlot && item.basePart && item.slot && item.slot!=item.baseSlot);
+        weaponsWithSlots.insert(item.weapon);
+        previous=key;
+    }
+    assert(weaponsWithSlots==specs);
+    printf("PASS %zu inventory slots matched to accessory IDs across %zu weapon specs\n",
+           std::size(inventorySlots),weaponsWithSlots.size());
     std::set<uint16_t> bases,meshes;
     Archive data(installed?root():fs::path{},true),levels(installed?root():fs::path{},false);
     for(const auto& part:mounts){
