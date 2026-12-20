@@ -14,7 +14,7 @@ static int opens = 0;
 static std::string opened;
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.21"};
+    return {Status::Newer, "v1.1.0-beta.22"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -378,21 +378,21 @@ static void checkUnlocks(){
     };
     for(int behavior:{2,3,1,4,5}){
         testShop(0,0);testShop(1,behavior);testCloset(1);
-        open();assert(byName("Weapon Locker").value()=="1 / 5");
+        open();assert(byName("Weapon Locker").value()=="1 / 7");
         openLocker();
-        assert(byName("Store All Weapons").value()=="4 missing");
+        assert(byName("Store All Weapons").value()=="6 missing");
         byName("Store All Weapons").fn();
         tickWorker();
-        const int added=(behavior==2 || behavior==3)?0:behavior==1?3:4;
+        const int added=(behavior==2 || behavior==3)?0:behavior==1?5:6;
         assert(testShop(3,0)==added && !testShop(2,0) && !testCloset(-2));
         assert(testShop(4,0)==(behavior==4?2:1));
-        assert(byName("Weapons owned").value()==std::to_string(1+added)+" / 5");
-        if(added<4){
-            if(behavior!=3)assert(std::stoi(byName("Not confirmed").value())==4-added);
+        assert(byName("Weapons owned").value()==std::to_string(1+added)+" / 7");
+        if(added<6){
+            if(behavior!=3)assert(std::stoi(byName("Not confirmed").value())==6-added);
             testShop(1,0);byName("Store All Weapons").fn();tickWorker();
         }
-        assert(!rowExists("Store All Weapons") && byName("Weapons owned").value()=="5 / 5");
-        assert(testShop(3,0)==4 && testShop(2,0)==0);
+        assert(!rowExists("Store All Weapons") && byName("Weapons owned").value()=="7 / 7");
+        assert(testShop(3,0)==6 && testShop(2,0)==0);
         ui::pop();ui::pop();
     }
     puts("PASS locker only, ignored commit, unsupported service, partial refusal, busy, delayed, resume");
@@ -406,9 +406,9 @@ static void checkUnlocks(){
     byName("Stop").fn();tickWorker();ui::pop();
     testShop(0,0);testCloset(1);open();
     *byName("Scope").i=5;ui::refresh();
-    assert(byName("Unlock Selection").value()=="4 missing");
+    assert(byName("Unlock Selection").value()=="6 missing");
     byName("Unlock Selection").fn();tickWorker();
-    assert(testShop(3,0)==4 && testShop(2,0)==0 && !flags("jason"));
+    assert(testShop(3,0)==6 && testShop(2,0)==0 && !flags("jason"));
     ui::pop();
     testShop(0,0);open();
     *byName("Scope").i=6;ui::refresh();
@@ -420,10 +420,10 @@ static void checkUnlocks(){
     testCloset(0);tickWorker();
     assert(!testShop(4,0) && !testCloset(-2));ui::pop();
     testCloset(1);open();byName("Unlock All").fn();tickWorker();tickWorker();
-    assert(testShop(3,0)==4 && testShop(2,0)==16);
-    assert(byName("Confirmed").value()=="20");
+    assert(testShop(3,0)==6 && testShop(2,0)==16);
+    assert(byName("Confirmed").value()=="22");
     byName("Stop").fn();tickWorker();
-    assert(testShop(4,0)==2 && byName("Last run").value()=="+16 pieces / +4 weapons");
+    assert(testShop(4,0)==2 && byName("Last run").value()=="+16 pieces / +6 weapons");
     ui::pop();
     puts("PASS missing locker, stale protagonist and cancellation between wardrobe batches");
     for(int male:{1,0}){
@@ -441,7 +441,7 @@ static void checkUnlocks(){
             assert(++guard<600);
         }
         assert(testShop(2,0)+testShop(3,0)==before+requested);
-        assert(testShop(3,0)==4 && byName("Weapon Locker").value()=="5 / 5");
+        assert(testShop(3,0)==6 && byName("Weapon Locker").value()=="7 / 7");
         assert(!rowExists("Unlock All") && !rowExists("Not confirmed"));
         assert(testStore(6,0)==original && !testCloset(-2));
         assert(rowExists("Already available") && flags(male?"jason":"lucia")==15);
@@ -622,12 +622,23 @@ bool giveItemRaw(const Ped& p,uint32_t weapon,uint64_t count,uint64_t reason,uin
 namespace wallet {
 static constexpr uint32_t opticItem=0xC46E2FAEu,opticSlot=0xA801CF6Du;
 static constexpr uint64_t baseGuid[]={335,0xabcdef0123456789ull};
+static uint32_t expectedSlot(unsigned mode,uint32_t item){
+    if(mode==17 || mode==18){
+        if(item==0x085E77E2u)return 0x11DF8310u;
+        if(item==0x14F20FACu)return 0x2B99CEE9u;
+        if(item==0xD389CB9Du)return 0x611CBAF9u;
+        return 0;
+    }
+    if(mode==15)return item==0x725DF018u?0xB610AD61u:0;
+    return item==opticItem?opticSlot:0;
+}
 int slotOwners(const Ped& who,uint32_t item,uint32_t slot,SlotOwner* out,int max){
     const auto mode=testStore(34,0);
     if(!mode)return -1;
     assert(who==game::me() && out && max>0);
-    if(item!=opticItem || (slot && slot!=opticSlot))return 0;
-    out[0]={{baseGuid[0],baseGuid[1]},opticSlot,mode==9?0:1};
+    const auto target=expectedSlot(mode,item);
+    if(!target || (slot && slot!=target))return 0;
+    out[0]={{baseGuid[0],baseGuid[1]},target,mode==9?0:1};
     return 1;
 }
 int addItemTo(const Ped& who,uint32_t item,const uint64_t parent[2],uint32_t slot,int* offered){
@@ -635,7 +646,11 @@ int addItemTo(const Ped& who,uint32_t item,const uint64_t parent[2],uint32_t slo
     const auto mode=testStore(34,0);
     if(!mode)return -3;
     assert(who==game::me() && parent && parent[0]==baseGuid[0] && parent[1]==baseGuid[1]);
-    assert(item==opticItem && slot==opticSlot);
+    assert(slot && slot==expectedSlot(mode,item));
+    // Simulate a busy transaction between the first and second part.
+    static bool busy=false;
+    if(mode==18 && testStore(32,0)==1 && !busy){busy=true;return 1;}
+    busy=false;
     if(offered)*offered=1;
     if(testStore(30,item))return 0;
     return mode==9?6:5;
@@ -960,6 +975,74 @@ static void checkStore(int garage,int weapons) {
         ui::pop();
     }
     puts("PASS carried gun reused, blocked draw, invalid list and character change leave components untouched");
+    // The AdB FRA accepts its first draw only after the pickup and ammo grant.
+    // Its scope shares the Duke mesh, but the live modification ID is different.
+    for(bool optic:{false,true}){
+        testStore(3,1);testStore(15,1);testStore(19,optic?1:3);
+        byName("AdB FRA").fn();
+        if(optic)choosePart(scope10);
+        else step(); // Prime pointer input before a direct click with no selection.
+        clickApply();drain();
+        assert(testStore(22,0)==1 && testStore(38,0)==180 && testStore(7,0)==1);
+        assert(testStore(6,0)==0xD20C3144u && !testStore(39,0));
+        assert(testStore(11,0)==unsigned(optic) && bool(testStore(16,0x725DF018))==optic);
+        assert(!testStore(16,scope10) && !testStore(16,scope10Mod));
+        ui::pop();
+    }
+    puts("PASS AdB FRA pickup, ammo before draw and zero or one weapon-specific optic");
+    // The pistol stays in hand until the exact carried rifle's GUID is used.
+    testStore(3,17);testStore(15,1);testStore(25,10);testStore(12,1);
+    byName("Duke 556").fn();choosePart(scope);clickApply();drain();
+    assert(testStore(37,0) && testStore(39,0)==1 && testStore(6,0)==rifle);
+    assert(testStore(16,scopeMod) && !testStore(22,0) && !testStore(32,0));
+    ui::pop();
+    // A sole carried rifle need not be marked worn. Reject stored copies and
+    // ambiguous pairs whether both are marked worn (12) or neither is (16).
+    for(unsigned mode:{11u,12u,13u,14u,16u}){
+        const bool unique=mode==11 || mode==14;
+        testStore(3,17);testStore(15,1);testStore(19,3);testStore(25,mode);testStore(12,1);
+        byName("Duke 556").fn();choosePart(scope10);clickApply();drain();
+        assert(testStore(37,0) && testStore(39,0)==unsigned(unique));
+        assert(testStore(6,0)==0x63701876 && !testStore(11,0) && !testStore(22,0));
+        assert(testStore(32,0)==unsigned(unique) && bool(testStore(33,0))==unique);
+        assert(bool(testStore(31,scope10Mod))==unique && bool(testStore(31,scopeMod))!=unique);
+        ui::pop();
+    }
+    puts("PASS draw by carried GUID, sole worn or unworn fit, duplicate and stash guards");
+    testStore(3,1);testStore(15,1);testStore(19,3);testStore(25,15);testStore(12,1);
+    byName("AdB FRA").fn();step();clickApply();drain();
+    assert(testStore(22,0)==1 && testStore(39,0)==1 && !testStore(32,0) && !testStore(33,0));
+    choosePart(scope10);clickApply();drain();
+    assert(testStore(31,0x725DF018) && testStore(32,0)==1 && testStore(33,0)==1);
+    byName("Apply").fn();drain();
+    assert(testStore(31,0x725DF018) && testStore(32,0)==1 && testStore(33,0)==1);
+    assert(testStore(22,0)==1 && !testStore(11,0) && testStore(6,0)==0x63701876);
+    ui::pop();
+    puts("PASS AdB FRA blocked twice, wheel optic confirmed, no duplicate on repeat Apply");
+    // With no object, only the inventory can confirm the three parts.
+    // 17 refuses every draw. 18 accepts only after the third part fits.
+    for(unsigned mode:{17u,18u}){
+        testStore(3,0);testStore(1,0x5595784Fu);testStore(15,1);testStore(19,3);
+        testStore(25,mode);testStore(29,mode==17?0xC0000004u:0xC0000003u);testStore(12,1);
+        byName("AdB PD-90").fn();
+        for(auto& row:ui::get(ui::currentMenu()).items)if(row.socket)
+            for(auto& opt:row.socket->options)for(auto mesh:{"83720ABF","EFC44760","4AAF458C"})
+                assert(opt.kit.find(mesh)==std::string::npos);
+        choosePart(0x7DDBD62Fu);tap(VK_RETURN);
+        choosePart(0x76BD355Au);tap(VK_RETURN);
+        choosePart(0x06A7AEA2u);clickApply();drain();
+        assert(testStore(37,0) && testStore(7,0) && testStore(39,0)==2);
+        for(int pass=0;pass<2;++pass){
+            if(pass){byName("Apply").fn();drain();}
+            assert(testStore(6,0)==(mode==17?0x5595784Fu:0x78F78BADu));
+            assert(!testStore(11,0) && testStore(22,0)==1);
+            assert(testStore(32,0)==3 && testStore(33,0)==3);
+            for(auto id:{0x085E77E2u,0x14F20FACu,0xD389CB9Du})assert(testStore(31,id));
+        }
+        ui::pop();
+    }
+    puts("PASS PD-90 post-fit draw, busy transaction and no mesh-only attachments");
+    puts("PASS AdB PD-90 unarmed, fallback persistent handle, three fitted parts and repeat Apply");
     ui::pop();
     // A fitted factory optic is not the list of compatible upgrades.
     // Inventory slots may still authorize its replacement. A second,
@@ -1925,7 +2008,7 @@ int main(){
     }
     assert(updates::hasAlert() && home.items.size()==10);
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.21" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.22" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -1934,7 +2017,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.21");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.22");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

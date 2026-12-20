@@ -6,15 +6,15 @@ struct Carrier {
     bool valid()const{
         return p==game::me() && game::exists(p) && game::modelOf(p)==model && !ENTITY::IS_ENTITY_DEAD(p);
     }
-    bool draw(uint32_t hash)const{
+    bool draw(uint32_t hash,int frames=60)const{
         if(!valid() || !carried(p,hash))return false;
         // The game can ignore a draw while finishing a pickup or holster.
-        for(int i=0;i<60 && valid() && carried(p,hash);++i){
+        for(int i=0;i<frames && valid() && carried(p,hash);++i){
             if(currentWeapon(p)==hash)return true;
             if(i%15==0)WEAPON::SET_CURRENT_PED_WEAPON(p,hash,TRUE,0,FALSE,FALSE,0);
             WAIT(0);
         }
-        return valid() && currentWeapon(p)==hash;
+        return valid() && carried(p,hash) && currentWeapon(p)==hash;
     }
     bool put(uint32_t hash,const Setup& wanted,bool allowSwap=true)const{
         if(!valid())return false;

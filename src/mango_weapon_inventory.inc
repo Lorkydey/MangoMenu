@@ -1,6 +1,7 @@
 // Inventory-only weapon slots. Layout and transaction conventions adapted
 // from Kerosene (ACDevkit and contributors, MIT, licenses/Kerosene-LICENSE.txt).
-// Called only on the worker, when both live sources stayed empty on draw.
+// Worker only. A drawn object and an independently verified wheel item
+// are different targets. Never use another weapon's hand GUID for the latter.
 namespace rack {
 using Guid=std::array<uint64_t,2>;
 struct Spec {
@@ -29,13 +30,18 @@ struct Record {
 };
 bool children(int inv,const Record& parent,std::vector<Record>& out){
     const auto n=parent.word(0x38);
-    if(n>128)return false;
-    alignas(16) auto owner=parent.id();
+    const bool container=parent.item()==0x7A2BBA25 || parent.item()==0x4F31C2D3;
+    if(n>(container?512u:128u))return false;
+    const auto owner=parent.id();
     out.clear();
     for(uint32_t i=0;i<n;++i){
         Record child;
-        if(!vh::invoke<BOOL>(childInfo,inv,owner.data(),i,child.bytes) ||
-           child.id()==Guid{} || child.id(0x14)!=owner)return false;
+        alignas(16) uint64_t id[4]{owner[0],owner[1]};
+        if(!vh::invoke<BOOL>(childInfo,inv,id,int(i),child.bytes) ||
+           child.id()==Guid{} || child.id(0x14)!=owner){
+            util::log("Workbench: incomplete inventory branch %08X, child %u of %u",parent.item(),i+1,n);
+            return false;
+        }
         out.push_back(child);
     }
     return true;
@@ -57,47 +63,84 @@ struct Session {
     const Carrier& actor;
     uint32_t weapon;
     int inv;
-    Guid gun{},base{},locker{};
+    Guid gun{},base{},locker{},lockerOwner{};
     std::vector<Record> parts;
+    bool wheelOnly=false;
+    bool reject(const char* stage)const{
+        util::log("Workbench %08X: inventory %08X, %s",weapon,uint32_t(inv),stage);
+        return false;
+    }
     bool findLocker(){
-        constexpr uint64_t persistent=0xE14D40F7F7B2B95Dull;
-        if(!game::nativeOk(persistent) || !game::nativeOk(0xE7A37576779202C1ull))return false;
-        uint32_t id=vh::invoke<uint32_t>(persistent,actor.p);
-        if(id!=0x072B3FF4u && id!=0xD058819Fu)return false;
+        if(!game::nativeOk(0xE7A37576779202C1ull))return reject("wardrobe query unavailable");
+        // PERSCHAR and Ped are distinct handles. Resolve the live story
+        // character explicitly, including when its record is temporarily parked.
+        int male=game::lead();
+        if(male<0 && game::nativeOk(0xC2AFEF69CD5E1C47ull) && game::nativeOk(0xE14D40F7F7B2B95Dull)){
+            const auto pc=PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(actor.p);
+            if(pc.valid()){
+                auto id=uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(pc));
+                if(id==0x072B3FF4u || id==0xD058819Fu)male=int(id==0x072B3FF4u);
+            }
+        }
+        if(male<0)return reject("unknown story character");
         wardrobe::Contents bag;
         std::string why;
-        if(!wardrobe::load(actor.p,&bag,&why) || bag.inv!=inv || bag.male!=int(id==0x072B3FF4u))return false;
+        if(!wardrobe::load(actor.p,&bag,&why,male) || bag.inv!=inv || bag.male!=male)
+            return reject(why.empty()?"wardrobe owner mismatch":why.c_str());
         Record clothes,character;
         if(!record(inv,{bag.wardrobe[0],bag.wardrobe[1]},clothes) || clothes.item()!=0x350BCC77 ||
            !record(inv,clothes.id(0x14),character) || character.item()!=0x4F31C2D3 ||
-           character.slot()!=bag.characterSlot)return false;
+           character.slot()!=bag.characterSlot)return reject("character branch mismatch");
         std::vector<Record> entries;
-        if(!children(inv,character,entries))return false;
-        for(auto& child:entries)if(child.item()==0x7A2BBA25){
-            if(locker!=Guid{})return false;
-            locker=child.id();
+        if(!children(inv,character,entries))return reject("incomplete character inventory");
+        Guid unique{};
+        for(auto& child:entries)if(child.item()==0x7A2BBA25 && child.slot()==0x5FF915FB){
+            if(unique!=Guid{})return reject("ambiguous locker");
+            unique=child.id();
         }
-        return locker!=Guid{};
+        if(unique==Guid{})return reject("weapon locker missing");
+        locker=unique;lockerOwner=character.id();
+        return true;
     }
     bool resolve(Record& row){
-        if(!actor.valid() || !held(weapon).valid() || vh::invoke<int>(getInventory,actor.p)!=inv)return false;
+        if(!actor.valid() || vh::invoke<int>(getInventory,actor.p)!=inv)return false;
+        if(wheelOnly){
+            if(!carried(actor.p,weapon))return false;
+        }else if(!held(weapon).valid())return false;
         alignas(16) uint64_t guid[4]{};
-        if(game::nativeOk(getGuid) && vh::invoke<BOOL>(getGuid,actor.p,guid) && (guid[0]|guid[1])){
+        if(!wheelOnly && game::nativeOk(getGuid) && vh::invoke<BOOL>(getGuid,actor.p,guid) && (guid[0]|guid[1])){
             if(!record(inv,{guid[0],guid[1]},row))return false;
         }else{
-            // A missing hand GUID is not permission to pick the first copy.
-            // Only a unique equipped copy in this character's locker qualifies.
+            // The equipped flag is often clear on a holstered gun. Use
+            // this lead's locker only, never a stash or the other lead.
             if(locker==Guid{} && (gun!=Guid{} || !findLocker()))return false;
             Record parent;
             std::vector<Record> entries;
-            if(!record(inv,locker,parent) || parent.item()!=0x7A2BBA25 || !children(inv,parent,entries))return false;
-            for(auto& r:entries)if(r.on() && r.item()==weapon && carriedSlot(r.slot())){
-                if(row.id()!=Guid{})return false;
-                row=r;
+            if(!record(inv,locker,parent) || parent.item()!=0x7A2BBA25 ||
+               parent.slot()!=0x5FF915FB || parent.id(0x14)!=lockerOwner || !children(inv,parent,entries))
+                return reject("locker changed or incomplete");
+            const Record *single=nullptr,*worn=nullptr;
+            unsigned copies=0,equipped=0;
+            uint32_t otherSlot=0;
+            for(const auto& r:entries)if(r.item()==weapon){
+                if(!carriedSlot(r.slot()) && r.slot()!=0x2AE8F328){otherSlot=r.slot();continue;}
+                single=&r;
+                ++copies;
+                if(r.on()){worn=&r;++equipped;}
             }
+            const auto* pick=equipped==1?worn:copies==1?single:nullptr;
+            if(!pick || gun==Guid{})
+                util::log("Workbench %08X: locker %zu items, %u carried, %u equipped, slot %08X",
+                          weapon,entries.size(),copies,equipped,pick?pick->slot():otherSlot);
+            if(!pick)return reject(copies?"ambiguous carried copies":"no carried copy");
+            row=*pick;
         }
+        // The secondary selector is accepted only with confirmed locker
+        // parentage, even when the GUID came directly from the hand.
+        if(row.slot()==0x2AE8F328 && locker==Guid{} && !findLocker())return false;
+        const bool secondary=row.slot()==0x2AE8F328 && row.id(0x14)==locker;
         if(row.id()==Guid{} || (gun!=Guid{} && gun!=row.id()) ||
-           row.item()!=weapon || !carriedSlot(row.slot()))return false;
+           row.item()!=weapon || (!carriedSlot(row.slot()) && !secondary))return reject("wrong weapon, slot or copy");
         gun=row.id();
         return true;
     }
@@ -107,37 +150,56 @@ struct Session {
         auto& spec=*step.spec;
         std::vector<Record> roots;
         if(!children(inv,row,roots))return false;
-        // A gun can expose several children in the base slot. Mango
-        // should never swap bases. Prefer one exact offer on this very gun.
-        const Record *standard=nullptr,*owner=nullptr;
+        // A weapon can have several base records, and a slot can belong
+        // to an attachment hanging off a base. Stay within this copy.
+        // On reread follow the pinned owner even when the slot is full.
+        wallet::SlotOwner slots[32]{};
+        int n=step.owner==Guid{}?wallet::slotOwners(actor.p,spec.mod,spec.slot,slots,32):0;
+        Guid owner{},standard{};
+        int64_t best=-1;
+        bool tied=false;
+        auto inspect=[&](const Record& r){
+            if(step.owner!=Guid{}){
+                if(r.id()==step.owner)owner=step.owner;
+                return;
+            }
+            for(int i=0;i<n && i<32;++i)if(slots[i].slot==spec.slot &&
+               r.id()==Guid{slots[i].guid[0],slots[i].guid[1]} && slots[i].fits>=0){
+                if(slots[i].fits>best){
+                    best=slots[i].fits;owner=r.id();tied=false;
+                }else if(slots[i].fits==best && owner!=r.id())tied=true;
+            }
+        };
         for(auto& r:roots)if(r.slot()==spec.baseSlot){
             if(r.item()==spec.basePart){
-                if(standard)return false;
-                standard=&r;
+                if(standard!=Guid{})return reject("duplicate standard base");
+                standard=r.id();
             }
-            if(r.id()==step.owner)owner=&r;
+            inspect(r);
         }
-        if(!standard)return false;
-        if(step.owner==Guid{}){
-            wallet::SlotOwner slots[32]{};
-            int n=wallet::slotOwners(actor.p,spec.mod,spec.slot,slots,32);
-            for(auto& r:roots)if(r.slot()==spec.baseSlot){
-                for(int i=0;i<n && i<32;++i)if(slots[i].slot==spec.slot &&
-                   r.id()==Guid{slots[i].guid[0],slots[i].guid[1]}){
-                    if(owner && owner!=&r)return false;
-                    owner=&r;
-                }
+        // Only walk deeper when necessary. Require the exact offered
+        // owner below a known base, never a sibling weapon or the gun itself.
+        if(owner==Guid{} && (step.owner!=Guid{} || n>0)){
+            for(auto& root:roots)if(root.slot()==spec.baseSlot && root.word(0x38)){
+                std::vector<Record> nested;
+                if(!children(inv,root,nested))return false;
+                for(auto& r:nested)inspect(r);
             }
-            // An already owned part can still be equipped in a full slot.
-            if(!owner && standard->on())owner=standard;
         }
-        if(!owner || !children(inv,*owner,parts))return false;
-        base=owner->id();
+        if(tied)return reject("ambiguous part owner");
+        // An already owned part can still be equipped in a full slot
+        // without a fresh offer. plan() requires an offer for a new one.
+        if(owner==Guid{} && step.owner==Guid{})owner=standard;
+        if(owner==Guid{})return reject("part owner missing");
+        Record node;
+        if(!record(inv,owner,node) || !children(inv,node,parts))return false;
+        base=owner;
         return true;
     }
-    bool offered(const Spec& spec)const{
+    bool offered(const Spec& spec,bool* busy=nullptr)const{
         wallet::SlotOwner slots[32]{};
         int n=wallet::slotOwners(actor.p,spec.mod,spec.slot,slots,32);
+        if(busy)*busy=n<0;
         for(int i=0;i<n && i<32;++i)if(slots[i].slot==spec.slot &&
             slots[i].guid[0]==base[0] && slots[i].guid[1]==base[1])return true;
         return false;
@@ -154,7 +216,7 @@ struct Session {
         }
         return seen;
     }
-    bool plan(Step& step,bool deferOffer=false)const{
+    bool plan(Step& step,bool deferOffer=false,bool* busy=nullptr)const{
         step.owner=base;
         const auto& spec=*step.spec;
         for(auto& r:parts)if(r.slot()==spec.slot){
@@ -167,19 +229,27 @@ struct Session {
                 step.target=r.id();
             }
         }
-        return step.target!=Guid{} || deferOffer || offered(spec);
+        return step.target!=Guid{} || deferOffer || offered(spec,busy);
     }
     bool install(Step& step){
         const auto& s=*step.spec;
         if(!read(step) || !exact(step,step.before))return false;
-        if(step.target==Guid{}){
-            // A previous queued request may have settled since preflight.
+        for(int attempt=0;step.target==Guid{};++attempt){
+            // Between attachments, a submitted transaction can still be
+            // settling. Recheck ownership before retrying an unqueued add.
+            if(attempt){
+                WAIT(50);
+                if(!read(step) || !exact(step,step.before))return false;
+            }
             Step fresh{&s};
-            if(!plan(fresh))return false;
-            step.target=fresh.target;
-        }
-        if(step.target==Guid{}){
+            bool busy=false;
+            if(!plan(fresh,false,&busy)){
+                if(busy && attempt<8)continue;
+                return false;
+            }
+            if(fresh.target!=Guid{}){step.target=fresh.target;break;}
             int result=wallet::addItemTo(actor.p,s.mod,base.data(),s.slot);
+            if(result==1 && attempt<8)continue;
             // An occupied slot can't take a second purchase. Only use the
             // alternate request if nothing was queued for that exact slot.
             if((result==6 || result==3) && read(step) && exact(step,step.before) && offered(s))
@@ -196,6 +266,7 @@ struct Session {
                     step.target=r.id();
                 }
             }
+            break; // A queued request must never be resubmitted.
         }
         if(step.target==Guid{} || std::none_of(parts.begin(),parts.end(),[&](const Record& r){
             return r.id()==step.target && r.item()==s.mod && r.slot()==s.slot;
@@ -238,13 +309,40 @@ struct Session {
         return exact(step,step.before);
     }
 };
-Result apply(const Carrier& actor,const Preset& p,Parts* fitted){
-    if(p.parts.empty() || !actor.valid() || !game::nativeOk(itemInfo) || !game::nativeOk(childInfo) ||
-       !game::nativeOk(equipInfo) || !game::nativeOk(getInventory) ||
-       !compatible(p,archiveChoices(p.weapon)))return Result::Unsupported;
+int storyInventory(const Carrier& actor){
+    if(!actor.valid() || !game::nativeOk(itemInfo) || !game::nativeOk(childInfo) ||
+       !game::nativeOk(getInventory))return 0;
     int inv=vh::invoke<int>(getInventory,actor.p);
-    if(uint32_t(inv)!=0xC0000002u && uint32_t(inv)!=0xC0000003u)return Result::Unsupported;
-    Session session{actor,p.weapon,inv};
+    // IDs are per session. The actor, inventory, locker and copy are
+    // checked separately, including after any wait.
+    if(!inv || inv==-1){
+        util::log("Workbench: invalid inventory %08X",uint32_t(inv));
+        return 0;
+    }
+    return inv;
+}
+
+// A hash draw can be ignored while finishing a pickup. Resolve exactly one
+// carried wheel item and retain this binding through the entire retry.
+bool selectCopy(Session& session){
+    constexpr uint64_t selectGuid=0xC2A86DC7ED046A01ull;
+    Record row;
+    if(!session.inv || !session.wheelOnly || !session.resolve(row))return false;
+    if(!game::nativeOk(selectGuid))return false;
+    alignas(16) uint64_t id[4]{session.gun[0],session.gun[1]};
+    vh::invoke<void>(selectGuid,session.actor.p,id,TRUE,0,FALSE,FALSE,0);
+    return true;
+}
+
+Result apply(const Carrier& actor,const Preset& p,Parts* fitted,Session* pinned=nullptr){
+    if(p.parts.empty() || !game::nativeOk(equipInfo) ||
+       !compatible(p,archiveChoices(p.weapon)))return Result::Unsupported;
+    const int inv=storyInventory(actor);
+    if(!inv)return Result::Unsupported;
+    Session drawn{actor,p.weapon,inv};
+    if(pinned && (&pinned->actor!=&actor || pinned->weapon!=p.weapon || pinned->inv!=inv ||
+                  !pinned->wheelOnly || pinned->gun==Guid{}))return Result::NotReady;
+    Session& session=pinned?*pinned:drawn;
     std::vector<Step> steps;
     for(auto id:p.parts){
         auto s=lookup(p.weapon,id);
@@ -255,7 +353,7 @@ Result apply(const Carrier& actor,const Preset& p,Parts* fitted){
             }))return Result::Unsupported;
         Step step{s};
         if(!session.read(step)){
-            util::log("Workbench %08X: no carried standard base for held GUID",p.weapon);
+            util::log("Workbench %08X: missing owner for part %08X, slot %08X",p.weapon,id,s->slot);
             return Result::Unsupported;
         }
         bool pendingProvider=s->needs && std::any_of(p.parts.begin(),p.parts.end(),[&](uint32_t other){
@@ -263,7 +361,7 @@ Result apply(const Carrier& actor,const Preset& p,Parts* fitted){
             return other!=id && provider && (provider->gives & s->needs);
         });
         if(!session.plan(step,pendingProvider)){
-            util::log("Workbench %08X: no unique slot %08X for %08X on held gun",p.weapon,s->slot,id);
+            util::log("Workbench %08X: no unique slot %08X for %08X on selected gun",p.weapon,s->slot,id);
             return Result::Unsupported;
         }
         steps.push_back(step);
@@ -296,7 +394,7 @@ Result apply(const Carrier& actor,const Preset& p,Parts* fitted){
         changed|=step.before!=step.target;
     }
     // Refresh the drawn model after the inventory confirms the edits.
-    if(changed){
+    if(changed && !session.wheelOnly){
         if(!session.read(steps.front()))return Result::NotReady;
         WEAPON::SET_CURRENT_PED_WEAPON(actor.p,kUnarmed,TRUE,0,FALSE,FALSE,0);
         WAIT(0);WAIT(0);
@@ -305,11 +403,17 @@ Result apply(const Carrier& actor,const Preset& p,Parts* fitted){
         if(cur!=p.weapon && cur!=kUnarmed)return Result::NotReady;
         if(!actor.draw(p.weapon))return Result::NotReady;
     }
+    // A pickup can block both draw requests until the last transaction
+    // settles. Retry once with the exact modified GUID if still unarmed.
+    // Leave another gun in hand alone. Recheck all slots after the draw.
+    if(changed && session.wheelOnly && actor.valid() && currentWeapon(actor.p)==kUnarmed && selectCopy(session)){
+        for(int i=0;i<12 && actor.valid() && currentWeapon(actor.p)==kUnarmed;++i)WAIT(0);
+    }
     int verified=0;
     for(int i=0;i<24;++i){
         WAIT(0);
         if(!actor.valid())return Result::Changed;
-        if(!held(p.weapon).valid()){verified=0;continue;}
+        if(!session.wheelOnly && !held(p.weapon).valid()){verified=0;continue;}
         Guid checked{};
         for(const auto& step:steps){
             if(checked!=step.owner && !session.read(step))return Result::NotReady;
@@ -318,7 +422,8 @@ Result apply(const Carrier& actor,const Preset& p,Parts* fitted){
         }
         if(++verified==3){
             if(fitted)*fitted=p.parts;
-            util::log("Workbench %08X: verified %zu inventory slots after draw",p.weapon,steps.size());
+            util::log("Workbench %08X: verified %zu inventory slots (%s)",p.weapon,steps.size(),
+                      session.wheelOnly?"wheel":"drawn");
             return Result::Fitted;
         }
     }

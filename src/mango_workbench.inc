@@ -424,6 +424,61 @@ Result equipParts(const Carrier& actor,Preset p,Parts& menu,Parts* fitted=nullpt
     return Result::NotReady;
 }
 
+// Do not assume that issuing a selection means the game actually drew it.
+// A weapon may be carried without a drawable hand object (e.g. holstered).
+enum class Selection { Hand, Wheel, Unavailable };
+Selection selectWeapon(rack::Session& wheel){
+    const auto& actor=wheel.actor;
+    const auto hash=wheel.weapon;
+    if(!actor.valid() || !carried(actor.p,hash))return Selection::Unavailable;
+    // Use the same order as Give Weapons. Infinite Ammo only services the
+    // currently drawn weapon, which may still be a completely different gun.
+    fillAmmo(actor.p,hash);
+    const auto original=currentWeapon(actor.p);
+    auto switched=[&](uint32_t cur){
+        if(!cur || cur==kUnarmed || cur==original || cur==hash)return false;
+        util::log("Workbench %08X: hand changed from %08X to %08X; stopping",hash,original,cur);
+        return true;
+    };
+    bool drawn=actor.draw(hash,30);
+    if(!actor.valid() || !carried(actor.p,hash))return Selection::Unavailable;
+    if(!drawn){
+        const auto now=currentWeapon(actor.p);
+        if(switched(now))return Selection::Unavailable;
+        wheel.inv=rack::storyInventory(actor);
+        const bool sent=rack::selectCopy(wheel);
+        util::log("Workbench %08X: hash draw pending, current %08X, wheel copy %d, GUID draw %d",
+                  hash,now,wheel.gun!=rack::Guid{},sent);
+        // Keep the original overall pickup budget. Do not restart the draw
+        // animation while the GUID selection is still being processed.
+        if(sent){
+            for(int i=0;i<30 && actor.valid() && carried(actor.p,hash);++i){
+                auto cur=currentWeapon(actor.p);
+                if(cur==hash){drawn=true;break;}
+                if(switched(cur))return Selection::Unavailable;
+                WAIT(0);
+            }
+        }else drawn=actor.draw(hash,30);
+    }
+    for(int i=0;drawn && i<12 && actor.valid() && !held(hash).valid();++i)WAIT(0);
+    if(!actor.valid() || !carried(actor.p,hash))return Selection::Unavailable;
+    if(held(hash).valid()){
+        if(wheel.gun!=rack::Guid{}){
+            rack::Record exact;
+            if(!wheel.resolve(exact))return Selection::Unavailable;
+        }
+        return Selection::Hand;
+    }
+    const auto current=currentWeapon(actor.p);
+    if(switched(current))return Selection::Unavailable;
+    if(!wheel.inv)wheel.inv=rack::storyInventory(actor);
+    rack::Record exact;
+    const bool pinned=wheel.inv && wheel.resolve(exact);
+    util::log("Workbench %08X: carried without hand object, current %08X, unique wheel copy %d",
+              hash,current,pinned);
+    return pinned?Selection::Wheel:Selection::Unavailable;
+}
+
 std::map<uint32_t,size_t> cursor;
 void apply(Preset p,bool fromBench) {
     if(multi::locked())return;
@@ -452,34 +507,55 @@ void apply(Preset p,bool fromBench) {
             util::notify("%s",reason);
         };
         if(!actor.valid())return fail("Character changed");
+        if(!p.parts.empty()){
+            std::string requested;
+            for(auto id:p.parts)requested+=util::fmt(" %08X",id);
+            util::log("Workbench %08X: requested%s",p.weapon,requested.c_str());
+        }
+        rack::Session wheel{actor,p.weapon,0};
+        wheel.wheelOnly=true;
+        auto target=Selection::Hand;
         if(!held(p.weapon).valid()){
             if(!actor.put(p.weapon,{p.weapon},!pending))
                 return fail(!actor.valid()?"Character changed":pending?"Free a weapon slot and retry":"Could not give weapon");
-            if(!actor.draw(p.weapon))
-                return fail(actor.valid()?"Draw refused. Try again on foot.":"Character changed");
-            fillAmmo(actor.p,p.weapon);
+            target=selectWeapon(wheel);
+            if(!actor.valid())return fail("Character changed");
+            if(target==Selection::Unavailable || (target==Selection::Wheel && p.parts.empty())){
+                if(!carried(actor.p,p.weapon))return fail("Weapon left the wheel");
+                if(p.parts.empty() && merge)return fail("Added to weapon wheel. Currently holstered.");
+                return fail("Could not identify the weapon. No parts changed.");
+            }
         }
         multi::manualEdit(p.weapon);
+        // An untouched first preview requests the weapon alone. Do not
+        // clear its factory parts or require an attachment list to draw it.
+        if(merge && p.parts.empty()){
+            util::notify("Equipped %s",shownName(p.weapon).c_str());
+            return;
+        }
+        const bool holstered=target==Selection::Wheel;
         Parts menu,fitted;
-        const auto result=equipParts(actor,p,menu,&fitted,merge);
+        const auto result=holstered?rack::apply(actor,p,&fitted,&wheel):equipParts(actor,p,menu,&fitted,merge);
         switch(result){
             case Result::Changed:return fail("Character changed");
             case Result::NotReady:return fail("Weapon changed. Draw it and retry.");
             case Result::Unsupported:return fail(menu.empty()?"Weapon slots unavailable. See ViceHook.log.":"Incompatible part. Check your build.");
             case Result::TooMany:return fail("Too many parts on this weapon.");
-            case Result::Refused:return fail("Weapon equipped. Setup refused.");
+            case Result::Refused:return fail(holstered?"On weapon wheel. Setup refused.":"Weapon equipped. Setup refused.");
             case Result::RestoreFailed:return fail("Check weapon. Restore incomplete.");
             case Result::Fitted:break;
         }
         if(fromBench && benchSession==session && draft.weapon==p.weapon && ui::currentMenu()==bench){
             draft.parts=std::move(fitted);
-            mergeOnDraw=false;
+            mergeOnDraw=merge && menu.empty();
             if(!menu.empty() && (previewOnly || !same(available,menu))){
                 previewOnly=false;available=std::move(menu);cursor.clear();
             }
             if(ui::isOpen())ui::refresh(); // F11 also refreshes this draft on reopen.
         }
-        util::notify("Equipped %s  /  %zu parts",shownName(p.weapon).c_str(),p.parts.size());
+        const bool inHand=held(p.weapon).valid();
+        util::notify(inHand?"Equipped %s  /  %zu %s":"Fitted %s in inventory  /  %zu %s",
+                     shownName(p.weapon).c_str(),p.parts.size(),p.parts.size()==1?"part":"parts");
     });
     // The worker owns a copy of the build. Leave presets and rejected requests open.
     if(g_applying && fromBench && ui::isOpen() && ui::currentMenu()==bench)ui::close();
@@ -505,7 +581,13 @@ void open(uint32_t hash,int id=0,int setIndex=-1) {
     auto query=obj.valid()?inventoryChoices(hash,obj,available):Query::Unavailable;
     draft={hash,shownName(hash),readParts(obj,available),false};
     previewOnly=available.empty() || (noCatalog && query==Query::FittedOnly);
-    if(previewOnly)available=archiveChoices(hash);
+    if(previewOnly){
+        // Some drawable meshes (e.g. the PD-90 receiver) have no
+        // attachment slot. Only offer those if the game itself approves.
+        auto archived=archiveChoices(hash);
+        for(auto id:archived)if(rack::lookup(hash,id) && !contains(available,id))
+            available.push_back(id);
+    }
     if(id && library.count(id))draft=library.at(id);
     editingSet=setIndex;
     if(editingSet>=0 && editingSet<int(g_saved.size())){
