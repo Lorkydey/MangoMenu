@@ -3,6 +3,7 @@
 // Translations (0.10.0): fmt / notify / toast translate their format text, by xuanwoa (github.com/xuanwoa, pull
 // request #15).
 #include "kerosene.h"
+#include "mango_settings_file.h"
 #include <xinput.h>
 
 #include <algorithm>
@@ -41,11 +42,11 @@ void notify(const char* f, ...) {
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
     va_end(ap);
     logLine((std::string("[MangoMenu] ") + buf).c_str());
-    if (!ui::settings.cleanMode) showNotification(buf);
+    if (!ui::settings.cleanMode && !remember::restoring()) showNotification(buf);
 }
 
 void toast(const char* f, ...) {
-    if (ui::settings.cleanMode) return;
+    if (ui::settings.cleanMode || remember::restoring()) return;
     char buf[512];
     const std::string translated = i18n::tr(f ? f : "");
     va_list ap;
@@ -271,7 +272,9 @@ bool writeNow(const std::wstring& path, const std::string& text) {
     bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
     ok = fclose(f) == 0 && ok;
     if (!ok) { DeleteFileW(tmp.c_str()); return false; }
-    return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
+    mango_settings::backup(path);
+    return true;
 }
 
 // ---- Writes off the game thread (0.11.1) ------------------------------------------------------------------------------

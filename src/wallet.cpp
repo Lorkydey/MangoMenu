@@ -680,66 +680,6 @@ int addItemTo(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
     }
 }
 
-// Item-only batches adapted from ACDevkit/Kerosene (MIT), ReSerendipity's #223
-// as carried by Gamen0ut's #236. Resolve every destination before opening the
-// transaction. Never substitute another character, container or full slot.
-int addItemsTo(const Ped& who, const uint64_t parent[2], const uint32_t* items, int count, uint32_t* slots) {
-    constexpr int maxBatch = 16;
-    if (!slots || count < 1 || count > maxBatch) return -1;
-    for (int i = 0; i < count; ++i) slots[i] = 0;
-    if (!items || !parent || !(parent[0] | parent[1]) || g_faulted || !slotTransactionsSupported()) return -1;
-    Purse p;
-    if (!guardedPurse(who, &p) || !p.query) return -2;
-    __try {
-        if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
-        static_assert(kSlotSize == purchases::entrySize);
-        struct alignas(16) Destination { uint8_t bytes[kSlotSize]; uint32_t slot; };
-        Destination dest[maxBatch] = {};
-        int selected = 0;
-        for (int i = 0; i < count; ++i) {
-            if (!items[i]) continue;
-            bool duplicate = false;
-            for (int j = 0; j < i; ++j) if (items[j] == items[i]) duplicate = true;
-            if (duplicate) continue;
-
-            SlotList list = {};
-            list.capacity = 4;
-            list.data = list.own;
-            const bool found = reinterpret_cast<FindSlotsFn>(g_base + kFindSlotsRva)(p.query, items[i], 1, &list, nullptr, nullptr) != 0;
-            if (found && (list.data != list.own || list.count <= 4)) {
-                const auto* row = purchases::destination(parent, list.data, list.count, list.capacity, dest[i].slot);
-                if (row) memcpy(dest[i].bytes, row, kSlotSize);
-            }
-            if (list.data && list.data != list.own) reinterpret_cast<FreeFn>(g_base + kFreeRva)(list.data);
-            if (dest[i].slot) ++selected;
-        }
-        if (!selected) return 3;
-        const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
-        uint32_t transaction = none;
-        uint64_t tx = reinterpret_cast<NewTransactionFn>(g_base + kNewTransactionRva)(p.query, kPayReason, 0, 0);
-        if (!tx) return 2;
-        for (int i = 0; i < count; ++i) {
-            if (!dest[i].slot) continue;
-            alignas(16) uint8_t change[0x200] = {}, id[16];
-            memcpy(id, reinterpret_cast<const void*>(g_base + kNoItemIdRva), 16);
-            reinterpret_cast<MakeChangeFn>(g_base + kMakeChangeRva)(change, items[i], 1, dest[i].bytes, dest[i].slot, 0,
-                                                                   kPayReason, id, 0, 1);
-            reinterpret_cast<AddChangeFn>(g_base + kAddChangeRva)(tx, change, 0);
-            reinterpret_cast<FreeChangeFn>(g_base + kFreeChangeRva)(change);
-        }
-        if (!*reinterpret_cast<const uint32_t*>(tx + kTxChangesOff)) {
-            (*reinterpret_cast<DeleteTransactionFn**>(tx))[3](tx, 1);
-            return 3;
-        }
-        reinterpret_cast<CommitFn>(g_base + kCommitRva)(p.query, &transaction, &tx);
-        if (transaction == none) return 3;
-        for (int i = 0; i < count; ++i) slots[i] = dest[i].slot;
-        return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 4;
-    }
-}
-
 int slotOwners(const Ped& who, uint32_t item, uint32_t slotType, SlotOwner* out, int max) {
     if (g_faulted || !slotTransactionsSupported()) return -1;
     Purse p;
@@ -867,6 +807,42 @@ int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
     return r;
 }
 
+// For wardrobe/locker grants keep only a verified slot number from the
+// search. Do not retain borrowed slot records or manually assemble a set
+// of changes against one snapshot. The game validates and locks each add.
+int addStorageItem(const Ped& who, int inv, const uint64_t parent[2], uint32_t item, uint32_t* slot) {
+    static bool stopped = false;
+    if (!slot) return -1;
+    *slot = 0;
+    if (stopped || g_faulted || !parent || !(parent[0] | parent[1]) || !item || !inv || inv == -1 ||
+        !slotTransactionsSupported() || !addSigsOk()) return -1;
+    if (INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(who) != inv) return -2;
+    Purse p;
+    if (!guardedPurse(who, &p) || !p.query || !p.storage) return -2;
+    uint32_t selected = 0;
+    __try {
+        if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
+        static_assert(kSlotSize == purchases::entrySize);
+        SlotList list = {};
+        list.capacity = 4;
+        list.data = list.own;
+        const bool found = reinterpret_cast<FindSlotsFn>(g_base + kFindSlotsRva)(p.query, item, 1, &list, nullptr, nullptr) != 0;
+        const auto count = list.readableCount();
+        if (found && count) purchases::destination(parent, list.data, count, list.capacity, selected);
+        if (list.data && list.data != list.own) reinterpret_cast<FreeFn>(g_base + kFreeRva)(list.data);
+        if (found && list.count != count) return -2;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        stopped = true;
+        return 4;
+    }
+    if (!selected) return 3;
+    const int result = guardedAddAt(inv, item, parent, selected, 1);
+    if (result == 4) stopped = true;
+    if (!result) *slot = selected;
+    // A refusal after calling the engine is not an invitation to resubmit.
+    return result == 1 ? 3 : result;
+}
+
 #else  // the simulator, and builds that aren't MSVC: nothing to call
 bool supported(std::string* why) {
     if (why) *why = "needs the MSVC build on Windows";
@@ -881,8 +857,8 @@ bool creditSupported(std::string* why) { return supported(why); }
 Result cashOf(const Ped&, int64_t*) { return Result::Unsupported; }
 Result credit(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 int addItemTo(const Ped&, uint32_t, const uint64_t*, uint32_t, int* offered) { if (offered) *offered = 0; return -3; }
-int addItemsTo(const Ped&, const uint64_t*, const uint32_t*, int count, uint32_t* slots) {
-    if (slots && count > 0 && count <= 16) for (int i = 0; i < count; ++i) slots[i] = 0;
+int addStorageItem(const Ped&, int, const uint64_t*, uint32_t, uint32_t* slot) {
+    if (slot) *slot = 0;
     return -3;
 }
 int addItemAt(const Ped&, uint32_t, const uint64_t*, uint32_t, int) { return -3; }

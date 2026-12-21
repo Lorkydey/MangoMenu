@@ -2,10 +2,12 @@
 #include "../src/release_feed.h"
 #include "../src/mango_wallet.h"
 #include "../src/mango_unlocks.h"
+#include "../src/mango_hair.h"
 #include <cassert>
 #include "../src/mango_models.h"
 #include "../src/mango_motion.h"
 #include "atlas.inc"
+#include "startup_fixture.h"
 #include <objbase.h>
 #include <set>
 // Offline counterparts for release checks and all browser launches.
@@ -19,7 +21,7 @@ bool openContact(std::wstring_view url) {
 }
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.25"};
+    return {Status::Newer, "v1.1.0-beta.26"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -28,6 +30,10 @@ bool openPage(std::string_view tag) {
 }
 }
 extern "C" __declspec(dllimport) void testBegin();
+extern "C" __declspec(dllimport) int testStartup(double,const wchar_t*);
+extern "C" __declspec(dllimport) float testIntroY();
+extern "C" __declspec(dllimport) unsigned testToasts();
+extern "C" __declspec(dllimport) void testStartupState(StartupPhase,uint32_t);
 extern "C" __declspec(dllimport) int testWorkshop(int);
 extern "C" __declspec(dllimport) void testPoint(int,int,int,int);
 extern "C" __declspec(dllimport) int testSave(const wchar_t*,int,int);
@@ -248,12 +254,12 @@ static ui::Item byName(const std::string& key) {
     puts(key.c_str());assert(false);return {};
 }
 extern "C" __declspec(dllimport) unsigned testCloset(int);
-extern "C" __declspec(dllimport) int testPurchase(const uint64_t*,const uint32_t*,int,uint32_t*);
+extern "C" __declspec(dllimport) int testPurchase(int,const uint64_t*,uint32_t,uint32_t*);
 extern "C" __declspec(dllimport) int testShop(int,int);
 namespace wallet {
-int addItemsTo(const Ped& who,const uint64_t parent[2],const uint32_t* items,int count,uint32_t* slots){
-    assert(who==game::me());
-    return testPurchase(parent,items,count,slots);
+int addStorageItem(const Ped& who,int inv,const uint64_t parent[2],uint32_t item,uint32_t* slot){
+    assert(who==game::me() && who.valid());
+    return testPurchase(inv,parent,item,slot);
 }
 }
 namespace jobs { void runNext(); }
@@ -282,6 +288,7 @@ static void checkUnlocks(){
     assert(!destination(parent,rows,3,3,slot) && !slot);
     assert(!destination(parent,rows,2,1,slot) && !slot);
     puts("PASS storage destinations, both GUID layouts, full, wrong owner and ambiguous slots");
+#include "hair.inc"
     using Queue=wardrobe::closet::Queue;
     Queue q;
     std::set<uint32_t> stored={10};
@@ -345,6 +352,7 @@ static void checkUnlocks(){
     size_t listed=0;
     for(auto& row:ui::get(ui::currentMenu()).items)if(row.value && row.value()=="Mango")++listed;
     assert(listed==size_t(count));
+#include "mango_tattoos.inc"
     ui::pop();ui::pop();open();
     assert(std::stoi(byName("Mango Only").value())==count);
     ui::pop();
@@ -381,26 +389,29 @@ static void checkUnlocks(){
         const auto& rows=ui::get(ui::currentMenu()).items;
         return std::any_of(rows.begin(),rows.end(),[&](const ui::Item& row){return row.key==k;});
     };
-    for(int behavior:{2,3,1,4,5}){
+    struct Scenario {int behavior,added,calls;};
+    for(auto scenario:{Scenario{1,5,6},Scenario{2,0,1},Scenario{3,0,1},
+                       Scenario{4,6,7},Scenario{5,6,6},Scenario{6,0,1}}){
+        const auto [behavior,added,calls]=scenario;
         testShop(0,0);testShop(1,behavior);testCloset(1);
         open();assert(byName("Weapon Locker").value()=="1 / 7");
         openLocker();
         assert(byName("Store All Weapons").value()=="6 missing");
         byName("Store All Weapons").fn();
         tickWorker();
-        const int added=(behavior==2 || behavior==3)?0:behavior==1?5:6;
         assert(testShop(3,0)==added && !testShop(2,0) && !testCloset(-2));
-        assert(testShop(4,0)==(behavior==4?2:1));
+        assert(testShop(4,0)==calls && !rowExists("Requests"));
         assert(byName("Weapons owned").value()==std::to_string(1+added)+" / 7");
         if(added<6){
-            if(behavior!=3)assert(std::stoi(byName("Not confirmed").value())==6-added);
+            if(behavior==1 || behavior==2)assert(byName("Not confirmed").value()=="1");
             testShop(1,0);byName("Store All Weapons").fn();tickWorker();
+            assert(testShop(4,0)==calls+6-added);
         }
         assert(!rowExists("Store All Weapons") && byName("Weapons owned").value()=="7 / 7");
         assert(testShop(3,0)==6 && testShop(2,0)==0);
         ui::pop();ui::pop();
     }
-    puts("PASS locker only, ignored commit, unsupported service, partial refusal, busy, delayed, resume");
+    puts("PASS locker single requests, ignored commit stops, unsupported service, partial refusal, busy, delayed, fault, resume");
     testShop(0,0);testShop(5,1);testCloset(0);open();
     assert(byName("Weapon Locker").value()=="Unavailable");
     openLocker();
@@ -424,17 +435,26 @@ static void checkUnlocks(){
     testShop(0,0);testCloset(1);open();byName("Unlock All").fn();
     testCloset(0);tickWorker();
     assert(!testShop(4,0) && !testCloset(-2));ui::pop();
-    testCloset(1);open();byName("Unlock All").fn();tickWorker();tickWorker();
+    testCloset(1);testShop(1,7);open();byName("Unlock All").fn();tickWorker();
+    assert(testShop(4,0)==1 && !rowExists("Requests"));
+    assert(!testShop(3,0) && !testShop(2,0)); // Lucia received nothing after the switch.
+    testCloset(1);assert(testShop(3,0)==1 && !testShop(2,0));
+    ui::pop();testShop(0,0);open();
+    auto unlock=byName("Unlock All").fn;
+    unlock();unlock();
+    assert(!testShop(4,0));
+    tickWorker();unlock();tickWorker();
     assert(testShop(3,0)==6 && testShop(2,0)==16);
     assert(byName("Confirmed").value()=="22");
     byName("Stop").fn();tickWorker();
-    assert(testShop(4,0)==2 && byName("Last run").value()=="+16 pieces / +6 weapons");
+    assert(testShop(4,0)==22 && byName("Last run").value()=="+16 pieces / +6 weapons");
     ui::pop();
-    puts("PASS missing locker, stale protagonist and cancellation between wardrobe batches");
+    puts("PASS missing locker, stale protagonist, switch during request, duplicate activation, cancellation between wardrobe batches");
     for(int male:{1,0}){
         testCloset(male);
         open();
         const auto before=testShop(2,0)+testShop(3,0);
+        const auto initialCalls=testShop(4,0);
         const auto requested=std::stoi(byName("Unlock All").value());
         assert(requested>2400);
         const auto original=testStore(6,0);
@@ -446,6 +466,7 @@ static void checkUnlocks(){
             assert(++guard<600);
         }
         assert(testShop(2,0)+testShop(3,0)==before+requested);
+        assert(testShop(4,0)==initialCalls+requested);
         assert(testShop(3,0)==6 && byName("Weapon Locker").value()=="7 / 7");
         assert(!rowExists("Unlock All") && !rowExists("Not confirmed"));
         assert(testStore(6,0)==original && !testCloset(-2));
@@ -1731,6 +1752,7 @@ static void checkLoadouts(){
     puts("PASS native FRA hand catalog preserves fixed pieces and restores stock alongside hidden optic");
     fra(19);byName(fields[0]).onRight();drain();checkFra(19);
     puts("PASS FRA builder save and reload with exactly the seven fitted inventory IDs");
+#include "loadout_secondary.inc"
     testStore(3,0);testStore(1,0);ui::pop();ui::pop();
     assert(util::writeFile(file,"# offline fixture\n"));
     puts("PASS loadouts: legacy, incompatible parts, snapshot, wheel, builder, character switch");
@@ -1739,6 +1761,7 @@ static void checkLoadouts(){
 extern "C" __declspec(dllimport) RockScene* testRocks();
 extern "C" __declspec(dllimport) int testStreet(int,uint64_t=0);
 #include "parody.inc"
+#include "rapid_fire.inc"
 static void checkFun() {
     checkMotion();
     assert(!jobs::busy());
@@ -1746,7 +1769,7 @@ static void checkFun() {
     testStreet(0,key);
     enterRow(0,5);
     auto& menu=ui::get(ui::currentMenu());
-    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==17);
+    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==18);
     auto active=[] {return byName("Stop All").value();};
     assert(active()=="0 active");
     const auto before=player::state();
@@ -1981,6 +2004,7 @@ static void checkFun() {
     assert(!rocks.removed && !rocks.doused && !rocks.moves && !testStreet(5));
     puts("PASS world meteors, roof impact, no overlay, model fallback and safe cancellation");
     stop();testStreet(0,key);checkParody();
+    stop();testStreet(0,key);checkRapidFire();
     stop();testStreet(0,0);
     while(ui::currentMenu()!=0)ui::pop();
     puts("PASS Local colossi, toggle, controls, release, throw, charge, regen, dive and flare cancellation");
@@ -1990,11 +2014,83 @@ static void checkFun() {
 #include "../src/mango_share.h"
 #include "quick.inc"
 #include "instance_coexistence.inc"
+static void checkStartup(){
+    using P=StartupPhase;
+    ui::Startup welcome;
+    double now=2.;
+    uint32_t ms=100;
+    auto waiting=[&](P phase,bool visible=true,uint32_t step=100){
+        now+=.1;
+        ms+=step;
+        testStartupState(phase,ms);
+        testBegin();welcome.present(now,visible);
+        assert(testStartup(now,nullptr) && !welcome.done && welcome.since<0);
+    };
+    // Nothing to draw (or play), even if the front end has a ped and camera.
+    for(int i=0;i<120;++i)waiting(P::Loading);
+    for(auto phase:{P::NoPed,P::Missing,P::Dead,P::Inactive,P::ScriptCam,P::Handoff,
+                    P::Black,P::FadeIn,P::FadeOut,P::Switch,P::Teleport,P::Loading}){
+        for(int i=0;i<7;++i)waiting(P::Ready);
+        waiting(phase);
+    }
+    for(int i=0;i<7;++i)waiting(P::Ready);
+    waiting(P::Ready,false);
+    for(int i=0;i<7;++i)waiting(P::Ready);
+    for(int i=0;i<7;++i)waiting(P::OtherPed);
+    waiting(P::OtherPed,true,20000);
+    for(int i=0;i<6;++i)waiting(P::OtherPed);
+    for(int i=0;i<30;++i)waiting(P::OtherPed,true,0);
+    now+=8.; // no callbacks during a stall
+    for(int i=0;i<8;++i)waiting(P::OtherPed);
+    now+=.1;
+    testStartupState(P::OtherPed,ms+100);
+    testBegin();welcome.present(now,true);
+    assert(testStartup(now,L"") && welcome.since==now && testIntroY()<.80f);
+    testBegin();welcome.present(now+1.7,true);
+    assert(testStartup(now+1.7,L"") && welcome.since==now);
+    assert(testSave(L"StartupGameplay.png",1920,1080));
+    testBegin();welcome.present(now+4.3,true);
+    assert(testStartup(now+4.3,nullptr) && welcome.done);
+    testBegin();welcome.present(now+10.,true);
+    assert(testStartup(now+10.,nullptr) && welcome.done);
+    for(auto scene:{P::JasonShot,P::LuciaShot,P::StoryHandoff}){
+        ui::Startup shot;
+        auto frame=[&](P phase,bool visible=true,uint32_t step=100){
+            now+=.1;ms+=step;
+            testStartupState(phase,ms);
+            testBegin();shot.present(now,visible);
+        };
+        for(auto before:{P::LoadingShot,P::InactiveShot,P::FadingShot,P::ScriptCam,P::Black})
+            for(int i=0;i<15;++i){frame(before);assert(testStartup(now,nullptr));}
+        for(int i=0;i<15;++i){frame(scene,false);assert(testStartup(now,nullptr));}
+        for(int i=0;i<15;++i){frame(scene,true,0);assert(testStartup(now,nullptr));}
+        frame(P::FadingShot);
+        for(int i=0;i<3;++i){frame(scene);assert(testStartup(now,nullptr));}
+        frame(scene);
+        assert(testStartup(now,L"") && shot.since==now && testIntroY()>.90f);
+        const auto started=now;
+        for(int i=0;i<17;++i)frame(P::Ready);
+        assert(testStartup(now,L"") && shot.since==started && testIntroY()>.90f);
+        if(scene==P::JasonShot)assert(testSave(L"Startup.png",1920,1080));
+        for(int i=0;i<36;++i)frame(P::Ready);
+        assert(shot.done && testStartup(now,nullptr));
+    }
+    testStartupState(P::Off,0);
+    ui::Startup hidden;
+    ui::settings.cleanMode=true;
+    testBegin();hidden.present(8.,true);
+    ui::settings.cleanMode=false;
+    hidden.present(9.,true);
+    assert(testStartup(9.,nullptr) && hidden.done);
+    puts("PASS lower-left startup at story shot or above radar in gameplay, fades, stable player, running clock, focus, sound, clean mode and expiry");
+}
+
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     g_module=GetModuleHandleW(nullptr);
     checkInstanceCoexistence();
     settingsm::load(); models::load(); buildMenus();
+    checkStartup();
     printf("layer %s\n",ui::layerName());
     assert(ui::hotkey(ui::Hotkey::Menu)==VK_F11);
     for (int n=0;n<int(ui::Hotkey::Count);n++){
@@ -2218,14 +2314,16 @@ int main(){
     tap(VK_UP); // Vehicles -> Player
     assert(!updates::hasAlert() && home.items.front().key=="Player");
     updates::openRelease();
+    testToasts();
     updates::tick(0);
     for (int i=0; i<200 && !updates::hasAlert(); ++i) {
         updates::tick(6+i*.01);
         Sleep(5);
     }
     assert(updates::hasAlert() && home.items.size()==10);
+    assert(testToasts()==0); // Keep the new version in F11 without a startup popup.
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.25" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.26" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -2234,7 +2332,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.25");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.26");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

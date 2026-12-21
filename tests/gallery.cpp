@@ -216,6 +216,11 @@ int wmain(int argc,wchar_t** argv) {
     // with an executable path and with no inherited game directory.
     bool installed=argc>=2 && !wcscmp(argv[1],L"--installed");
     if(installed && root().empty()){puts("No supported archive pair");return 2;}
+    if(installed)if(auto path=_wgetenv(L"MANGO_TEST_PREVIEW_DIR")){
+        usePreviewDir(path);
+        assert(mango_native::MaterialBook(fs::path(path)/L"finishes.mmt").index.size()==5321);
+        assert(mango_views::Store(root(),fs::path(path)/mango_views::filename).complete());
+    }
     assert(!find(L"cars/../bad") && !find(L"cars/no_such_model"));
     const std::wstring prefix=L"C:\\mods\\MangoMenu\\gallery\\3d\\@game\\";
     assert(!request(prefix+L"cars\\..\\x.m3d"));

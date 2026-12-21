@@ -1,6 +1,7 @@
 #pragma once
 #include "mango_models.h"
 #include <array>
+#include <memory>
 
 // Optional, local render cache. Only the initial pose of an exact catalog
 // entry is eligible. A custom finish, a different camera or a stale file
@@ -10,6 +11,15 @@ using namespace mango_scene;
 namespace fs=std::filesystem;
 constexpr wchar_t filename[]=L"vehicle-views-v1.mcv";
 constexpr auto entries=std::size(mango_native::catalog);
+
+inline bool vehicle(const mango_native::Listing& row){
+    std::wstring_view id=row.id;
+    if(id.substr(0,5)==L"cars/")return true;
+    if(id.substr(0,7)!=L"groups/")return false;
+    for(const auto& item:mango_native::catalog)
+        if(item.pieces[0]==row.pieces[0] && std::wstring_view(item.id).substr(0,5)==L"cars/")return true;
+    return false;
+}
 
 struct Frame {
     uint32_t name=0,paint=0,trim=0,checksum=0,offset=0;
@@ -23,11 +33,11 @@ struct Index {
     Frame frames[entries]{};
 };
 static_assert(sizeof(Frame)==32 && sizeof(Index)==64+entries*32);
-inline fs::path cacheDir(const fs::path& game){return game/L"Mango Menu"/L"Cache";}
-inline bool fingerprint(const fs::path& game,std::array<uint64_t,6>& values){
+inline fs::path cacheDir(const fs::path& game){return mango_native::previewDir(game);}
+inline bool fingerprint(const fs::path& game,std::array<uint64_t,6>& values,const fs::path& dir={}){
     if(game.empty())return false;
     size_t i=0;
-    for(const auto& path:{game/L"levels.rpf",game/L"data.rpf",cacheDir(game)/L"finishes.mmt"}){
+    for(const auto& path:{game/L"levels.rpf",game/L"data.rpf",(dir.empty()?cacheDir(game):dir)/L"finishes.mmt"}){
         WIN32_FILE_ATTRIBUTE_DATA a{};
         if(!GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&a))return false;
         values[i++]=(uint64_t(a.nFileSizeHigh)<<32)|a.nFileSizeLow;
@@ -58,7 +68,7 @@ class Store {
     std::ifstream file;
     bool ready=false;
 public:
-    Store(const fs::path& game,const fs::path& path){
+    Store(const fs::path& game,const fs::path& path,const fs::path& dir={}){
         if(game.empty())return;
         file.open(path,std::ios::binary|std::ios::ate);
         auto end=file.tellg();
@@ -68,9 +78,20 @@ public:
         std::array<uint64_t,6> current{};
         if(!file.read(reinterpret_cast<char*>(&index),sizeof index) ||
            index.magic!=magic || index.revision!=revision || index.width!=W || index.height!=H ||
-           !fingerprint(game,current) || current!=index.sources)return;
+           !fingerprint(game,current,dir) || current!=index.sources)return;
         for(auto& f:index.frames)if(f.offset && !valid(f,uint64_t(end)))f={};
         ready=true;
+    }
+    bool complete()const{
+        if(!ready)return false;
+        for(size_t i=0;i<entries;i++){
+            const auto& row=mango_native::catalog[i];
+            const auto& f=index.frames[i];
+            if(vehicle(row) &&
+               (!f.offset || f.name!=nameKey(row.id) || f.paint!=mango_models::vehiclePaint(f.name) ||
+                f.trim!=mango_models::vehicleTrim))return false;
+        }
+        return true;
     }
     // Read-only index. Rendering and file reads happen on the overlay thread.
     const Frame* match(std::wstring_view key,int view)const{
@@ -100,9 +121,12 @@ public:
         return true;
     }
 };
+inline std::unique_ptr<Store> prepared;
 inline Store& local(){
     const auto& game=mango_native::root();
-    static Store store(game,cacheDir(game)/filename);
+    if(mango_native::previewGeneration.load(std::memory_order_acquire) && prepared)return *prepared;
+    static const auto dir=mango_native::legacyDir(game);
+    static Store store(game,dir/filename,dir);
     return store;
 }
 } // namespace mango_views

@@ -190,10 +190,9 @@ Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t
 // 0 committed, 5 no such slot, 6 slot full, -3 simulator, -1 build check or fault, -2 no inventory,
 // 1 not ready, 2 no transaction, 3 not committed, 4 a fault inside. Optional offered receives the slot count.
 int addItemTo(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t slot, int* offered = nullptr);
-// One of each distinct item, at most 16, in the specified wardrobe or weapon locker. Only unambiguous slots.
-// On commit slots[i] is the selected slot or 0 when skipped. Verify actual ownership after the game processes it.
-// 0 committed, 1 not ready, 2 no transaction, 3 no eligible changes, 4 fault, negative unavailable or invalid.
-int addItemsTo(const Ped& who, const uint64_t parent[2], const uint32_t* items, int count, uint32_t* slots);
+// One missing wardrobe or locker item. Only 1 (busy before submission) is retryable.
+// 0 queued, 3 no slot or refused, 4 fault, negative unavailable. Verify ownership before the next request.
+int addStorageItem(const Ped& who, int inv, const uint64_t parent[2], uint32_t item, uint32_t* slot);
 // The game's add-item request with the parent and slot named (Maxello1's pull request #122, the Stash Bag example): the
 // engine builds and submits its own transaction, with its own item and destination checks, under the inventory lock.
 // 0 queued; 1 refused; -1 not this build / unavailable; -3 the simulator; 4 a fault inside.
@@ -339,6 +338,7 @@ void tick(double now);
 bool& enabled();                          // Vehicle Spawner > No Trackers (on by default)
 std::string status(const Vehicle& v);     // "None", "Fitted", "?" (can't be read), "" (no vehicle)
 bool presetHasTracker(uint32_t preset);
+bool isTrackerPart(uint32_t slot, uint32_t item);
 }  // namespace vtrackers
 // Car Hack uses the same switch for entry, the driver's seat and spawned vehicles.
 namespace vnokey {
@@ -594,6 +594,7 @@ std::string latestText();
 std::string status();
 }  // namespace updates
 namespace remember {
+bool restoring();         // automatic startup callbacks only
 bool& enabled();          // Settings > Remember Options
 void setEnabled(bool on);
 void load();              // settings.ini, before the menus are built

@@ -282,6 +282,13 @@ struct Builder {
 };
 inline bool load(Model& model,const std::wstring& key) {
     if(!local(key) && !gameView(key))return model.load(key);
+#ifdef MANGO_ARCHIVE_VIEW
+    const auto generation=mango_native::previewGeneration.load(std::memory_order_acquire);
+    if(model.finishGeneration!=generation){
+        model.key.clear();
+        model.finishGeneration=generation;
+    }
+#endif
     if(model.key==key && !model.data.empty())return true;
     unsigned kind,body,trim,flags,variant;
     const auto leaf=key.substr(key.find_last_of(L"/\\")+1);

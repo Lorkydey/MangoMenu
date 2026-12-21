@@ -6,6 +6,7 @@
 #include "mango_mounts.h"
 #include <windows.h>
 #include <shellapi.h>
+#include <atomic>
 #include <cctype>
 #include <filesystem>
 #include <map>
@@ -109,6 +110,19 @@ inline fs::path locate() {
 inline const fs::path& root() {
     static const fs::path directory=locate();
     return directory;
+}
+
+// The hook promotes the verified pair at most once per session. The standalone
+// builder may also select a staging directory before starting its workers.
+inline fs::path preparedDir;
+inline std::atomic<unsigned> previewGeneration{0};
+inline void usePreviewDir(const fs::path& directory){
+    preparedDir=directory;
+    previewGeneration.fetch_add(1,std::memory_order_release);
+}
+inline fs::path legacyDir(const fs::path& game){return game/L"Mango Menu"/L"Cache";}
+inline fs::path previewDir(const fs::path& game){
+    return previewGeneration.load(std::memory_order_acquire)?preparedDir:legacyDir(game);
 }
 
 // A bounded view of a resource page. Offsets in this file are byte offsets.

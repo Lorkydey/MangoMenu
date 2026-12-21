@@ -1,6 +1,9 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.png binary
+*.wav binary
+tools/preview-materials/LICENSE whitespace=-blank-at-eof
+tools/preview-materials/THIRD_PARTY_NOTICES.md whitespace=-trailing-space
 # Retain spaces in translated labels and exact upstream copies.
 resources/locales/*.ini whitespace=-blank-at-eol
 licenses/LICENSE-nativedb.txt whitespace=-blank-at-eof

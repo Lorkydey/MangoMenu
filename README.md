@@ -21,11 +21,13 @@
 
 *Screenshots from the offline test harness. The example stats are simulated.*
 
-## New in [beta 24](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.24)
+## New in [beta 25](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.25)
 
-Vehicle previews now fit tyres to each axle and show reflections that move as you rotate the model. Saved gun loadouts also restore attachments when the game reports fixed parts alongside them.
+Try **F11 → FUN → Insanely Rapid Fire**. Hold fire to turn even a semi-auto pistol into a full-auto weapon with unlimited ammo and no reload. Turn it off to return to your usual ammo settings.
 
-[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.24/MangoMenu-1.1.0-beta.24-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta)
+Mango now checks spawned cars for late trackers, restores attachments on secondary weapons and lets you preview hairstyles. Vehicle previews can build a local cache in the background. The new startup animation plays when your story session is ready.
+
+[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.25/MangoMenu-1.1.0-beta.25-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta) · [Full changelog](CHANGELOG.md)
 
 ### Community
 
@@ -119,19 +121,19 @@ Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare u
 
 **Settings → Updates → Release Alerts** checks [GitHub releases](https://github.com/Lorkydey/MangoMenu/releases) once at startup. When a newer version is available, select **New update available** at the top of the F11 home menu to open its GitHub page in your default browser. Use **Check Now** for a one-time check. [Install updates manually](INSTALL.md#github-updates).
 
-**Previews** and **3D Previews** are on by default in **Settings → Appearance**. On build 1.0.2.1, Mango reads vehicle and inventory geometry from your own game files. No gallery download is needed. It uses studio colors and lighting. **Similar** identifies a related variant and **Concept** marks an illustration. Rotate with **PgUp / PgDn** and use **Tab** to zoom or compare. [Preview details and custom galleries](docs/gallery.md).
+**Previews** and **3D Previews** are on by default in **Settings → Appearance**. On build 1.0.2.1, Mango reads vehicle and inventory geometry from your own game files. The included helper prepares detailed local materials and 344 vehicle and category views once. Allow 1 GiB of free space. You can [prepare them before playing](INSTALL.md#vehicle-loading-and-local-previews) or let Mango work in the background on first launch. **Similar** identifies a related variant and **Concept** marks an illustration. Rotate with **PgUp / PgDn** and use **Tab** to zoom or compare. [Preview details and custom galleries](docs/gallery.md).
 
 The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the files to replace. No gameplay images are bundled or fetched.
 
 ## Build from source
 
-On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Open PowerShell in a fresh checkout and run the build script.
+On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Building the standalone helper also requires the [Rust MSVC toolchain](tools/preview-materials/README.md) with Cargo on PATH. Players do not need build tools. Open PowerShell in a fresh checkout and run the build script.
 
 ```powershell
 .\build.ps1
 ```
 
-The script compiles the menu and ViceHook, tests navigation and callbacks against a simulated game, and checks the package contents. It creates a ZIP and SHA-256 checksum under `out/`. The suite runs without game files. It does not validate game physics, frame rate or every in-game effect.
+The script builds the offline preview helper and pins its digest in ViceHook, compiles the menu, tests navigation and callbacks against a simulated game, and checks the package contents. It creates a ZIP and SHA-256 checksum under `out/`. The suite runs without game files. It does not validate game physics, frame rate or every in-game effect.
 
 The repository includes the required C++ sources and SDK headers. [Third-party notices and pinned revisions](NOTICE.md) explain the origins of the code. The ZIP is a portable plugin package. It does not include VODKA or any machine-specific launcher.
 

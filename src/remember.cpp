@@ -210,7 +210,14 @@ ui::Item* findRow(int id, const std::string& key) {
     return found;
 }
 
+thread_local bool g_restoring=false;
 void restore() {
+    // Run each action normally, including its diagnostics, without stacking
+    // notifications from the automatic profile restore over the intro.
+    struct Restoring {
+        Restoring(){g_restoring=true;}
+        ~Restoring(){g_restoring=false;}
+    } restoring;
     noteNewPages();
     int restored = 0;
     for (int id = 0; id < ui::menuCount(); ++id) {
@@ -243,13 +250,10 @@ void restore() {
         }
     }
     util::log("remember: %d option(s) restored", restored);
-    // Says where to switch it off or forget it, for whoever didn't expect their options back.
-    if (restored)
-        util::notify(restored == 1 ? "Restored %d option from last time (Settings > Remember Options)"
-                                   : "Restored %d options from last time (Settings > Remember Options)", restored);
 }
 }  // namespace
 
+bool restoring() { return g_restoring; }
 bool& enabled() { return g_enabled; }
 int count() { return int(g_values.size()); }
 

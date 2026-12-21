@@ -45,8 +45,9 @@ struct Carrier {
         return false;
     }
 };
-bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out);
-bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts);
+bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out,const Setup* known=nullptr);
+bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts,bool preferWheel=false);
+bool confirmParts(const Carrier& actor,uint32_t hash,const Setup& expected);
 std::string report;
 struct ReleaseLoadout { ~ReleaseLoadout(){g_applying=false;g_bodyAt=-1;} };
 void apply(Loadout lo,bool keepRest) {
@@ -82,16 +83,42 @@ void apply(Loadout lo,bool keepRest) {
                 }
         }
         if(!actor.valid())return changed();
-        Setup failed;
-        for(auto h:order)if(lo.parts.count(h) && carried(p,h)) {
-            if(!restoreParts(actor,h,lo.parts.at(h)))failed.push_back(h);
-            if(!actor.valid())return changed();
-        }
         uint32_t first=0;
         for(auto h:order)if(carried(p,h) && (!first || h==lo.drawn))first=h;
-        const bool drawn=first && actor.draw(first);
+        Setup configured,failed;
+        uint32_t unspecified=0;
+        for(auto h:order)if(carried(p,h)){
+            if(lo.parts.count(h))configured.push_back(h);
+            else if(!lo.parts.empty() && !unspecified && (kindOf(h)==kLong || kindOf(h)==kHand))unspecified=h;
+        }
+        // Fit secondary copies first, keeping the lead gun drawn when possible.
+        auto lead=std::find(configured.begin(),configured.end(),first);
+        if(lead!=configured.end())std::rotate(lead,lead+1,configured.end());
+        for(auto h:configured){
+            if(!restoreParts(actor,h,lo.parts.at(h),h!=first))failed.push_back(h);
+            if(!actor.valid())return changed();
+        }
+        bool drawn=first && actor.draw(first);
         WAIT(0);
         if(!actor.valid())return changed();
+        // The hand can confirm the edit and then discard it on holster.
+        // Prefer a stable inventory read. If unavailable, redraw the gun
+        // for inspection and return to the requested hand before moving on.
+        if(order.size()>1)for(auto h:configured){
+            if(std::find(failed.begin(),failed.end(),h)!=failed.end())continue;
+            bool confirmed=false;
+            for(int check=0;check<2;++check){
+                if(check && !restoreParts(actor,h,lo.parts.at(h),h!=first))break;
+                if(h!=first && first && !actor.draw(first))break;
+                WAIT(0);
+                confirmed=confirmParts(actor,h,lo.parts.at(h));
+                if(confirmed || !actor.valid())break;
+            }
+            if(!actor.valid())return changed();
+            if(!confirmed)failed.push_back(h);
+            if(first && currentWeapon(p)!=first)drawn=actor.draw(first);
+            if(!actor.valid())return changed();
+        }
         size_t count=0;
         std::string missing;
         for(auto h:order){
@@ -104,6 +131,7 @@ void apply(Loadout lo,bool keepRest) {
         report=util::fmt("%zu/%zu carried",count,order.size());
         if(!missing.empty())report+="  -  Missing "+missing;
         if(!failed.empty())report+="  -  Check parts on "+shownName(failed.front());
+        if(unspecified)report+="  -  No parts saved for "+shownName(unspecified);
         if(skipped)report+=util::fmt("  -  %zu skipped",skipped);
         if(lost)report+="  -  A kept slot changed";
         if(first && (!drawn || currentWeapon(p)!=first))report+="  -  Draw refused";

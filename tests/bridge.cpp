@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <map>
 #include <set>
+#include "startup_fixture.h"
 VH_API void scriptRegister(HMODULE,void(*)()){}
 VH_API void scriptUnregister(HMODULE){}
 static unsigned requests=0,releases=0,waits=0,checks=0;
@@ -38,6 +39,8 @@ struct Street {
     int height=0, lifts=0, throws=0, dash=0, dive=0, regen=0;
     bool occupied=false;
     bool shooting=false, swing=false, lost=false, taken=false, useJet=false;
+    bool infiniteClip=false;
+    int extraShots=0, refills=0;
     int made=0, live=0, launches=0, blasts=0, lights=0, pushes=0, wrong=0, deleted=0;
     RockScene rocks{};
     bool planes[32]={};
@@ -92,6 +95,9 @@ VH_API int testStreet(int op,uint64_t value){
     }
     case 24:return s.probes;
     case 26:return int(g_building.size());
+    case 27:return s.extraShots;
+    case 28:return s.infiniteClip;
+    case 29:return s.refills;
     }
     return 0;
 }
@@ -609,6 +615,7 @@ bool weapon(uint32_t item){
     return false;
 }
 constexpr uint32_t gunSlot=0x7A78C04Du,clothesSlot=0x50000001u;
+constexpr uint32_t inventoryId(bool male){return male?0xC0000003u:0xC0000002u;}
 struct Row {
     uint32_t item,slot;
     uint64_t parent;
@@ -640,7 +647,7 @@ struct Inventory {
 };
 struct Pending {bool male;uint64_t parent;uint32_t item,slot;};
 static Inventory characters[2];
-static std::vector<Pending> pending;
+static Pending pending{};
 static int mode=0,calls=0;
 static bool busy=false,missing=false;
 Inventory& inventory(bool male){
@@ -650,17 +657,20 @@ Inventory& inventory(bool male){
 }
 } // namespace shop
 static void advanceShop(){
-    for(auto& p:shop::pending)shop::inventory(p.male).insert(p.parent,p.item,p.slot);
-    shop::pending.clear();
+    const auto p=shop::pending;
+    if(!p.item)return;
+    shop::pending={};
+    if(shop::mode==7)closetSex=!p.male; // Same ped handle, different inventory on resume.
+    shop::inventory(p.male).insert(p.parent,p.item,p.slot);
 }
 VH_API int testShop(int op,int param){
     using namespace shop;
     switch(op){
     case 0:
         for(auto& inv:characters)inv={};
-        pending.clear();mode=calls=0;busy=missing=false;wardrobeWrites=0;
+        assert(!pending.item);mode=calls=0;busy=missing=false;wardrobeWrites=0;
         break;
-    case 1:assert(param>=0 && param<=5);mode=param;busy=param==4;break;
+    case 1:assert(param>=0 && param<=7);mode=param;busy=param==4;break;
     case 2:return int(inventory(closetSex!=0).rows[2].children.size())-2;
     case 3:return int(inventory(closetSex!=0).rows[5].children.size())-1;
     case 4:return calls;
@@ -669,29 +679,24 @@ VH_API int testShop(int op,int param){
     }
     return 0;
 }
-VH_API int testPurchase(const uint64_t parent[2],const uint32_t* items,int count,uint32_t* slots){
+VH_API int testPurchase(int invId,const uint64_t parent[2],uint32_t item,uint32_t* slot){
     using namespace shop;
     assert(closetSex==0 || closetSex==1);
-    assert(parent && items && slots && count>=1 && count<=16);
+    assert(parent && item && slot && !pending.item);
+    assert(uint32_t(invId)==inventoryId(closetSex!=0));
     auto& inv=inventory(closetSex!=0);
     const bool locker=parent[0]==16;
     assert(parent[1]==inv.high && (locker?!missing:parent[0]==13));
-    std::fill_n(slots,count,0u);
+    assert(weapon(item)==locker && !inv.ids.count(item));
+    *slot=0;
     ++calls;
-    std::set<uint32_t> unique;
-    for(int i=0;i<count;++i){
-        assert(items[i] && weapon(items[i])==locker && !inv.ids.count(items[i]));
-        assert(unique.insert(items[i]).second);
-        for(const auto& p:pending)assert(p.male!=(closetSex!=0) || p.item!=items[i]);
-    }
+    if(mode==1 && calls==1)return 3;
     if(mode==3)return -1;
+    if(mode==6)return 4;
     if(busy){busy=false;return 1;}
-    for(int i=0;i<count;++i){
-        if(mode==1 && i==0)continue;
-        slots[i]=locker?gunSlot:clothesSlot;
-        if(mode==5)pending.push_back({closetSex!=0,parent[0],items[i],slots[i]});
-        else if(mode!=2)inv.insert(parent[0],items[i],slots[i]);
-    }
+    *slot=locker?gunSlot:clothesSlot;
+    if(mode==5 || mode==7)pending={closetSex!=0,parent[0],item,*slot};
+    else if(mode!=2)inv.insert(parent[0],item,*slot);
     return 0;
 }
 VH_API unsigned testCloset(int sex){
@@ -710,7 +715,7 @@ static void closetCall(uint64_t* r){
     const bool male=closetSex!=0;
     storyPedCall(r,male?0x072B3FF4u:0xD058819Fu);
     if(current==0x8B7745B99260A055ull && args[0]==42)r[0]=male;
-    const uint32_t inventoryId=male?0xC0000003u:0xC0000002u;
+    const uint32_t inventoryId=shop::inventoryId(male);
     if(current==0x5C09919CEC2DCB5Dull && args[0]==42)r[0]=inventoryId;
     if(current==0x7AD89F2F8CBCEE1Dull || current==0xF6B90B9A3B4F8493ull)++wardrobeWrites;
     if(args[0]!=inventoryId)return;
@@ -805,9 +810,38 @@ VH_API int testAdSheet(int i){
     }
     return found;
 }
+static StartupPhase introPhase=StartupPhase::Off;
+static uint32_t introTime=0;
+VH_API void testStartupState(StartupPhase phase,uint32_t ms){
+    introPhase=phase;
+    introTime=ms;
+}
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
+    if(introPhase!=StartupPhase::Off){
+        using P=StartupPhase;
+        const auto p=introPhase;
+        const bool scene=p==P::JasonShot || p==P::LuciaShot || p==P::StoryHandoff ||
+            p==P::InactiveShot || p==P::LoadingShot || p==P::FadingShot;
+        switch(current){
+            case 0x582C0998B0981713ull: r[0]=introTime;return r;
+            case 0x6F9A64F38E2B40A7ull: r[0]=p==P::Loading || p==P::LoadingShot;return r;
+            case 0x6471F11FF69D8A77ull: r[0]=p==P::NoPed ? 0 : p==P::OtherPed ? 43 : 42;return r;
+            case 0xD1F0E9882BD42914ull: r[0]=p!=P::Missing;return r;
+            case 0x18AFB44582A4E077ull: r[0]=p==P::Dead;return r;
+            case 0x93551A734004CA67ull: r[0]=p!=P::Inactive && p!=P::InactiveShot;return r;
+            case 0x6BB683FC651CCE47ull: r[0]=scene?(p==P::LuciaShot?0xD058819Fu:0x072B3FF4u):0;return r;
+            case 0xCE552407408387F8ull: r[0]=p==P::LuciaShot;return r;
+            case 0xB7CB1BED799F158Eull: r[0]=p!=P::ScriptCam && (!scene || p==P::LuciaShot || p==P::StoryHandoff);return r;
+            case 0x138F8EF9DAEDBE35ull: r[0]=p==P::Handoff || p==P::StoryHandoff;return r;
+            case 0x0430B50DC8065BD9ull: r[0]=p!=P::Black;return r;
+            case 0x005D10DBF313339Cull: r[0]=p==P::FadeIn || p==P::FadingShot;return r;
+            case 0x184772FFFD0C6410ull: r[0]=p==P::FadeOut;return r;
+            case 0xAD6886E212DF34E0ull: r[0]=p==P::Switch;return r;
+            case 0x787C014AF7A11514ull: r[0]=p==P::Teleport;return r;
+        }
+    }
     if(perfKit.enabled && perfCall(r))return r;
     if(rims.enabled && rimCall(r))return r;
     closetCall(r);
@@ -1130,6 +1164,21 @@ VH_API uint64_t* nativeCall(){
         if(current==0x2A060376D68F6D60ull)spoof.fire=args[1]!=0;
         if(current==0xF863094301664992ull)spoof.muted=unsigned(args[1]);
         if(current==0xE224B6D0A7FBE8EFull)r[0]=spoof.pressed && args[1]==spoof.pressed;
+        if(current==0x6A8DA5B50C5DE432ull)r[0]=spoof.pressed && args[1]==spoof.pressed;
+        if(current==0x389F90D37989AB34ull){
+            // Two vectors, damage, flag, weapon, two-cell shooter and three trailing arguments.
+            assert(argcells==12 && spoof.weapon && args[6]==spoof.weapon && args[7]==42 && args[8]==0);
+            ++street.extraShots;
+        }
+        if(current==0x494358BE0455E1F9ull && args[0]==42)street.infiniteClip=args[2]!=0;
+        constexpr unsigned ammoType=1234;
+        if(current==0xCD94608B80152C74ull && args[0]==42 && args[2]==spoof.weapon)r[0]=ammoType;
+        if(current==0x85DF36CC23E9EDD3ull && args[0]==42 && args[3]==spoof.weapon){
+            *reinterpret_cast<int*>(args[2])=200;r[0]=1;
+        }
+        if(current==0xEE189281A02E1E0Full && args[0]==42 && args[2]==ammoType){
+            assert(args[3]==200);++street.refills;
+        }
         if(current==0xE2049E25B51B006Eull)r[0]=spoof.jacking;
         if(current==0x14E9193CDDCCA2CFull)r[0]=spoof.stolen;
         if(current==0x5ACC207E04945AEFull)memcpy(r,&spoof.speed,sizeof(float));
@@ -1146,6 +1195,44 @@ VH_API void testPoint(int x,int y,int wheel,int press){
     simulated={x,y,1920,1080,wheel,unsigned(press==2),unsigned(press==3)};
 }
 VH_API void testBegin(){overlayBeginFrame();}
+VH_API unsigned testToasts(){
+    auto n=unsigned(g_toasts.size());
+    g_toasts.clear();
+    return n;
+}
+VH_API float testIntroY(){
+    return g_building.size()==1 && g_building[0].kind==MANGO_STARTUP_?g_building[0].y:0;
+}
+VH_API int testStartup(double now,const wchar_t* expected){
+    if(!expected)return g_building.empty() && g_toasts.empty();
+    if(g_building.size()!=1 || !g_toasts.empty())return 0;
+    Item& it=g_building.front();
+    if(it.kind!=MANGO_STARTUP_ || it.str!=expected || it.align<0)return 0;
+    intro::Clock clock;
+    clock.advance(g_building,true,now*1000.);
+    for(auto res:{std::pair{1280,720},std::pair{1920,1080},std::pair{3440,1440},std::pair{3840,2160}}){
+        auto b=intro::box(it,res.first,res.second);
+        if(b.l<0 || b.t<res.second*.64f || b.r>res.first*.45f || b.b>res.second)return 0;
+    }
+    auto frames=g_building;
+    const auto at=it.introStart*1000;
+    intro::Sound sound;
+    intro::Clock shown;
+    if(sound.take(shown))return 0;
+    shown.advance(frames,true,at+12);
+    if(!sound.take(shown) || sound.take(shown))return 0;
+    shown={}; // Focus loss and repaint of the same notification.
+    shown.advance(frames,true,at+80);
+    if(sound.take(shown))return 0;
+    shown.advance(frames,true,at+3500);
+    if(intro::Sound{}.take(shown))return 0;
+    if(!FindResourceW(reinterpret_cast<HMODULE>(&__ImageBase),MAKEINTRESOURCEW(103),L"WAVE"))return 0;
+    clock.advance(frames,true,at+200);
+    if(!clock.advance(frames,false,at+260) || frames[0].x<.25f)return 0;
+    if(!clock.advance(frames,false,at+1750) || clock.advance(frames,false,at+2470))return 0;
+    if(!clock.advance(frames,false,at+3600) || !clock.advance(frames,false,at+4300) || clock.next!=0)return 0;
+    return 1;
+}
 VH_API int testWorkshop(int field){
     int scenes=0,texts=0;
     for(const auto& item:g_building){
@@ -1164,6 +1251,11 @@ VH_API int testWorkshop(int field){
     return field==3?texts:scenes;
 }
 VH_API int testSave(const wchar_t* file, int w, int h){
+    if(const auto dir=_wgetenv(L"MANGO_TEST_PREVIEW_DIR");dir && !mango_native::previewGeneration.load()){
+        preview_cache::Job job;
+        job.dir=dir;
+        if(!job.load(mango_native::root()) || !job.install())return 0;
+    }
     static ID2D1Factory* d2d=nullptr;
     static IDWriteFactory* dw=nullptr;
     static IWICImagingFactory* wic=nullptr;
@@ -1268,6 +1360,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     if (wcsstr(file,L"Update")) area={26,33,550,590};
     if (wcsstr(file,L"Layout")) area={26,33,550,750};
     if (wcsstr(file,L"MaxSize")) area={0,0,w,h};
+    if (wcsstr(file,L"Startup")) area={0,h-360,520,360};
     bool ok=SUCCEEDED(hr)&&SUCCEEDED(wic->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromFilename(file,GENERIC_WRITE))&&
         SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&enc))&&SUCCEEDED(enc->Initialize(stream,WICBitmapEncoderNoCache))&&
         SUCCEEDED(enc->CreateNewFrame(&frame,nullptr))&&SUCCEEDED(frame->Initialize(nullptr))&&SUCCEEDED(frame->SetSize(area.Width,area.Height))&&SUCCEEDED(frame->WriteSource(target,&area))&&

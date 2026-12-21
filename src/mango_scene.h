@@ -360,6 +360,7 @@ struct OrbitFilter {
 #include "mango_finish.inc"
 #include "mango_inspect_mesh.inc"
 struct Model {
+    unsigned finishGeneration=0;
     bool triangles=false,highDetail=false;
     FlightCamera fitted{};
     Header h{};

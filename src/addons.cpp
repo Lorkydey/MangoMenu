@@ -1136,7 +1136,7 @@ bool load(const Module& mod) {
         return true;
     }
     const bool ok = activate(*p, KEROSENE_INIT_FIRST_START);
-    if (ok) util::toast("Addon loaded: %s", p->info.name);
+    if (ok) util::log("Addon loaded: %s", p->info.name);
     return ok;
 }
 

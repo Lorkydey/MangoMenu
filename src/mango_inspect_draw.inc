@@ -1,4 +1,4 @@
-// Only the workbench animates between game ticks. Keep input ownership in
+// The workbench animates between game ticks. Keep input ownership in
 // the menu; the overlay merely reads the position of an already accepted drag.
 struct WorkshopClock {
     mango_scene::OrbitFilter filter;
@@ -33,6 +33,7 @@ struct WorkshopSurface {
     std::vector<mango_scene::Pixel> pixels;
     int textureId=-1;
     ID2D1Bitmap* render(ID2D1RenderTarget* rt,const Item& it){
+        if(mesh.finishGeneration!=mango_native::previewGeneration.load(std::memory_order_acquire))textureId=-1;
         if(it.align==textureId && bitmap && pose==it.orbit)return bitmap.Get();
         if(it.align!=textureId){
             std::wstring path;

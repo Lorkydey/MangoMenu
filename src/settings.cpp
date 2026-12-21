@@ -1,7 +1,8 @@
-// Kerosene - Menu settings, diagnostics, about. Settings live in Kerosene\settings.ini.
+// Mango Menu settings, diagnostics and credits.
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "mango_settings_file.h"
 
 extern bool g_unloaded;  // main.cpp
 
@@ -247,8 +248,15 @@ bool hotkeyUsesPad(int combo, std::string* who) {
 }
 
 void load() {
+    // Prepare once, before the async settings writer starts. Reopening the
+    // menu must read the newest queued text and never lock a pending rename.
+    static const auto assets = [] {
+        const auto dir = std::filesystem::path(path()).parent_path();
+        mango_settings::prepare(dir);
+        return dir;
+    }();
     util::Ini ini;
-    ini.load(path());
+    if (!ini.load(path())) ini.load(mango_settings::source(assets).wstring());
     i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
     s.language = i18n::language();

@@ -1358,6 +1358,9 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     }
     show(*out);
     remember(*out);
+    // Both creation paths, including service, crew and creator vehicles.
+    // Keep the requested kit while the caller finishes setting up the car.
+    vtrackers::watch(*out, true);
     addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
 }

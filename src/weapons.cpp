@@ -27,6 +27,7 @@
 // request #15).
 #include "kerosene.h"
 #include "mango_mounts.h"
+#include "mango_rapid.h"
 #include <cstring>
 #include <array>
 
@@ -61,6 +62,8 @@ std::vector<std::string> g_catNames;  // in display order, only the ones with we
 
 // Options
 bool g_infAmmo = false, g_noReload = false, g_oneHit = false;
+Ped g_rapidOwner{};
+uint32_t g_rapidGun = 0;
 int g_impact = 0;  // 0 none, 1 explosive, 2 incendiary, 3 teleport, 4 delete, 5 push
 const std::vector<std::string> kImpactNames = {"Off", "Explosive", "Incendiary", "Teleport Gun", "Delete Gun", "Force Gun"};
 int g_explosionType = 0;
@@ -641,23 +644,37 @@ static void editSavedGun(uint32_t hash) {
 namespace {
 // Prefer a stable hand object. If the game keeps the weapon holstered,
 // read its own slots without giving it, changing ammo or equipping it.
-bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out){
+bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out,const Setup* known){
     using namespace workbench;
     if(!actor.valid() || !carried(actor.p,hash))return false;
+    bool covered=false;
     auto readHand=[&](const Entity& obj){
         if(!obj.valid())return false;
         ListState state;
         auto menu=catalog(hash,&state);
         if(state==ListState::Invalid || inventoryChoices(hash,obj,menu)==Query::Changed)return false;
         if(menu.empty())return false;
+        // A newly drawn gun can publish just one mod while already wearing
+        // several. Probe exact slot IDs for this gun as read-only candidates,
+        // never as permission to install them or proof that a slot is empty.
+        covered=!known || std::all_of(known->begin(),known->end(),[&](uint32_t id){return contains(menu,id);});
+        if(std::any_of(menu.begin(),menu.end(),[&](uint32_t id){return rack::lookup(hash,id)!=nullptr;})){
+            auto it=std::lower_bound(std::begin(rack::specs),std::end(rack::specs),hash,
+                [](const rack::Spec& s,uint32_t h){return s.weapon<h;});
+            for(;it!=std::end(rack::specs) && it->weapon==hash;++it)
+                if(!contains(menu,it->mod))menu.push_back(it->mod);
+        }
         auto fitted=readParts(obj,menu);
+        if(known && !covered)covered=std::all_of(known->begin(),known->end(),[&](uint32_t id){
+            return contains(fitted,id);
+        });
         if(fitted.size()>limit || !(held(hash)==obj))return false;
         out=std::move(fitted);
         return true;
     };
     if(!held(hash).valid()){
         if(rack::snapshot(actor,hash,out))return true;
-        if(!actor.draw(hash,30))return false;
+        if(!actor.draw(hash))return actor.valid() && carried(actor.p,hash) && rack::snapshot(actor,hash,out);
     }
     Setup previous;
     bool seen=false;
@@ -672,16 +689,17 @@ bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out){
             continue;
         }
         // The entity and its parts may become available on different frames.
-        if(seen && last==obj && same(previous,out) && (!out.empty() || i>=5)){
+        if(seen && last==obj && same(previous,out) && i>=(!out.empty()?3:7)){
             // A partial hand list may report structural parts but omit an
             // inventory optic. Compare only the configurable parts.
             const bool hadParts=!out.empty();
             rack::excludeFixed(hash,out);
             Setup inventory;
-            if(rack::snapshot(actor,hash,inventory) && std::all_of(out.begin(),out.end(),
-                [&](uint32_t id){return includes(inventory,id);})){
+            if(rack::snapshot(actor,hash,inventory)){
+                if(!std::all_of(out.begin(),out.end(),[&](uint32_t id){return includes(inventory,id);}))
+                    return false;
                 out=std::move(inventory);
-            }else if(hadParts && out.empty())return false;
+            }else if((hadParts && out.empty()) || !covered)return false;
             return true;
         }
         last=obj;
@@ -690,7 +708,22 @@ bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out){
     }
     return rack::snapshot(actor,hash,out);
 }
-bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts){
+bool confirmParts(const Carrier& actor,uint32_t hash,const Setup& expected){
+    using namespace workbench;
+    Preset p{hash,shownName(hash),expected};
+    migrate(p,archiveChoices(hash));
+    rack::excludeFixed(hash,p.parts);
+    Setup actual;
+    if((!expected.empty() && p.parts.empty()) || !snapshotParts(actor,hash,actual,&p.parts))return false;
+    // The game can keep a factory part installed in an otherwise bare slot.
+    for(auto id:p.parts)if(!contains(actual,id))return false;
+    for(auto id:actual)if(!contains(p.parts,id)){
+        auto spec=rack::lookup(hash,id);
+        if(!spec || !spec->isDefault)return false;
+    }
+    return true;
+}
+bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts,bool preferWheel){
     using namespace workbench;
     if(!actor.valid() || !supported() || !carried(actor.p,hash))return false;
     Preset p{hash,shownName(hash),parts};
@@ -704,6 +737,19 @@ bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts){
     }
     rack::Session wheel{actor,hash,0};
     wheel.wheelOnly=true;
+    if(preferWheel && !held(hash).valid()){
+        // Commit secondary parts to the exact carried copy when available.
+        // Fall back to the ordinary hand path only before a write, never
+        // after a failed transaction or a character change.
+        rack::Session pinned{actor,hash,rack::storyInventory(actor)};
+        pinned.wheelOnly=true;
+        std::vector<rack::Step> active;
+        if(pinned.inv && rack::verifiedSlots(pinned,active)){
+            multi::manualEdit(hash);
+            auto result=rack::apply(actor,p,nullptr,&pinned,true);
+            if(result!=Result::Unsupported || !actor.valid())return result==Result::Fitted;
+        }
+    }
     auto target=held(hash).valid()?Selection::Hand:selectWeapon(wheel);
     if(target==Selection::Unavailable || !actor.valid())return false;
     multi::manualEdit(hash);
@@ -791,7 +837,7 @@ int buildMenu() {
         .action("Refill All Ammo", "Max ammo for every weapon.", [] { validate(); refillAll(); util::notify("Ammo refilled"); })
         .toggle("Infinite Ammo", &g_infAmmo, "Keeps the weapon in your hands full.")
         .toggle("No Reload", &g_noReload, "Bottomless magazine.", [] {
-            if (!g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
+            if (!g_noReload && !g_rapidOwner.valid()) WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
         })
         .action("Remove All Ammo", "Empties every weapon.", [] { WEAPON::_REMOVE_ALL_PED_AMMO(game::me()); });
 
@@ -804,15 +850,26 @@ int buildMenu() {
     return id;
 }
 
+void rapidAmmo(Ped owner, uint32_t weapon) {
+    if (g_rapidOwner == owner && g_rapidGun == weapon) return;
+    if (g_rapidOwner.valid() && g_rapidOwner != owner && game::exists(g_rapidOwner) &&
+        (!g_noReload || g_rapidOwner != game::me()))
+        WEAPON::SET_PED_INFINITE_AMMO_CLIP(g_rapidOwner, FALSE);
+    g_rapidOwner = owner;
+    g_rapidGun = weapon;
+    g_nextAmmo = 0;
+}
+
 void tick(double now) {
     if(!g_applying)workbench::multi::tick(now);
     Ped p = game::me();
+    if (p != g_rapidOwner && g_rapidOwner.valid()) rapidAmmo();
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
-    if (g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);
-    if (g_infAmmo && now >= g_nextAmmo) {
+    if (g_noReload || g_rapidGun) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);
+    if ((g_infAmmo || g_rapidGun) && now >= g_nextAmmo) {
         g_nextAmmo = now + 0.25;
-        uint32_t w = currentWeapon(p);
+        uint32_t w = g_rapidGun ? g_rapidGun : currentWeapon(p);
         if (w && w != kUnarmed) fillAmmo(p, w);
     }
     if ((g_impact || g_oneHit) && now >= g_nextImpact && PED::IS_PED_SHOOTING(p)) {

@@ -187,9 +187,12 @@ void restore(const Vehicle& v, const Saved& s) {
     }
     if (!game::exists(v)) return;
     // 2. Every slot as it was (the checks count them: vshop::tick).
+    const bool clean = vtrackers::enabled() && game::spawnedByKerosene(v);
     vshop::beginBatch(s.name);
-    for (const auto& kv : s.slots)
+    for (const auto& kv : s.slots) {
+        if (clean && vtrackers::isTrackerPart(kv.first, kv.second)) continue;
         if (vshop::readSlot(v, kv.first) != int64_t(kv.second)) vshop::fit(v, kv.first, kv.second, false, false);
+    }
     vshop::endBatch();
     // 3. Parts outside the slots (a police light bar): the game's add.
     std::vector<vmods::Part> now;
@@ -197,6 +200,7 @@ void restore(const Vehicle& v, const Saved& s) {
     if (vmods::inspect(Entity(v), &in) && vmods::parts(in, &now)) {
         std::vector<uint32_t> missing;
         for (uint32_t p : s.parts) {
+            if (clean && vtrackers::isTrackerPart(0, p)) continue;
             if (p==vshop::kNoWheels) continue; // includes favorites saved by older builds
             bool on = false;
             for (const vmods::Part& q : now) on = on || q.hash == p;
@@ -210,6 +214,7 @@ void restore(const Vehicle& v, const Saved& s) {
         }
     }
     if (s.dirt >= 0.f) VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, s.dirt);
+    if (clean) vtrackers::watch(v, true, s.name);
     util::log("saved vehicles: %s back: preset %08X (kit was %08X, saved %08X), %zu slots, %d loose parts added", s.name.c_str(),
               preset, kitNow, s.kit, s.slots.size(), loose);
 }

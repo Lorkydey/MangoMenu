@@ -140,8 +140,10 @@ bool applyKeepingBody(const Vehicle& v, uint32_t preset) {
         return true;
     }
     std::vector<uint32_t> back;
+    const bool clean = vtrackers::enabled() && game::spawnedByKerosene(v);
     for (const vmods::Part& p : before)
-        if (!has(now, p.hash) && keeps(preset, p.hash) && vmods::addPart(in, p.def))
+        if (!(clean && vtrackers::isTrackerPart(0, p.hash)) &&
+            !has(now, p.hash) && keeps(preset, p.hash) && vmods::addPart(in, p.def))
             back.push_back(p.hash);
     for (int f = 0; f < 5 && game::exists(v); ++f) WAIT(0);
     util::log("presets: 0x%08X keeps the body: mod items before%s | put back%s | now%s (%zu -> %zu items in all)", preset,

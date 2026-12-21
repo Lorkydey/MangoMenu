@@ -36,7 +36,7 @@ struct Queue {
             if(!owned.count(pending[i]))ids.push_back(pending[i]);
         return ids;
     }
-    void advance(){cursor=std::min(cursor+batch,pending.size());}
+    void advance(size_t count=batch){cursor=std::min(cursor+count,pending.size());}
 };
 }
 

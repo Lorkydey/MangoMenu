@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.24
+# Mango Menu 1.1.0-beta.25
 
 For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
 
@@ -13,7 +13,8 @@ mods/
   ViceHook.dll
   MangoMenu.asi
   MangoMenu/
-    settings.ini
+    settings.default.ini
+    MangoPreviewCache.exe
     themes/
     ...
 ```
@@ -22,16 +23,25 @@ mods/
 
 ## Upgrading from an earlier beta
 
-Close the game and back up your existing mods folder and story saves. Replace **both** `mods/MangoMenu.asi` and `mods/ViceHook.dll` with the pair in the same ZIP. Merge the packaged `mods/MangoMenu/` resources, including `objects.txt`, into your existing folder. Keep your personal `settings.ini`, gallery, presets, scenes and other saved data. You can remove the unused `MangoUpdate.exe` left by earlier betas.
+The ZIP ships only the template, **settings.default.ini**. Mango creates your personal **settings.ini** on first launch. Existing settings take priority, including your menu position, zoom, hotkeys and remembered options. If you replace the entire MangoMenu subfolder, Mango can restore missing settings and saved hairstyles from the last local copies in **mods/MangoMenu.settings.bak** and **mods/MangoMenu.hair.bak**. To reset preferences intentionally, close the game and move both the personal INI and its backup out of the mods folder.
+
+Close the game and back up your existing mods folder and story saves. Replace **both** `mods/MangoMenu.asi` and `mods/ViceHook.dll` with the pair in the same ZIP. Merge the packaged `mods/MangoMenu/` resources, including `objects.txt` and the matching `MangoPreviewCache.exe`, into your existing folder. Keep your personal `settings.ini`, gallery, presets, scenes and other saved data. You can remove the unused `MangoUpdate.exe` left by earlier betas.
 
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
 
+## New in beta 25
+
+* **F11 → FUN → Insanely Rapid Fire** adds extra shots with your equipped gun. Hold the trigger after the first shot. Release it to stop. Turn the mode off or use **Stop All** to return to your own ammo and reload settings. Heavy weapons fire at a lower rate.
+* **No Trackers** checks vehicles created by Mango again after their parts load. It also filters trackers when spawning a saved favorite. Cars you find in the world keep their usual behavior.
+* **Hairstyles** lets you preview a style and choose **Apply** to remember it for that character. Mission outfits take priority. Use **Follow game** to stop restoring the saved style.
+* Allow time for the first vehicle preview cache to build. Keep the helper and ViceHook from the same ZIP. [Preview settings and troubleshooting](#vehicle-loading-and-local-previews)
+
 ## New in beta 24
 
 * **Loadouts → Guns** restores saved attachments more reliably. If an old loadout never recorded a part, fit it once and use **Save As Loadout** again. Keep your existing `loadouts.txt` when upgrading.
-* **Vehicles** shows revised wheel proportions and reflections. Both the initial view and rotation use the new wheel fitting. The standard ZIP uses your local models. An optional first-view cache is supported for custom installations. Its builder lives in `scripts/vehicle_views.cpp` in the source tree. No cache files are included or required.
+* **Vehicles** shows revised wheel proportions and reflections. Both the initial view and rotation use the new wheel fitting. The standard ZIP uses your local models. Mango prepares vehicle previews and detailed finishes in the background on the first launch. You can also prepare them before playing.
 
 ## New in beta 23
 
@@ -132,11 +142,13 @@ Use **Player → Outfits** with the active story character. The seven looks are 
 
 Back up your story save first. Open **Player → Outfits → Unlock All** with Jason or Lucia. Check the character name at the top. Choose **Everything** and **Game + Mango**, then select **Unlock All**. You can also choose a cosmetic group, all cosmetics or weapons only.
 
-* Mango submits missing items to the game in batches of up to 16. These are item-only shop transactions. They do not charge cash or equip the items. Weapons go to the active character’s locker. The weapon wheel still has its normal limits.
+* Mango requests one item at a time and waits for the game to confirm it. A full wardrobe can take several minutes. If a request stays unconfirmed, Mango stops. Refresh storage before retrying. No cash is charged and nothing is equipped. Weapons go to the active character’s locker. The weapon wheel still has its normal limits.
 * **Requests** counts processed entries. **Confirmed** counts new items read back from game storage. **Stop** keeps previous additions. After a partial run, open the page again to retry missing items. Changing characters interrupts the run.
 * **Weapons → Weapon Locker** lets you check individual models or select **Store All Weapons**. A missing locker cannot receive items. Return to free roam and refresh.
 * **Outfit Studio** lets you pick clothing, accessories, tattoos, hair and beauty items, remove pieces in **Wearing Now** and save a look. **Owned** means it is in the game inventory. **Mango** means access through this mod only.
 * **Mango Only** provides local cosmetic access without any game storage requests. Keep **MangoMenu/wardrobe_unlocks.ini** when upgrading. **Reset Mango Access** clears this character’s local access and keeps the game inventory intact.
+* Open **Unlock All → Tattoos** on your active character to apply or remove a single design. **Reward Tattoos** lists designs with challenge requirements. Shop challenges stay unchanged.
+* In **Hairstyles**, use left and right on **Style** to preview a cut. **Cancel** or Back restores the original. **Apply** saves a separate choice for Jason and Lucia. Mango waits for a stable outfit before restoring a saved cut, including after a reload. Forced story outfits take priority. Select **Follow game** to stop automatic restoration.
 
 Run separately for each protagonist. Base bodies, cut content, mission-only weapons and non-player items are excluded. Story-only clothes and shared variants without a verified body stay local. The game can refuse individual items. Owning a piece does not complete a challenge or change a shop’s progression rules.
 
@@ -187,11 +199,19 @@ Keep `mods/MangoMenu/weapon_presets.ini` and `mods/MangoMenu/vehicle_favorites.i
 
 ## Vehicle loading and local previews
 
+**First launch.** Copy the full `mods` folder contents, including `MangoMenu/MangoPreviewCache.exe`. With previews enabled, Mango automatically runs this local tool at low priority while the game loads. Leave **1 GiB free** on the drive containing the mod. The two files take about **708 MiB** in `mods/MangoMenu/cache/previews-v2`. Preparation time varies with your CPU and storage. You can keep playing. The regular 3D viewer works immediately and switches to the new previews as soon as both files are ready.
+
+**Want all 327 vehicles and 17 category views ready before opening the menu?** Drag your game folder (the one containing `levels.rpf` and `data.rpf`) onto `MangoPreviewCache.exe` after installing the mod. Double-clicking also works if the tool can find the game nearby. Wait for **Ready**. No separate software or account is required.
+
+The cache speeds up the first angle with factory paint. Rotation, custom paint, attachments and zoom still use the 3D renderer. Textures come from your own files and apply to supported vehicle and weapon materials. Missing files, insufficient space or a mismatched helper leave the regular renderer available. The tool does not write to the game archives or fetch content.
+
+To opt out of automatic preparation, set `mango_preview_cache=0` in `mods/MangoMenu/settings.ini` before launch. Set it back to `1` to re-enable it. To rebuild a damaged cache, close the game and run the tool manually. Your gallery and presets are separate.
+
 **Vehicles → Spawn Vehicle → Search All Vehicles** opens an alphabetical list. Search by model or kit name. Aircraft combines planes and helicopters, including the P-996 LAZER. Special Builds lists alternate kit presets. **Right** on any base model opens all of its versions. Counts depend on the models accepted by the game.
 
 On build 1.0.2.1, the showroom and workbench read geometry directly from the installed game. Mango detects the game folder from the launcher or its location and uses the existing studio lighting and colors. No model pack, export or download is needed. Both **Previews** and **3D Previews** default to on. Existing preferences survive upgrades. Disabling 3D keeps a static image. Turn off Previews to hide the whole panel.
 
-**3D Previews** in **Settings → Appearance** checks for a custom .m3d first, then the local game model, then matching PNGs. **Similar** marks a related model. **Concept** marks an illustration, including simulated accessory changes in the shop. If every model shows Concept, check that you installed both plugins together and launched with the correct game directory. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset.
+**3D Previews** in **Settings → Appearance** checks for a compatible local game model first, then a custom .m3d and matching PNGs. **Similar** marks a related model. **Concept** marks an illustration, including simulated accessory changes in the shop. If every model shows Concept, check that you installed both plugins together and launched with the correct game directory. Use PgUp / PgDn to rotate, Tab to zoom or compare. Compare keeps the same scale while you browse, with 100 m across the hangar or 4 m across the counter. Press Tab again to reset.
 
 To check detection, open the vehicle spawner and look for `Mango 3D` in `ViceHook.log`. The game directory selected in VODKA should contain both `levels.rpf` and `data.rpf` from build 1.0.2.1. Restart after changing that directory. The menu uses its own materials, so paint and surface details may differ from gameplay.
 

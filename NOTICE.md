@@ -11,4 +11,6 @@ Mango Menu is a community project by [Lorkydey](https://github.com/Lorkydey). It
 * Mango branding and menu artwork were supplied for this project. The MIT license covers the code. Third-party components retain their own licenses.
 * ViceHook uses the inflate component of [miniz 3.0.2](https://github.com/richgel999/miniz/tree/293d4db1b7d0ffee9756d035b9ac6f7431ef8492) to read compressed pages for local 3D previews. See the [miniz license](licenses/miniz-LICENSE.txt).
 
-The upstream notes also describe other distribution formats. This ZIP includes only Mango, its menu resources, a PhoneSDK layout, ViceHook and notices. No game executable, emulator, save data or game-model renders are included.
+* The separate MangoPreviewCache tool includes [SixNG core](https://github.com/holdmysocks/SixNG/tree/e78164c64b51d4f181111f82b998549ff60f6aae), GPL-3.0-only. The tool reads local material references and creates the first-view cache. It runs outside the game. See the packaged Preview-GPL-3.0.txt, Preview-Notices.md and Preview-Dependencies.txt. Its build sources are in `scripts/vehicle_views.cpp`, `scripts/preview_prepare.inc`, `scripts/preview-tool.cmd` and `tools/preview-materials` in the corresponding source distribution.
+
+The upstream notes also describe other distribution formats. This ZIP includes Mango, its menu resources, a PhoneSDK layout, ViceHook, the standalone cache tool and notices. No game executable, emulator, save data or game-model renders are included.
