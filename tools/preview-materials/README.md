@@ -12,7 +12,7 @@ cargo build --locked --release
 cargo test --locked --release
 ```
 
-The build imports byte ranges from `../../src/mango_catalog.inc` and `../../src/mango_high.inc`. Build the standalone tool with `/MT /OPT:REF /OPT:ICF` and link `target/release/mango_preview_materials.lib`, `kernel32.lib`, `ntdll.lib`, `userenv.lib`, `ws2_32.lib` and `dbghelp.lib`.
+The build imports byte ranges from `../../src/mango_catalog.inc` and `../../src/mango_high.inc`. Build the standalone tool with `/MT /OPT:REF /OPT:ICF` and link `target/release/mango_preview_materials.lib`, `kernel32.lib`, `synchronization.lib`, `ntdll.lib`, `userenv.lib`, `ws2_32.lib` and `dbghelp.lib`.
 
 ```cpp
 extern "C" int mango_build_materials(const wchar_t* gameDir, const wchar_t* outputFile);
