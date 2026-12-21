@@ -1,6 +1,7 @@
 // FUN: local story effects. All clocks use util::now() (seconds), never frame counts.
 #include "kerosene.h"
 #include "mango_motion.h"
+#include "mango_rapid.h"
 #include <array>
 #include <cstdlib>
 #include <algorithm>
@@ -10,10 +11,10 @@ namespace fun {
 namespace {
 struct Options {
     bool shower = false, jets = false, meteorGun = false, sprint = false, quake = false, disco = false;
-    bool ea = false, ads = false;
+    bool ea = false, ads = false, rapid = false;
     int form = 0, traffic = 0;
     int count() const {
-        return ea + ads + shower + jets + meteorGun + sprint + quake + disco + (form != 0) + (traffic != 0);
+        return ea + ads + rapid + shower + jets + meteorGun + sprint + quake + disco + (form != 0) + (traffic != 0);
     }
 } opt;
 
@@ -21,6 +22,7 @@ struct Options {
 
 struct Run {
     Ped owner{};
+    Burst burst{};
     unsigned rainIndex=0;
     bool shooting = false, melee = false;
     double nextShot = 0, nextRain = 0, nextTraffic = 0, nextPunch = 0, followUp = 0;
@@ -84,9 +86,9 @@ struct Shot {
     Vector3 eye{}, direction{}, hit{};
     bool aimed=false, contact=false;
 };
-Shot sightLine(Vector3 player, bool jets, bool meteor) {
+Shot sightLine(Vector3 player, bool aimCamera, bool meteor, bool trace = true) {
     Shot s;
-    s.aimed=jets && ((game::nativeOk(0x46F61F889670BA90ull) && CAM::IS_AIM_CAM_ACTIVE()) ||
+    s.aimed=aimCamera && ((game::nativeOk(0x46F61F889670BA90ull) && CAM::IS_AIM_CAM_ACTIVE()) ||
         (game::nativeOk(0xB4913DED09CECB3Aull) && CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE()) ||
         (game::nativeOk(0xB41E31626C906982ull) && PLAYER::IS_PLAYER_FREE_AIMING(game::player())));
     // Sample the final shoulder/scope camera once at trigger time, not after
@@ -100,7 +102,7 @@ Shot sightLine(Vector3 player, bool jets, bool meteor) {
         s.direction=game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
     }
     if(!sane(s.eye) || game::dist(s.eye,player)>12.f) s.eye=step(player,game::vec(0,0,1),1.6f);
-    if((s.aimed || meteor) && sane(s.direction))
+    if(trace && (s.aimed || meteor) && sane(s.direction))
         s.contact=weapons::aimPoint(s.eye,s.direction,&s.hit) && sane(s.hit);
     return s;
 }
@@ -271,7 +273,62 @@ void ride(double now) {
     auto channel = [now](float k) { return int(128.f + 126.f * std::sin(float(std::fmod(now, 60.0))*4.18879f + k)); };
     light(game::coords(car), channel(0), channel(2.0944f), channel(4.1888f), 6.f, 4.f);
 }
+void stopRapid() {
+    run.burst = {};
+    weapons::rapidAmmo();
+}
+
+bool triggerHeld(bool inVehicle) {
+    static const auto attack = util::joaat("INPUT_ATTACK"), alt = util::joaat("INPUT_ATTACK2");
+    static const auto driveBy = util::joaat("INPUT_VEH_ATTACK");
+    if (game::nativeOk(0x6A8DA5B50C5DE432ull) &&
+        (PAD::IS_CONTROL_PRESSED(0, attack) || PAD::IS_CONTROL_PRESSED(0, alt) ||
+         (inVehicle && PAD::IS_CONTROL_PRESSED(0, driveBy)))) return true;
+    // Hosts without the action hashes still report the physical button. Never
+    // interpret the accelerator as a trigger, or a click in another window.
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid != GetCurrentProcessId()) return false;
+    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) return true;
+    util::Pad pad{};
+    return !inVehicle && util::padState(&pad) && pad.rightTrigger > 60;
+}
+
+void rapidFire(Ped p, Vector3 at, double now) {
+    const auto owner = toHandle(p);
+    const uint32_t gun = engine::weapon::held(owner);
+    if (!engine::weapon::isGun(gun)) { stopRapid(); return; }
+    weapons::rapidAmmo(p, gun);
+    if (ui::isOpen() || ui::textInputActive() || ui::editingLayout() || ui::capturingKey() ||
+        spooner::active() || CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
+        !game::nativeOk(0x389F90D37989AB34ull)) {
+        run.burst = {};
+        return;
+    }
+    const bool fired = PED::IS_PED_SHOOTING(p) != FALSE;
+    if (!run.burst.gun && !fired) return;
+    const bool seated = PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) != FALSE;
+    static const auto heavyGroup = util::joaat("GROUP_HEAVY");
+    const bool heavy = WEAPON::GET_WEAPONTYPE_GROUP(gun) == heavyGroup;
+    const int count = run.burst.rounds(gun, seated, triggerHeld(seated), fired, heavy, now);
+    if (!count) return;
+
+    // Share one camera sample across this frame. Start just ahead of the
+    // player on the crosshair ray, outside the body even in third person.
+    const Shot view = sightLine(at, true, false, false);
+    const Vector3 d = view.direction;
+    if (!sane(d) || !sane(view.eye)) return;
+    const float length2 = d.x*d.x + d.y*d.y + d.z*d.z;
+    if (length2 < .95f || length2 > 1.05f) return;
+    const float depth = (at.x-view.eye.x)*d.x + (at.y-view.eye.y)*d.y + (at.z-view.eye.z)*d.z;
+    const Vector3 start = step(view.eye, d, std::max(.15f, depth + .55f));
+    const Vector3 target = step(start, d, 600.f);
+    for (int i=0; i<count; ++i)
+        engine::weapon::fireBullet(toVec3(start), toVec3(target), heavy ? 100 : 25, gun, owner);
+}
+
 void shoot(Ped p, Vector3 at, double now) {
+    if (opt.rapid) rapidFire(p, at, now);
     // Match Mango's normal gun modes for sustained fire, but never miss a new rising edge.
     const bool firing = (opt.jets || opt.meteorGun) && PED::IS_PED_SHOOTING(p);
     if (firing && (!run.shooting || now >= run.nextShot)) {
@@ -290,6 +347,7 @@ void releaseRun() {
         PED::SET_PED_MOVE_RATE_OVERRIDE(run.owner, 1.f);
 }
 void suspend() {
+    stopRapid();
     parody::suspend();
     if (run.owner.valid() && runSpeed() > 1.f) releaseRun();
     clearPowers();
@@ -354,7 +412,7 @@ void tick(double now) {
     if (!sane(at)) { suspend(); return; }
     if (!planes.empty()) ageJets(now);
     if (!parody::tick(p, now)) shoot(p, at, now);
-    else run.shooting = false;
+    else { run.shooting = false; stopRapid(); }
     if (opt.shower) rain(at, now);
     if (opt.shower || opt.meteorGun || opt.form==2) meteors(at, now);
     powers(p, at, now);
@@ -412,6 +470,7 @@ int buildMenu() {
          run.shooting = false;
      })
      .toggle("Meteor Gun", &opt.meteorGun, "Call a strike on hits 10 to 200 m away.", [] { cancelRain(true); })
+     .toggle("Insanely Rapid Fire", &opt.rapid, "Hold fire for full auto. Infinite ammo, no reload.", stopRapid)
      .toggle("Quake Jump", &opt.quake, "Leap 12 m and send cars flying on landing.")
      .toggle("Rocket Run", &opt.sprint, "Run at up to four times normal speed.", [] {
          if (!opt.form && !opt.sprint) releaseRun();

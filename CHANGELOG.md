@@ -1,5 +1,15 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.25
+
+* Added **FUN → Insanely Rapid Fire**. Hold the trigger for full auto, unlimited ammo and no reload. Turning it off preserves your manual ammo settings. Extra rounds use the equipped gun with fixed damage and a lower fire rate for heavy weapons.
+* Extended **No Trackers** to Mango spawns including service and convoy vehicles. Mango checks for late trackers and skips them when restoring saved cars.
+* Fixed secondary weapons losing their saved attachments when switching back to the primary gun. Mango checks the parts again after holstering.
+* Added hairstyle previews and per-character choices. Improved tattoo selection and the checks that **Unlock All** performs before changing inventory.
+* Added background preparation of vehicle previews and materials from local game files. Reopening cached vehicles is faster.
+* Moved default settings into a separate template to preserve personal preferences during updates.
+* Added a lower-left **Mango Menu loaded** animation with sound as story mode starts. Automatic update notices stay on the F11 home screen.
+
 ## 1.1.0-beta.24
 
 * Fixed a case where **Equip** restored a saved gun without its attachments. Mango now separates fixed components from fitted accessories when saving and restoring a loadout.

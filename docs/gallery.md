@@ -2,11 +2,17 @@
 
 The viewer reads geometry on demand from the player's own build 1.0.2.1. It checks the archive sizes and signatures and reads only the indexed blocks for the current model. It assembles separate components at their attachment points, then renders a studio view with its own materials. It never writes game models to disk. The ZIP contains no game geometry or textures.
 
-The index covers 327 vehicles and 125 inventory entries. Of these inventory entries, 19 use a related model marked **Similar**. The interactive accessory mock-ups and fallback illustrations use **Concept**. Custom .m3d files take priority while browsing. The virtual paths `@studio` and `@game` are reserved.
+The index covers 327 vehicles and 125 inventory entries. Of these inventory entries, 19 use a related model marked **Similar**. The interactive accessory mock-ups and fallback illustrations use **Concept**. The supported game model takes priority over a custom .m3d while browsing. The virtual paths `@studio` and `@game` are reserved.
 
 When VODKA supplies a game executable or `--game-dir`, that path takes priority. Mango also checks `LARP_GAME_DIR`, `VODKA_GAME_DIR` and nearby directories of the plugin, launcher and working directory. It looks for the compatible pair of `levels.rpf` and `data.rpf` together. Unsupported installations keep the built-in illustrations and custom gallery support.
 
 After building from source, run `out\test\gallery-test.exe --installed` with `LARP_GAME_DIR` pointing to the game directory. The same test accepts `--installed --game-dir "D:\Games\Example"`. It reads every selection and checks four fresh overlay models at two angles without exporting meshes. The regular build checks a synthetic triangle and the complete index without requiring an installation.
+
+## First launch
+
+The standalone `MangoPreviewCache.exe` builds material pages from the player's local installation and renders each standard vehicle angle once. Mango checks that the helper matches the installed hook before starting it. Both files are checked in a staging directory and the index is promoted last. Existing compatible caches in the game's `Mango Menu/Cache` directory are reused. The new cache lives under `mods/MangoMenu/cache/previews-v2`.
+
+The first angle comes from the cache for 327 vehicles and 17 categories. Each image is verified before display. The menu still renders the model for changes to paint, position or scale. The surface maps apply to models with supported UVs. [First launch, manual preparation and opt-out](../INSTALL.md#vehicle-loading-and-local-previews).
 
 ## Create a preview
 

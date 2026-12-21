@@ -5,6 +5,7 @@ struct MaterialBook {
     static_assert(sizeof(Entry)==24);
     std::ifstream file;
     std::vector<Entry> index;
+    MaterialBook()=default;
     explicit MaterialBook(const fs::path& path):file(path,std::ios::binary){
         char magic[8]; uint64_t count=0;
         if(!file.read(magic,8) || memcmp(magic,"MMAT1021",8) ||
@@ -42,7 +43,13 @@ struct MaterialBook {
 };
 inline uint16_t bindFinish(std::vector<mango_scene::FinishMap>& maps,uint64_t key){
     if(!key || root().empty())return 0;
-    static thread_local MaterialBook book(root()/L"Mango Menu"/L"Cache"/L"finishes.mmt");
+    static thread_local unsigned version=~0u;
+    static thread_local MaterialBook book;
+    const unsigned active=previewGeneration.load(std::memory_order_acquire);
+    if(active!=version){
+        book=MaterialBook(previewDir(root())/L"finishes.mmt");
+        version=active;
+    }
     auto e=book.find(key);
     if(!e)return 0;
     size_t bytes=0;

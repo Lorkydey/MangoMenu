@@ -655,13 +655,12 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     }
     g_spawned.push_back(v);
     if (!setup.empty()) label = applySetup(v, key, setup, label);
-    // No trackers (0.9.2): many factory presets fit one, and so does every police preset. Taken off over the next
-    // frames (vtrackers::tick); a plain spawn may be put on a tracker-free preset, a police / captured version keeps its own.
-    if (vtrackers::enabled()) vtrackers::watch(v, !setup.empty(), label);
     // Car Hack queues a new spawn on the UI fiber so it starts without
     // the Key Cloner.
     if (vnokey::enabled()) vnokey::watch(v);
     if (then) then(v);  // Saved Vehicles: every part put back (waits frames: this is the worker)
+    // A selected kit or restore may fit its own tracker several frames after creation.
+    vtrackers::watch(v, !setup.empty() || bool(then), label);
     g_last = v;
     g_lastName = label;
 
@@ -910,10 +909,14 @@ void cycleVersion(int dir) {
     const int n = int(list.size());
     idx = idx < 0 ? (dir > 0 ? 0 : n - 1) : (idx + dir + n) % n;
     const uint32_t p = list[size_t(idx)];
-    auto finish=[v,p]{
+    auto finish=[v,p,name]{
         rememberPreset(v,p);
         for(int i=0;i<8 && game::exists(v);++i)WAIT(0);
-        if(game::exists(v) && presetOf(v)==p){vshop::forgetCar();vsaved::shopChanged(v);}
+        if(game::exists(v) && presetOf(v)==p){
+            if (game::spawnedByKerosene(v)) vtrackers::watch(v, true, name);
+            vshop::forgetCar();
+            vsaved::shopChanged(v);
+        }
     };
     if (vpresets::bodyless(p)) jobs::post("Applying a preset", [v,p,finish] {
         if(vpresets::applyKeepingBody(v,p))finish();
@@ -922,7 +925,6 @@ void cycleVersion(int dir) {
         rememberPreset(v,p);
         jobs::post("Checking vehicle preset",[v,p,finish]{if(game::exists(v) && presetOf(v)==p)finish();});
     }
-    if (vtrackers::enabled() && vtrackers::presetHasTracker(list[size_t(idx)])) vtrackers::watch(v, true, name);  // keep the look, lose the tracker
     g_versionText = util::fmt("%d of %d", idx + 1, n);
     util::log("presets: %s preset 0x%08X (%d of %d)", name.c_str(), list[size_t(idx)], idx + 1, n);
     util::notify(i18n::tr("%s: preset %s").c_str(), name.c_str(), g_versionText.c_str());

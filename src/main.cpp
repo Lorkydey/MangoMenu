@@ -222,12 +222,12 @@ void uiMain() {
     buildMenus();
     remember::snapshotDefaults();  // every module has loaded its own settings: what the rows hold now is their default
 
-    // One log line for the start (the notification says the same, so it isn't logged a second time).
+    // Keep diagnostics and the current binding in the log only.
     const uint32_t ver = getGameVersion();
     const std::string key = ui::keyName(ui::hotkey(ui::Hotkey::Menu));
     util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", MANGO_VERSION, ver, getHookVersion(),
               ui::layerName(), key.c_str());
-    util::toast("Mango Menu   •   %s to open", key.c_str());
+    ui::Startup welcome;
 
     bool recovered = false;
     double last = util::now();
@@ -302,6 +302,7 @@ void uiMain() {
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("visuals::draw", visuals::draw());
             PERF("speedometer::draw", speedometer::draw());
+            if(!welcome.done)welcome.tick(util::now());
             perf::frameEnd(now);
         }
         WAIT(0);

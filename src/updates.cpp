@@ -59,7 +59,8 @@ void tick(double now) {
         case releases::Status::Current: phase = State::UpToDate; break;
         case releases::Status::Newer:
             phase = State::Outdated;
-            if ((manual || startup) && latest != notified) {
+            // Automatic checks use the home row. A manual check may also toast.
+            if (manual && latest != notified) {
                 notified = latest;
                 util::notify("Mango %s available on GitHub", latest.c_str());
             }

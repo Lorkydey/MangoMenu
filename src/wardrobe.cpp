@@ -16,6 +16,7 @@
 // (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include "mango_unlocks.h"
+#include "mango_hair.h"
 
 #include <algorithm>
 #include <array>
@@ -69,12 +70,14 @@ struct Rec {
 };
 
 bool get(int inv, const uint64_t* guid, Rec* r) {
+    alignas(16) uint64_t id[4] = {guid[0], guid[1]};
     *r = Rec{};
-    return vh::invoke<BOOL>(kGetItem, inv, guid, r->b, FALSE) != FALSE;
+    return vh::invoke<BOOL>(kGetItem, inv, id, r->b, FALSE) != FALSE;
 }
 bool child(int inv, const uint64_t* guid, int i, Rec* r) {
+    alignas(16) uint64_t id[4] = {guid[0], guid[1]};
     *r = Rec{};
-    return vh::invoke<BOOL>(kGetChild, inv, guid, i, r->b) != FALSE;
+    return vh::invoke<BOOL>(kGetChild, inv, id, i, r->b) != FALSE;
 }
 }  // namespace
 
@@ -1271,9 +1274,14 @@ const std::vector<char>* versions(int key) {
         if (!metaped::canWear(nullptr)) return nullptr;
         v[key].assign(size_t(kItemCount), 0);
         int n = 0;
-        for (int i = 0; i < kItemCount; ++i) n += v[key][size_t(i)] = metaped::itemFits(kItems[i].id, key) == 1;
+        for (int i = 0; i < kItemCount; ++i) {
+            const auto& item = kItems[i];
+            // genderFits only consults this table for untagged pieces.
+            if (item.gender || !item.id || isBody(item.id) || (item.flags & kFlagNever)) continue;
+            n += v[key][size_t(i)] = metaped::itemFits(item.id, key) == 1;
+        }
         done[key] = true;
-        util::log("wardrobe: %d of %d catalog pieces have a version for body %d", n, kItemCount, key);
+        util::log("wardrobe: %d untagged pieces have a version for body %d", n, key);
     }
     return &v[key];
 }
@@ -2870,6 +2878,7 @@ void liveTick(double now) {
 }  // namespace
 
 #include "mango_unlocks.inc"
+#include "mango_hair.inc"
 #include "mango_outfits.inc"
 
 int buildMenu() {
@@ -2967,8 +2976,10 @@ int buildMenu() {
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         if (g_cat < 0 || g_cat >= kCatCount) return;
+        if (closet::tattooCategory(m)) return;
         reload();
         m.title = catTitle(g_cat, g_male == 1);
+        if (salon::menu(m)) return;
         m.action(util::fmt("Search in %s", i18n::tr(m.title).c_str()), "Filter by name or colour.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         const std::string f = util::lower(m.filter);
@@ -3132,6 +3143,7 @@ int buildMenu() {
 void tick(double now) {
     closet::tick();
     liveTick(now);
+    salon::tick(now);
     if (!g_keep || now < g_keepNext) return;
     g_keepNext = now + kKeepEvery;
     if (jobs::busy()) return;

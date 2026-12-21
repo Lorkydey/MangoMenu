@@ -9,6 +9,7 @@
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include "mango_credit.h"
+#include "mango_startup.h"
 #include "mango_models.h"
 #include "mango_catalog.h"
 #include <cstring>
@@ -1712,6 +1713,10 @@ int loadTexture(const std::string& rel) {
     }
     return -1;
 }
+int fruitTexture(){
+    static const int id=loadTexture("mangologo.png");
+    return id;
+}
 int g_logo = -2;
 float g_logoAspect = 1.f;
 int logoTex() {
@@ -2479,7 +2484,7 @@ void drawMenu(double frameTime) {
     hgrad(x, y, w, PY(2), acc, acc2);
     const int logo = settings.showLogo ? logoTex() : -1;
     if (logo >= 0) {
-        static int fruit = loadTexture("mangologo.png");
+        const int fruit = fruitTexture();
         float lh = std::min(th::BannerH * .84f, w * winAspect() / 4.65f);
         const float u = lh / winAspect();
         const float cx = x + w * .5f, cy = y + th::BannerH * .495f;
@@ -2816,6 +2821,77 @@ void hideFromCapture(bool on) {
     displayCaptureTick(util::now());
 }
 int captureState() { return g_capState; }
+
+// The front end can have a player ped too. A story shot needs the active
+// player's identity, a visible scene and a running simulation clock.
+bool Startup::gameplayReady(double now){
+    const auto ped=engine::world::player();
+    const bool playingKnown=game::nativeOk(0x93551A734004CA67ull);
+    if(!engine::entity::exists(ped) || engine::entity::isDead(ped) ||
+       STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || PLAYER::IS_PLAYER_TELEPORT_ACTIVE() ||
+       CAM::IS_SCREEN_FADED_OUT() || CAM::IS_SCREEN_FADING_IN() || CAM::IS_SCREEN_FADING_OUT() ||
+       (game::nativeOk(0x0430B50DC8065BD9ull) && !CAM::IS_SCREEN_FADED_IN()) ||
+       (playingKnown && !PLAYER::IS_PLAYER_PLAYING(game::player()))){
+        candidate={};
+        return false;
+    }
+    const bool scripted=!CAM::IS_GAMEPLAY_CAM_RENDERING() ||
+        CAM::IS_INTERPOLATING_FROM_SCRIPT_CAMS() || CAM::IS_INTERPOLATING_TO_SCRIPT_CAMS();
+    const bool cinematic=game::nativeOk(0xCE552407408387F8ull) && CAM::IS_CINEMATIC_CAM_RENDERING();
+    bool opening=false;
+    if(scripted || cinematic){
+        const auto who=playingKnown && game::nativeOk(0x6BB683FC651CCE47ull)
+            ? uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0)) : 0u;
+        opening=who==0x072B3FF4u || who==0xD058819Fu; // Jason or Lucia
+        if(scripted && !opening){candidate={};return false;}
+    }
+
+    // Pauses, timer resets and streaming stalls must not count as play time.
+    // Unsigned elapsed time also handles the 32-bit game clock wrapping.
+    const uint32_t ms=static_cast<uint32_t>(MISC::GET_GAME_TIMER());
+    if(ped!=candidate || opening!=openingShot || ms-lastMs>350 || now-lastAdvance>.4){
+        candidate=ped;
+        openingShot=opening;
+        readySince=lastAdvance=now;
+        firstMs=lastMs=ms;
+        return false;
+    }
+    if(ms==lastMs)return false;
+    lastMs=ms;
+    lastAdvance=now;
+    const uint32_t settleMs=openingShot ? 240u : 750u;
+    return ms-firstMs>=settleMs && now-readySince>=settleMs*.001;
+}
+
+// Opening the menu or recording in clean mode dismisses this instance.
+void Startup::tick(double now){
+    present(now,since>=0 || padReachesMenu());
+}
+void Startup::present(double now,bool visible){
+    if(done)return;
+    if(settings.cleanMode || isOpen() || (since>=0 && now-since>=mango_startup::duration)){
+        done=true;return;
+    }
+    if(!visible || DLC::GET_IS_LOADING_SCREEN_ACTIVE()){
+        candidate={};
+        if(since>=0)done=true;
+        return;
+    }
+    if(since<0 && !gameplayReady(now))return;
+    using Submit=void (*)(int,const char*,double,BOOL);
+    static const auto submit=reinterpret_cast<Submit>(
+        GetProcAddress(GetModuleHandleW(L"ViceHook.dll"),"mangoStartup"));
+    if(since<0){
+        since=now;
+        if(!submit){
+            util::toast("Mango Menu loaded");
+            done=true;return;
+        }
+    }
+    // Keep the anchor fixed for the full cue, including a camera handoff.
+    // If gameplay started without a shot, leave space for the minimap.
+    submit(fruitTexture(),"",since,!openingShot);
+}
 
 void releaseArmory(){benchPointer.end();bench={};}
 void tick(double now, float dt) {

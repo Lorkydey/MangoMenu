@@ -1,2 +1,8 @@
 101 RCDATA "hangar.png"
 102 RCDATA "widebody.png"
+#ifndef MANGO_PREVIEW_TOOL
+103 WAVE "startup.wav"
+#endif
+#ifdef MANGO_PREVIEW_DIGEST
+104 RCDATA "preview.sha256"
+#endif

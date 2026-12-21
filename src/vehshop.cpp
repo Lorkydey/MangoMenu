@@ -1015,6 +1015,11 @@ bool wheelItem(uint32_t item){
 
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool remember) {
     if (!game::exists(v)) return;
+    // Stock resets and batch installs can re-fit a factory tracker.
+    if (item && vtrackers::isTrackerPart(slot, item) && vtrackers::enabled() && game::spawnedByKerosene(v)) {
+        vtrackers::watch(v, true);
+        return;
+    }
     const int64_t cur = readSlot(v, slot);
     if (cur == int64_t(item) || item==kNoWheels || slot==kTireRemoval) return;
     if(wheel::required(slot)){

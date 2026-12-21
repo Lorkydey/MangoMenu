@@ -300,6 +300,18 @@ void pop();
 void open();
 void close();
 bool isOpen();
+struct Startup {
+    double since=-1;
+    bool done=false;
+    void tick(double now);
+    void present(double now,bool visible);
+private:
+    engine::Handle candidate{};
+    bool openingShot=false;
+    double readySince=0, lastAdvance=0;
+    uint32_t firstMs=0, lastMs=0;
+    bool gameplayReady(double now);
+};
 void releaseArmory();
 void editLayout();
 bool editingLayout();

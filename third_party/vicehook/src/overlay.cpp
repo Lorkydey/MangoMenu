@@ -52,10 +52,16 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 #define MANGO_ARCHIVE_VIEW
 #include "../../../src/mango_models.h"
 #include "../../../src/mango_vehicle_views.h"
+#include "../../../src/mango_startup.h"
+#include "../../../src/mango_settings_file.h"
 #include "../sdk/inc/main.h"
 
 #include <dwmapi.h>
+#include <mmsystem.h>
+#include <bcrypt.h>
 
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "dwrite.lib")
@@ -63,7 +69,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
 
-enum Kind { RECT_, TEXT_, IMAGE_ };
+enum Kind { RECT_, TEXT_, IMAGE_, MANGO_STARTUP_ };
 struct Item {
     Kind kind;
     float x, y, w, h;  // text: x, y, -, size
@@ -73,9 +79,10 @@ struct Item {
     std::shared_ptr<const mango_inspect::Sheet> workshop;
     std::shared_ptr<const mango_inspect::Motion> motion;
     mango_scene::OrbitFrame orbit;
+    double introStart=0; // QPC seconds. Only the overlay updates x (elapsed) on startup items.
     bool operator==(const Item& o) const {
         return kind == o.kind && x == o.x && y == o.y && w == o.w && h == o.h && rgba == o.rgba && align == o.align &&
-               str == o.str && orbit==o.orbit && (motion==o.motion || (motion && o.motion && *motion==*o.motion)) &&
+               str == o.str && introStart==o.introStart && orbit==o.orbit && (motion==o.motion || (motion && o.motion && *motion==*o.motion)) &&
                (workshop==o.workshop || (workshop && o.workshop && *workshop==*o.workshop));
     }
 };
@@ -429,6 +436,7 @@ D2D1_COLOR_F colour(uint32_t rgba) {
 // two-binary updates use the same scene without a loose asset or network I/O.
 #include "../../../src/mango_studio_plates.inc"
 #include "../../../src/mango_vehicle_warm.inc"
+#include "../../../src/mango_preview_cache.inc"
 
 ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::wstring& path, std::vector<mango_inspect::Point>& pins) {
     if (mango_scene::scenePath(path)) {
@@ -475,7 +483,17 @@ ID2D1Bitmap* decode(ID2D1RenderTarget* rt, IWICImagingFactory* wic, const std::w
     {
         const auto kind = mango_studio::classify(path);
         if (kind == mango_studio::Kind::Other) {
-            rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
+            // The fruit has very fine edges. Downsample once in premultiplied
+            // alpha before it moves, instead of point-sampling a 1.5 MP icon.
+            UINT w=0,h=0;
+            if(path.size()>=14 && !_wcsicmp(path.c_str()+path.size()-14,L"\\mangologo.png") &&
+               SUCCEEDED(conv->GetSize(&w,&h)) && w==1312 && h==1199){
+                Microsoft::WRL::ComPtr<IWICBitmapScaler> fruit;
+                if(SUCCEEDED(wic->CreateBitmapScaler(&fruit)) &&
+                   SUCCEEDED(fruit->Initialize(conv,192,175,WICBitmapInterpolationModeFant)))
+                    rt->CreateBitmapFromWicBitmap(fruit.Get(),nullptr,&bmp);
+            }
+            if(!bmp)rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
         } else {
             UINT w = 0, h = 0;
             // Gallery textures have a separate, bounded cache. Leave other
@@ -651,8 +669,11 @@ void dropOldLayouts() {
 
 // ---- Painting ---------------------------------------------------------------------------------------
 
+#include "../../../src/mango_startup_draw.inc"
+
 // Where an item can put pixels on a w x h picture (a pixel's padding for antialiasing); empty when it draws nothing.
 dirty::Box itemBox(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, const Item& it, int w, int h) {
+    if(it.kind==MANGO_STARTUP_)return intro::box(it,w,h);
     if(it.workshop)return {it.workshop->edge*w-2.f,h*.069f,float(w),h*.921f};
     if (it.kind == TEXT_) {
         float ox, oy;
@@ -677,6 +698,10 @@ dirty::Box itemBox(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory
 
 void drawItem(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, ID2D1SolidColorBrush* brush,
               const Item& it, int w, int h) {
+    if(it.kind==MANGO_STARTUP_){
+        intro::paint(rt,dw,wic,brush,it,w,h);
+        return;
+    }
     if (it.kind == IMAGE_) {
         if(it.motion){
             // The overlay owns a single replaceable surface, never a bitmap
@@ -802,13 +827,17 @@ DWORD WINAPI overlayThread(void*) {
     bool partialOk = true;                    // Windows takes part-window updates
     int drawFails = 0;
     WorkshopClock clock;
+    intro::Clock startup;
+    intro::Sound startupSound;
     VehicleStandby standby;
     vehicleStandby=&standby;
+    preview_cache::Job previewJob;
+    if(wic)previewJob.start();
     OverlayPerf ovPerf;
     vhLog("overlay: ready, covering the window in front (per-monitor DPI %s)", perMonitor ? "on" : "off");
 
     for (;;) {
-        WaitForSingleObject(g_wake,clock.delay());
+        WaitForSingleObject(g_wake,std::min(clock.delay(),startup.delay()));
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
         bool newList;
@@ -817,6 +846,10 @@ DWORD WINAPI overlayThread(void*) {
             newList = g_dirty;
             g_dirty = false;
             if (newList) items = g_published;
+        }
+        if(previewJob.poll()){
+            standby.select({});
+            newList=repaintAll=true;
         }
         if(newList)selectVehicleView(items);
         const ULONGLONG now = GetTickCount64();
@@ -833,7 +866,7 @@ DWORD WINAPI overlayThread(void*) {
         Why why = Why::NothingToDraw;
         HWND want = items.empty() ? nullptr : pickTarget(target, &why);
         if (!want) {
-            clock={};
+            clock={};startup={};
             if (shown) ShowWindow(overlay, SW_HIDE);
             shown = false;
             // Say why the menu can't be seen, once per reason and window in front. Another program being in front is
@@ -903,7 +936,8 @@ DWORD WINAPI overlayThread(void*) {
         // Repaint on a new list, on coming back into view, or when the window moved or resized.
         bool moved = org.x != lastOrg.x || org.y != lastOrg.y || w != dibW || h != dibH;
         lastOrg = org;
-        if(clock.advance(items,target,newList))newList=true;
+        const bool welcomeChanged=startup.advance(items,newList);
+        if(clock.advance(items,target,newList) || welcomeChanged)newList=true;
         if (!newList && shown && !moved && !repaintAll) {
             // Keep it above the game: a window made topmost after this one (a scaler's picture) would otherwise cover it.
             // Raised only then (0.3.4): raising it every half second moved it in the z-order for nothing.
@@ -1019,6 +1053,12 @@ DWORD WINAPI overlayThread(void*) {
             shown = true;
             lastWhy = Why::Ok;
         }
+        if (SUCCEEDED(drawn) && startupSound.take(startup)) {
+            // The resource stays in this module for the full asynchronous playback.
+            if (!PlaySoundW(MAKEINTRESOURCEW(103), reinterpret_cast<HMODULE>(&__ImageBase),
+                            SND_RESOURCE | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP))
+                vhLog("overlay: startup sound unavailable");
+        }
         // One line each time it lands somewhere new (another window, a move, a resize), 20 at most.
         if ((target != placedOn || org.x != placedAt.x || org.y != placedAt.y || w != placedW || h != placedH) &&
             placedLogs++ < 20)
@@ -1098,8 +1138,8 @@ VH_API int createTexture(const char* utf8Path) {
         vhLog("createTexture: no file %s", utf8Path);
         return -1;
     }
-    const bool firstView=prefix==L"0#" && mango_models::gameView(p) && mango_views::local().match(p,0);
     std::lock_guard<std::mutex> lock(g_texLock);
+    const bool firstView=prefix==L"0#" && mango_models::gameView(p) && mango_views::local().match(p,0);
     g_textures.push_back({prefix+p});
     g_textures.back().firstView=firstView;
     return static_cast<int>(g_textures.size() - 1);
@@ -1111,6 +1151,15 @@ VH_API BOOL mangoViewReady(int id){
     std::lock_guard<std::mutex> lock(g_texLock);
     return id>=0 && size_t(id)<g_textures.size() &&
         (g_textures[id].firstView || g_textures[id].bitmap!=nullptr);
+}
+
+// Keep the menu command stable across game ticks. Movement is sampled by
+// the overlay even while the game is loading or running below display rate.
+VH_API void mangoStartup(int fruit,const char* key,double started,BOOL raised){
+    if(!std::isfinite(started) || !key || strnlen(key,64)>=64)return;
+    Item msg{MANGO_STARTUP_,0,raised?.768f:.919f,0,0,0,fruit,{}};
+    msg.introStart=started;
+    g_building.push_back(std::move(msg));
 }
 
 VH_API void drawImage(int texture, float x, float y, float w, float h, float opacity) {

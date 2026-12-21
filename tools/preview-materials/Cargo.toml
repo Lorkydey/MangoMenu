@@ -1,0 +1,20 @@
+[package]
+name = "mango-preview-materials"
+version = "1.0.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+description = "Local material preparation for the standalone Mango preview cache builder"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+sixng-core = { git = "https://github.com/holdmysocks/SixNG.git", rev = "e78164c64b51d4f181111f82b998549ff60f6aae", default-features = false }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+rayon = "1.12"
+regex = "1.13"
+
+[profile.release]
+opt-level = 3
+debug = false

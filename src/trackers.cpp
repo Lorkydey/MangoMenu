@@ -7,15 +7,9 @@
 // model's presets at random, and Police & Service rows apply a police preset, so many spawns were tracked.
 // research/vehicles/tracker_presets.py lists them (tracker_presets.inc).
 //
-// What Kerosene does with every vehicle it makes (and Vehicle Modifications > Remove Tracker with the one you're in):
-//   1. look: the tracker slot through the game's own part reader (vmods), and the car's mod items (vpresets);
-//   2. take it off with the game's own remove-part native, as the game's scripts do (Pay 'n' Spray):
-//      0xBAF45734DD937C4E (vehicle, item) with each tracker item and the slot name "tracker";
-//   3. look again. Still tracked, or no way to tell and its kit has tracked presets: a plain spawn is put on one of
-//      its model's tracker-free presets (_APPLY_VEHICLE_PRESET_BY_HASH, checked in game for the police versions),
-//      then 2 again. A police / captured version keeps its preset (that's the version you asked for): 2 only;
-//   4. look again 1.5 s and 5 s later, in case the game fitted it late; tracked again: back to 2.
-// Nothing here waits: one step per frame at most, on the UI fiber (vehicles::tick).
+// All menu spawns queue a check. Only a confirmed, persistent tracker on a plain spawn
+// can trigger a preset change. Saved, service and manually selected kits keep their look.
+// Work runs on the UI fiber with a bounded number of reads per frame.
 #include "kerosene.h"
 
 #include <algorithm>
@@ -37,17 +31,20 @@ bool cleanPreset(uint32_t p) { return inSorted(std::begin(kCleanPresets), std::e
 
 struct Job {
     Vehicle v;
-    bool fixed = false;     // a police / captured version: never change its preset
+    bool fixed = false;     // preserve a selected kit or an already clean spawn
     bool loud = false;      // say how it went (Vehicle Modifications > Remove Tracker)
     std::string label;
-    int step = 0;           // 0 look, 1 look after taking it off, 2 late look
-    double at = 0;          // when the next step runs
-    int removes = 0, swaps = 0, late = 0;
-    bool sawInItems = false;  // the tracker showed in the car's mod items: gone from them after a removal counts as off
-    bool told = false;        // loud: said once
+    double at = 0;
+    int removes = 0, swaps = 0, late = 0, unreadable = 0;
+    uint32_t lastConfirmed = 0;
+    bool told = false;
 };
 std::vector<Job> g_jobs;
 bool g_on = true;
+// Stop polling the same refused tracker for removal while the player stays in
+// this car. An explicit request, another kit or a confirmed clean read rearms it.
+struct Refusal { Vehicle ride{}; uint32_t item = 0; };
+Refusal g_refused;
 
 std::string nameOf(const Vehicle& v) {  // the model name (joaat'd for kModelClean)
     const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
@@ -58,9 +55,8 @@ std::string prettyOf(const Vehicle& v) {
     return m ? models::vehicleName(*m) : i18n::tr("this vehicle");
 }
 
-void removeAll(const Vehicle& v, uint32_t seen) {
+void removeAll(const Vehicle& v) {
     if (!game::exists(v) || !game::nativeOk(kRemovePart)) return;
-    if (seen && !isTrackerItem(seen) && seen != kSlot) vh::invoke<void>(kRemovePart, v, uint64_t(seen));  // what the slot held
     for (uint32_t item : kItems) vh::invoke<void>(kRemovePart, v, uint64_t(item));
     vh::invoke<void>(kRemovePart, v, uint64_t(kSlot));
 }
@@ -87,108 +83,120 @@ void finish(const Job& j, const char* how) {
 }
 }  // namespace
 
+bool isTrackerPart(uint32_t slot, uint32_t item) {
+    return slot == kSlot || item == kSlot || isTrackerItem(item);
+}
+
 Look look(const Vehicle& v) {
-    Look r;
-    if (!game::exists(v)) return r;
+    if (!game::exists(v)) return {};
+    // Empty and unavailable are different. The game may also return the slot
+    // itself or UINT32_MAX while the vehicle is streaming in.
+    const int64_t item = vshop::readSlot(v, kSlot);
+    if (item > 0 && isTrackerItem(uint32_t(item))) return {true, false, uint32_t(item)};
+    for (uint32_t h : vpresets::items(v))
+        if (isTrackerItem(h)) return {true, true, h};
+    // Some fitted parts are visible only through the mod component.
     vmods::Info info;
-    uint32_t item = 0;
-    if (vmods::inspect(v, &info) && vmods::slot(info, kSlot, &item) && item != kSlot) {
-        r.known = true;
-        r.item = item;
-    }
-    if (!r.item)
-        for (uint32_t i : vpresets::items(v))
-            if (isTrackerItem(i)) { r.known = true; r.item = i; r.fromItems = true; break; }
-    return r;
+    std::vector<vmods::Part> fitted;
+    if (vmods::inspect(v, &info) && vmods::parts(info, &fitted))
+        for (const auto& p : fitted)
+            if (isTrackerItem(p.hash)) return {true, true, p.hash};
+    return {item == 0, false, 0};
 }
 
 void watch(const Vehicle& v, bool fixedVersion, const std::string& label, bool loud) {
-    if (!game::exists(v) || (!g_on && !loud)) return;
-    g_jobs.erase(std::remove_if(g_jobs.begin(), g_jobs.end(), [&](const Job& j) { return j.v == v; }), g_jobs.end());
+    if ((!loud && (!g_on || !game::spawnedByKerosene(v))) || !game::exists(v)) return;
+    if (v == g_refused.ride) g_refused = {};
+    auto old = std::find_if(g_jobs.begin(), g_jobs.end(), [&](const Job& j) { return j.v == v; });
     Job j;
     j.v = v;
     j.fixed = fixedVersion;
     j.loud = loud;
     j.label = label.empty() ? prettyOf(v) : label;
-    j.at = util::now() + (loud ? 0.0 : 0.1);  // a new car's parts are set up in its first frames
-    g_jobs.push_back(j);
+    j.at = util::now() + (loud ? 0.0 : 0.1);
+    if (old == g_jobs.end()) g_jobs.push_back(j);
+    else *old = j;
 }
 
 bool& enabled() { return g_on; }
 
+namespace {
+// Return true when this job can retire. A failed read never confirms a removal.
+bool check(Job& j, double now) {
+    const Look l = look(j.v);
+    if (!l.known) {
+        j.lastConfirmed = 0;
+        constexpr double retry[] = {0.25, 0.75, 1.5, 3.0, 6.0};
+        // Give the kit time to load. On builds with no working reader, only
+        // try tracker IDs, never a preset swap or an arbitrary part ID.
+        if (j.unreadable == 2 && !j.removes && (j.loud || kitMayTrack(j.v))) {
+            removeAll(j.v);
+            ++j.removes;
+        }
+        if (j.unreadable < int(std::size(retry))) {
+            j.at = now + retry[j.unreadable++];
+            return false;
+        }
+        if (j.loud && !j.told) util::notify("Could not verify the tracker on %s", j.label.c_str());
+        return true;
+    }
+    j.unreadable = 0;
+    if (!l.item) {
+        j.fixed = true;  // late checks may restart, but preset fallback stays disabled
+        j.lastConfirmed = 0;
+        if (j.loud && !j.told)
+            util::notify(j.removes ? "Tracker removed from %s" : "%s has no tracker", j.label.c_str());
+        j.told = true;
+        constexpr double late[] = {1.5, 3.5, 7.0};
+        if (j.late >= int(std::size(late))) return true;
+        j.at = now + late[j.late++];
+        return false;
+    }
+    if (j.removes >= 4) {
+        if (g_on && game::vehicle() == j.v) g_refused = {j.v, l.item};
+        finish(j, "tracker still fitted after four attempts");
+        if (j.loud) util::notify("Couldn't remove the tracker from %s (the game refused)", j.label.c_str());
+        return true;
+    }
+    // Only fall back when a confirmed tracker survived consecutive reads,
+    // never on re-fit after a clean check or when the player chose a kit.
+    if (!j.fixed && !j.swaps && j.lastConfirmed == l.item) {
+        const uint32_t p = cleanFor(j.v, uint32_t(j.v.a ^ (j.v.a >> 32)));
+        ++j.swaps;
+        if (p && vpresets::apply(j.v, p)) finish(j, "applied a tracker-free preset");
+    }
+    j.lastConfirmed = l.item;
+    removeAll(j.v);
+    ++j.removes;
+    j.late = 0;
+    j.at = now + (j.removes == 1 ? 0.25 : 0.5);
+    return false;
+}
+}  // namespace
+
 void tick(double now) {
+    // Re-check the player's Mango car on entry or if streaming re-fits a tracker.
+    // Avoid repeatedly scanning the whole fleet or queuing duplicate checks.
+    static double nextRide = 0;
+    if (!g_on) g_refused = {};
+    if (g_on && now >= nextRide) {
+        nextRide = now + 2.0;
+        const Vehicle v = game::vehicle();
+        if (v != g_refused.ride) g_refused = {};
+        if (v.valid() && game::spawnedByKerosene(v) &&
+            std::none_of(g_jobs.begin(), g_jobs.end(), [&](const Job& j) { return j.v == v; })) {
+            const Look l = look(v);
+            if (l.known && !l.item) g_refused = {};
+            if (l.item && l.item != g_refused.item) watch(v, true);
+        }
+    }
+    int budget = 2;
     for (size_t i = 0; i < g_jobs.size();) {
         Job& j = g_jobs[i];
-        bool done = !game::exists(j.v);
-        if (!done && now >= j.at) {
-            Look l = look(j.v);
-            if (l.fromItems) j.sawInItems = true;
-            // Seen in its mod items before, and not there now after a removal: off (the slot reader may not work here).
-            if (!l.known && j.sawInItems && j.step != 0) l.known = true;
-            const bool tracked = l.item != 0;
-            if (j.step == 0 || j.step == 2) {  // a look before anything was done, or a late look
-                if (l.known && !tracked) {
-                    if (j.step == 0 && j.loud && !j.told) util::notify("%s has no tracker", j.label.c_str());
-                    j.told = true;
-                    if (j.late < 2) {
-                        j.at = now + (j.late++ ? 3.5 : 1.5);
-                        j.step = 2;
-                    } else {
-                        finish(j, j.removes ? "tracker off, still off 5 s later" : "no tracker");
-                        done = true;
-                    }
-                } else if (!l.known && j.step == 0 && !j.loud && !kitMayTrack(j.v)) {
-                    // The slot can't be read, and no preset of its kit has a tracker: nothing to take off.
-                    finish(j, "no preset of its kit has a tracker");
-                    done = true;
-                } else if (j.removes >= 4) {
-                    finish(j, util::fmt("the game keeps putting tracker 0x%08X back", l.item).c_str());
-                    done = true;
-                } else {
-                    if (tracked) util::log("trackers: %s: tracker 0x%08X fitted%s", j.label.c_str(), l.item, j.step == 2 ? " again" : "");
-                    removeAll(j.v, l.item);
-                    ++j.removes;
-                    j.step = 1;
-                    j.at = now + 0.25;
-                }
-            } else {  // step 1: after a removal (and maybe a preset change)
-                if (l.known && !tracked) {
-                    if (j.loud && !j.told) util::notify(j.swaps ? "Tracker removed from %s (now on a tracker-free preset)" : "Tracker removed from %s", j.label.c_str());
-                    j.told = true;
-                    util::log("trackers: %s: tracker off%s", j.label.c_str(), j.swaps ? " (tracker-free preset)" : "");
-                    j.step = 2;   // late looks at +1.5 s and +5 s
-                    j.late = 1;
-                    j.at = now + 1.5;
-                } else if (!j.fixed && j.swaps == 0 && (tracked || kitMayTrack(j.v))) {
-                    // Still on, or no way to tell on a kit that has tracked presets: a tracker-free preset of its model.
-                    const uint32_t p = cleanFor(j.v, uint32_t(j.v.a ^ (j.v.a >> 32)));
-                    ++j.swaps;
-                    if (p && vpresets::apply(j.v, p)) {
-                        util::log("trackers: %s: %s, tracker-free preset 0x%08X put on", j.label.c_str(),
-                                  tracked ? "the remove call left it on" : "the slot can't be read here", p);
-                        removeAll(j.v, 0);
-                        j.at = now + 0.25;
-                    } else {
-                        util::log("trackers: %s: every preset of %s has a tracker; only the remove call is left", j.label.c_str(), nameOf(j.v).c_str());
-                        j.at = now;  // look again next frame
-                    }
-                } else if (tracked && j.removes < 3) {
-                    removeAll(j.v, l.item);
-                    ++j.removes;
-                    j.at = now + 0.5;
-                } else {
-                    if (tracked) {
-                        finish(j, util::fmt("tracker 0x%08X stays on after %d tries%s", l.item, j.removes,
-                                            isTrackerItem(l.item) ? "" : " (not a known tracker item: the slot reader may be off)").c_str());
-                        if (isTrackerItem(l.item) || j.loud) util::notify("Couldn't remove the tracker from %s (the game refused)", j.label.c_str());
-                    } else {
-                        finish(j, j.swaps ? "on a tracker-free preset (the slot can't be read to confirm)"
-                                          : "remove call made (the slot can't be read to confirm)");
-                        if (j.loud) util::notify("Remove Tracker done on %s (this game build can't confirm it)", j.label.c_str());
-                    }
-                    done = true;
-                }
-            }
+        bool done = !g_on && !j.loud;
+        if (!done && now >= j.at && budget > 0) {
+            --budget;
+            done = !game::exists(j.v) || (!j.loud && !game::spawnedByKerosene(j.v)) || check(j, now);
         }
         if (done) g_jobs.erase(g_jobs.begin() + long(i));
         else ++i;

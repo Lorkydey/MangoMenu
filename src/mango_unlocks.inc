@@ -3,7 +3,11 @@
 namespace closet {
 enum Group { Clothing, Accessories, Tattoos, Beauty, Count };
 const char* const names[]={"Clothing","Accessories","Tattoos","Hair & Beauty"};
-int page=-1,rewards=-1,groups[Count]{},scope=0,mode=0,tattooCat=-1;
+int page=-1,rewards=-1,groups[Count]{},scope=0,mode=0,tattooCat=-1,hairCat=-1;
+bool editingStyle(){
+    return ui::isOpen() && (ui::currentMenu()==rewards ||
+        (ui::currentMenu()==g_catMenu && (g_cat==tattooCat || g_cat==hairCat)));
+}
 int flags[2]{};
 constexpr int all=(1<<Count)-1;
 const char* key(int male){return male?"jason":"lucia";}
@@ -59,24 +63,29 @@ int maskFor(int selection){
     return selection>=1 && selection<=Count?1<<(selection-1):all;
 }
 bool includeGuns(int selection){return !selection || selection==weaponsOnly;}
+bool ready(){
+    return !DLC::GET_IS_LOADING_SCREEN_ACTIVE() && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() &&
+           !PLAYER::IS_PLAYER_TELEPORT_ACTIVE();
+}
+uint32_t storageLimit(bool guns){return guns?512u:8192u;}
 struct Owner {
     Ped ped{};
     uint64_t model=0;
     int male=-1,inv=-1;
     alignas(16) Guid guid{},character{},locker{};
     bool active()const{
-        if(male<0 || !game::exists(ped) || game::me()!=ped || game::basePed()!=ped ||
+        if(male<0 || !ready() || game::me()!=ped || !game::exists(ped) || ENTITY::IS_ENTITY_DEAD(ped) || game::basePed()!=ped ||
            game::modelOf(ped)!=model || inventoryOf(ped)!=inv)return false;
         auto pc=PERSCHAR::VI_GET_PERSISTENT_CHARACTER(male?kJason:kLucia);
-        return PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc)==ped;
+        return pc.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc)==ped;
     }
     const Guid& container(bool guns)const{return guns?locker:guid;}
     bool check(bool guns,Rec& root)const{
         const auto& id=container(guns);
         return active() && id!=Guid{} && get(inv,id.data(),&root) &&
                root.item()==(guns?lockerItem:kWardrobeItem) && recordId(root)==id &&
-               recordId(root,0x14)==character && root.kids()<=8192 &&
-               (!guns || root.slot()==lockerSlot);
+               recordId(root,0x14)==character && root.kids()<=storageLimit(guns) &&
+               root.slot()==(guns?lockerSlot:kWardrobeSlot);
     }
     bool same(const Owner& o)const{
         return o.ped==ped && o.model==model && o.male==male && o.inv==inv &&
@@ -133,10 +142,11 @@ int studio=-1,lockerPage=-1;
 bool scan(Scan& s,int selection){
     auto& o=s.owner;
     o.ped=game::me();
-    if(getGameVersion()!=KEROSENE_GAME_BUILD || !game::exists(o.ped) || o.ped!=game::basePed())return false;
+    if(getGameVersion()!=KEROSENE_GAME_BUILD || !ready() || !game::exists(o.ped) ||
+       ENTITY::IS_ENTITY_DEAD(o.ped) || o.ped!=game::basePed())return false;
     for(int sex:{1,0}){
         auto pc=PERSCHAR::VI_GET_PERSISTENT_CHARACTER(sex?kJason:kLucia);
-        if(PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc)==o.ped){o.male=sex;break;}
+        if(pc.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc)==o.ped){o.male=sex;break;}
     }
     if(o.male<0)return false;
     o.model=game::modelOf(o.ped);
@@ -156,7 +166,7 @@ bool scan(Scan& s,int selection){
     auto body=metaped::bodyGender(o.ped);
     const int mask=maskFor(selection);
     std::set<uint32_t> seen;
-    std::vector<uint32_t> priority,ink;
+    std::vector<uint32_t> priority,ink,hair;
     for(const auto& item:kItems){
         if(!wearable(item) || !genderFits(item,o.male==1,body) || !seen.insert(item.id).second)continue;
         int g=group(item.cat);
@@ -167,8 +177,10 @@ bool scan(Scan& s,int selection){
         if(!(flags[o.male]&(1<<g)))++s.missing;
         // Never submit a story-only piece or an unverified body variant.
         if(!(item.flags&kFlagStory) && (item.gender || (body>=0 && versions(body))))
-            (challenge(item)?priority:g==Tattoos?ink:s.candidates).push_back(item.id);
+            (challenge(item)?priority:item.cat==hairCat?hair:g==Tattoos?ink:s.candidates).push_back(item.id);
     }
+    // Both salon categories should run before the thousands of ordinary clothes.
+    priority.insert(priority.end(),hair.begin(),hair.end());
     priority.insert(priority.end(),ink.begin(),ink.end());
     priority.insert(priority.end(),s.candidates.begin(),s.candidates.end());
     s.candidates.swap(priority);
@@ -195,10 +207,14 @@ bool audit(Queue& q,bool guns){
         if(!o.check(guns,root))return false;
         std::set<uint32_t> seen;
         for(uint32_t i=0;i<root.kids();++i){
-            if(i && !(i%128)){WAIT(0);if(!o.active())return false;}
+            if(i && !(i%128)){
+                WAIT(0);
+                Rec current;
+                if(!o.check(guns,current) || current.kids()!=root.kids())return false;
+            }
             Rec r;
             if(!child(o.inv,o.container(guns).data(),int(i),&r) ||
-               recordId(r,0x14)!=o.container(guns))return false;
+               recordId(r)==Guid{} || recordId(r,0x14)!=o.container(guns))return false;
             seen.insert(r.item());
         }
         Rec after;
@@ -213,9 +229,9 @@ bool audit(Queue& q,bool guns){
 bool arrived(bool guns,uint32_t id,uint32_t slot){
     const auto& o=order.owner;
     const auto& parent=o.container(guns);
-    alignas(16) uint64_t guid[4]{};
+    alignas(16) uint64_t guid[4]{},owner[4]{parent[0],parent[1]};
     Rec row;
-    return vh::invoke<BOOL>(kGuidFromItem,o.inv,parent.data(),id,slot,guid) &&
+    return vh::invoke<BOOL>(kGuidFromItem,o.inv,owner,id,slot,guid) &&
         (guid[0]|guid[1]) && get(o.inv,guid,&row) && row.item()==id && row.slot()==slot &&
         recordId(row)==Guid{guid[0],guid[1]} && recordId(row,0x14)==parent;
 }
@@ -233,68 +249,93 @@ void block(){
     const auto& o=order.owner;
     if(!o.active())return stop("Character changed");
     if(order.cancel || order.cursor()==order.total())return finish();
-    bool guns=!order.weapons.done();
+    const bool guns=!order.weapons.done();
     auto& q=guns?order.weapons:order.clothing;
-    Rec root;
-    if(!o.check(guns,root))return stop("Storage changed");
-    if(root.kids()!=q.children && !audit(q,guns))return stop("Readback unavailable");
-    if(order.cancel)return finish();
-    auto ids=q.next();
-    if(ids.empty()){q.advance();return;}
-    if(q.children+ids.size()>8192)return stop("Storage limit");
-    uint32_t slots[Queue::batch]{};
-    int result=1;
-    // Only "inventory not ready" is safe to retry. Never resubmit a
-    // transaction just because its changes have not appeared yet.
-    for(int attempt=0;attempt<12 && result==1;++attempt){
-        if(attempt)WAIT(100);
+    const char* where=guns?"locker":"wardrobe";
+    // Let the menu finish processing the click. Re-read the destination
+    // before its first write in case anything changed while browsing.
+    if(!q.cursor){
+        WAIT(0);
         if(order.cancel)return finish();
-        if(!o.check(guns,root) || root.kids()!=q.children)return stop("Storage changed");
-        result=wallet::addItemsTo(o.ped,o.container(guns).data(),ids.data(),int(ids.size()),slots);
+        if(!audit(q,guns))return stop("Storage changed");
     }
-    if(result!=0 && result!=3){
-        util::log("Unlock All: transaction for %s returned %d",guns?"locker":"wardrobe",result);
-        return stop(result==1?"Inventory busy":"Transactions unavailable");
-    }
-    q.advance();
-    size_t expected=0;
-    for(size_t i=0;i<ids.size();++i)if(slots[i])++expected;
-    order.rejected+=ids.size()-expected;
-    if(!expected && q.cursor<=Queue::batch)
-        util::log("Unlock All: no eligible %s slots for first batch (%zu items, status %d)",
-                  guns?"locker":"wardrobe",ids.size(),result);
-    if(expected){
-        // Confirm only the requested item in its actual slot. No repeated
-        // full wardrobe scan on the fast path (several thousand pieces).
-        size_t found=0;
+    // A block limits worker time only. Each add has its own game request
+    // and is read back before another can be submitted, even in this job.
+    for(size_t n=0;n<Queue::batch && !q.done();++n){
+        if(order.cancel)return finish();
+        Rec root;
+        if(!o.check(guns,root))return stop("Storage changed");
+        if(root.kids()!=q.children && !audit(q,guns))return stop("Readback unavailable");
+        if(order.cancel)return finish();
+        const uint32_t item=q.pending[q.cursor];
+        if(q.owned.count(item)){q.advance(1);continue;}
+        if(q.children>=storageLimit(guns))return stop("Storage limit");
+        if(!q.cursor || !(q.cursor%128))
+            util::log("Unlock All: %s %zu/%zu, item %08X",where,q.cursor+1,q.pending.size(),item);
+        uint32_t slot=0;
+        int result=1;
+        for(int attempt=0;attempt<12 && result==1;++attempt){
+            if(attempt)WAIT(100);
+            if(order.cancel)return finish();
+            if(!o.check(guns,root) || root.kids()!=q.children)return stop("Storage changed");
+            result=wallet::addStorageItem(o.ped,o.inv,o.container(guns).data(),item,&slot);
+        }
+        if(result==3){
+            ++order.rejected;
+            q.advance(1);
+            continue;
+        }
+        if(result || !slot){
+            util::log("Unlock All: %s item %08X returned %d, slot %08X",where,item,result,slot);
+            return stop(result==1?"Inventory busy":"Transactions unavailable");
+        }
+        q.advance(1);
+        bool confirmed=false;
         for(int pass=0;pass<14;++pass){
             WAIT(pass<3?0:100);
             if(!o.check(guns,root))return stop("Storage changed");
-            for(size_t i=0;i<ids.size();++i)if(slots[i] && arrived(guns,ids[i],slots[i])){
-                slots[i]=0;
-                if(q.owned.insert(ids[i]).second){++q.confirmed;++found;}
+            if(root.kids()==q.children+1 && arrived(guns,item,slot)){
+                q.children=root.kids();
+                if(q.owned.insert(item).second)++q.confirmed;
+                confirmed=true;
+                break;
             }
-            if(found==expected || root.kids()>=q.children+expected || order.cancel)break;
+            if(order.cancel || root.kids()>q.children+1)break;
         }
-        if(found==expected && root.kids()==q.children+expected)q.children=root.kids();
-        else if(!audit(q,guns))return stop("Readback unavailable");
+        if(!confirmed){
+            if(!audit(q,guns))return stop("Readback unavailable");
+            if(!q.owned.count(item)){
+                util::log("Unlock All: no confirmation for %s item %08X, slot %08X",where,item,slot);
+                return stop(order.cancel?"Stopped":"Not confirmed. Refresh storage.");
+            }
+        }
+        // Opening the tattoo browser may have happened during WAIT.
+        if(editingStyle())break;
     }
     if(order.cancel || order.cursor()==order.total())return finish();
 }
+
 void tick(){
     if(!order.running || jobs::busy())return;
-    if(!order.cancel && ui::isOpen() && ui::currentMenu()==rewards)return;
+    if(!order.cancel && editingStyle())return;
     if(order.cancel && !order.cursor())return stop("Stopped");
     if(!jobs::post("Adding inventory items",block))stop("Worker unavailable");
 }
-void start(Owner expected,int selected,int delivery,bool fromLocker=false){
-    if(order.running || (!fromLocker && (scope!=selected || mode!=delivery)) || !expected.active())
+void start(std::shared_ptr<const Scan> snapshot,int selected,int delivery,bool fromLocker=false){
+    if(order.running)return;
+    const auto& s=*snapshot;
+    if((!fromLocker && (scope!=selected || mode!=delivery)) || !s.owner.active())
         return util::notify("Refresh your character first");
     if(!delivery && jobs::busy())return util::notify("Wait for the current job");
-    Scan s;
-    if(!scan(s,selected) || !expected.same(s.owner))
+    // Keep the catalogue displayed on the page. A second full scan here
+    // stalls the input thread and can pick up a different character.
+    Rec root;
+    if(!s.owner.check(false,root) || root.kids()!=s.wardrobeSize ||
+       (!delivery && includeGuns(selected) && s.hasLocker() &&
+        (!s.owner.check(true,root) || root.kids()!=s.lockerSize)))
         return util::notify("Storage changed. Reopen Unlock All.");
     auto male=s.owner.male;
+    util::log("Unlock All %s: requested scope %d mode %d",key(male),selected,delivery);
     const int mask=maskFor(selected);
     if(mask && (flags[male]&mask)!=mask){
         const bool ok=writeFlags(male,flags[male]|mask);
@@ -320,45 +361,7 @@ void cancel(){
 std::string status(){
     return order.running?util::fmt("%zu / %zu",order.cursor(),order.total()):"";
 }
-// Read the active ped's live pieces separately from the shop award record.
-// Browsing pauses the grant queue between batches so an outfit cannot race it.
-void rewardList(ui::Menu& m){
-    g_who=0;
-    if(!reload() || persPed()!=game::me() || game::basePed()!=game::me()){
-        m.info("Unavailable","Switch to your active story character.");return;
-    }
-    m.action("Search","Find a tattoo.",[]{search(rewards);});
-    if(!m.filter.empty())m.action("Clear Search","Show all.",[]{ui::get(rewards).filter.clear();ui::refresh();});
-    const auto filter=util::lower(m.filter);
-    const auto live=storyLivePieces();
-    const auto p=game::me();
-    const auto model=game::modelOf(p);
-    for(auto& c:kItems){
-        if(!challenge(c) || !genderFits(c,g_male==1,g_storyKey))continue;
-        auto id=c.id;
-        const auto text=label(c);
-        if(!filter.empty() && util::lower(text).find(filter)==std::string::npos)continue;
-        auto it=std::find_if(live.begin(),live.end(),[id](auto q){return q.first==id;});
-        const auto o=owned(id);
-        if(it!=live.end()){
-            m.action(text,"Remove this tattoo.",[=,cat=it->second]{
-                if(p==game::me() && p==persPed() && model==game::modelOf(p))storyLiveOff(id,cat,text);
-            }).val([]{return "Wearing";});
-        }else if(o && o->worn)m.info(text,"Already equipped.",[]{return "Wearing";});
-        else if(local(c)){
-            m.action(text,"Wear on this character. Shop challenges stay unchanged.",[=]{
-                if(jobs::busy())return util::notify("Wait for this batch to finish");
-                jobs::post("Applying tattoo",[=]{
-                    if(game::me()!=p || !alive(p) || game::modelOf(p)!=model || !reload() ||
-                       persPed()!=p || !catalog(id) || !local(*catalog(id)))return util::notify("Character changed");
-                    if(!wearOnPed(p,whoLabel(),id,text))return;
-                    ui::refresh();
-                });
-            }).val([stored=bool(o)]{return stored?"Owned":"Wear";});
-        }else if(o)m.action(text,"Equip this tattoo.",[=]{if(p==game::me() && persPed()==p)setPiece(id,text,true);}).val([]{return "Owned";});
-        else m.info(text,"Enable Unlock All for tattoos first.",[]{return "Locked";});
-    }
-}
+#include "mango_tattoos.inc"
 void rewardLink(ui::Menu& m,int male){
     if(male<0 || male>1 || !(flags[male]&(1<<Tattoos)))return;
     m.link("Reward Tattoos",rewards,"Wear challenge tattoos here. Shop requirements stay unchanged.",[]{
@@ -372,6 +375,7 @@ void groupsMenu(ui::Menu& m,const Scan& s){
             if(i==Tattoos){g_cat=tattooCat;ui::get(g_catMenu).filter.clear();}
         }).val([own=s.native[i],n=s.total[i]]{return util::fmt("%d / %d",own,n);});
     }
+    hairLink(m,s.owner.male);
 }
 void progressRows(ui::Menu& m){
     m.info("Requests","Items processed in this run.",status);
@@ -399,7 +403,8 @@ void receipt(ui::Menu& m,const Scan& s){
 void lockerMenu(ui::Menu& m){
     m.title="Weapon Locker";
     if(order.running){progressRows(m);return;}
-    Scan s;
+    auto snapshot=std::make_shared<Scan>();
+    auto& s=*snapshot;
     if(!scan(s,weaponsOnly) || !s.hasLocker()){
         m.info("Locker unavailable","Switch to your active story character and load the locker.");
         m.action("Refresh","Check storage.",refresh);
@@ -408,8 +413,8 @@ void lockerMenu(ui::Menu& m){
     m.title+=s.owner.male?" / Jason":" / Lucia";
     auto count=s.gunRequests(weaponsOnly);
     if(count){
-        m.action("Store All Weapons","Add missing weapons to this locker. Back up your save first.",[target=s.owner]{
-            start(target,weaponsOnly,0,true);
+        m.action("Store All Weapons","Add missing weapons to this locker. Back up your save first.",[snapshot]{
+            start(snapshot,weaponsOnly,0,true);
         }).val([count]{return util::fmt("%zu missing",count);});
     }else m.info("Locker complete","All supported weapons are stored.");
     m.info("Weapons owned","One entry per weapon model.",[n=s.weaponCount(),total=s.weapons.size()]{
@@ -429,10 +434,16 @@ void review(ui::Menu& m){
     if(order.running){
         m.title+=order.owner.male?" / Jason":" / Lucia";
         progressRows(m);
+        hairLink(m,order.owner.male);
+        if(flags[order.owner.male]&(1<<Tattoos))m.link("Tattoos",g_catMenu,
+            "Apply or remove individual tattoos. Requests pause while browsing.",[]{
+                g_who=0;g_cat=tattooCat;ui::get(g_catMenu).filter.clear();
+            });
         rewardLink(m,order.owner.male);
         return;
     }
-    Scan s;
+    auto snapshot=std::make_shared<Scan>();
+    auto& s=*snapshot;
     if(!scan(s,scope)){
         m.info("Wardrobe unavailable","Switch to Jason or Lucia in story mode.");
         m.action("Refresh","Read your active wardrobe again.",refresh);return;
@@ -444,7 +455,7 @@ void review(ui::Menu& m){
         m.action(scope?"Unlock Selection":"Unlock All",mode?
                  "Cosmetics in Mango only. No inventory requests.":
                  "Add missing items to game storage. No cash charge. Back up your save.",
-                 [target=s.owner,selected=scope,delivery=mode]{start(target,selected,delivery);})
+                 [snapshot,selected=scope,delivery=mode]{start(snapshot,selected,delivery);})
           .val([count]()->std::string{
               if(!count)return "Mango only";
               if(mode)return util::fmt("%zu new",count);
@@ -483,7 +494,8 @@ void setup(){
     ui::get(lockerPage).rebuild=lockerMenu;
     rewards=ui::create("Reward Tattoos","wardrobe_reward_tattoos");
     ui::get(rewards).remember=false;
-    ui::get(rewards).rebuild=rewardList;
+    ui::get(rewards).rebuild=[](ui::Menu& m){g_who=0;tattooList(m,true);};
+    for(int cat=0;cat<kCatCount;++cat)if(!strcmp(kCats[cat].name,"Hairstyles"))hairCat=cat;
     for(int i=0;i<Count;++i){
         if(i==Tattoos){
             for(int cat=0;cat<kCatCount;++cat)if(group(cat)==Tattoos)tattooCat=cat;
