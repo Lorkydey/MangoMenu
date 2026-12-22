@@ -1,148 +1,186 @@
-<p align="center">
-  <img src="resources/mangologo.png" width="78" alt="">
-  <img src="resources/banner.png" width="300" alt="Mango Menu">
-</p>
-
-<h1 align="center">Mango Menu</h1>
+<h1 align="center">
+  <img src="resources/mangologo.png" width="54" alt="">
+  <img src="resources/banner.png" width="210" alt="Mango Menu">
+</h1>
 
 <p align="center">
+  <strong>Mango Menu</strong> for GTA VI · Offline story mode · Windows x64<br>
   <img src="https://komarev.com/ghpvc/?username=Lorkydey-MangoMenu&amp;label=Views&amp;base=76000&amp;abbreviated=true&amp;color=0e75b6&amp;style=for-the-badge" alt="Mango Menu views with a custom 76,000 starting value" title="76,000 starting value plus README badge loads">
   <a href="https://github.com/Lorkydey/MangoMenu/releases"><img src="https://img.shields.io/github/downloads/Lorkydey/MangoMenu/total?style=for-the-badge&amp;label=Downloads&amp;logo=github&amp;logoColor=white&amp;color=2ea44f" alt="Total downloads across all Mango Menu releases"></a>
 </p>
 
 <p align="center">
-  A compact offline story mode menu for GTA VI on Windows.<br>
-  <a href="https://github.com/Lorkydey/MangoMenu/releases"><b>Download the Windows beta</b></a> ·
-  <a href="INSTALL.md">Installation</a> ·
-  <a href="NOTICE.md">Credits</a>
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.25/MangoMenu-1.1.0-beta.25-win64.zip"><strong>Download beta 25 (ZIP)</strong></a> ·
+  <a href="INSTALL.md">Install</a> ·
+  <a href="INSTALL.md#upgrading-from-an-earlier-beta">Upgrade</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://discord.gg/SY2AdKmb6F">Discord</a>
 </p>
-
-**Compatibility** · GTA VI Xbox Series build **1.0.2.1** running under **VODKA** with native mods enabled. Windows x64 only. You need your own game and runtime. This is an experimental, unofficial menu for single-player use.
 
 <p align="center">
   <img src="docs/home.png" width="29%" alt="Mango Menu home with all eight sections, including Loadouts and Quick Access">
   <img src="docs/bodyguards.jpg" width="67%" alt="Five bodyguards in suits on the airstrip in story mode">
   <br>
-  <em>Beta 25 menus captured offline with simulated stats. Bodyguards shown in game.</em>
+  <img src="docs/garage.png" width="45%" alt="Vehicles → Modify with an orange Emerus in the hangar and Performance selected">
+  <img src="docs/workbench.png" width="51%" alt="Duke 556 in the 3D workbench with the optic mount highlighted and Apply at the top right">
+  <br>
+  <em>Open a screenshot for full size. Menu stats are simulated. Bodyguards are shown in game.</em>
 </p>
-
-## New in [beta 25](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.25)
-
-Try **F11 → FUN → Insanely Rapid Fire**. Hold fire to turn even a semi-auto pistol into a full-auto weapon with unlimited ammo and no reload. Turn it off to return to your usual ammo settings.
-
-Mango now checks spawned cars for late trackers, restores attachments on secondary weapons and lets you preview hairstyles. Vehicle previews can build a local cache in the background. The new startup animation plays when your story session is ready.
-
-[Download the Windows ZIP](https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.25/MangoMenu-1.1.0-beta.25-win64.zip) · [Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta) · [Full changelog](CHANGELOG.md)
-
-### Community
-
-Open **F11 → Made by Lorkydey** and choose **Join Discord** to [meet the community](https://discord.gg/SY2AdKmb6F) or **Donate** to [support development on Tipeee](https://tipeee.com/mangomenu).
-
-## Fixes from [beta 22](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.22)
-
-Mango now opens with **F11** when another menu starts first. **Loadouts → Guns → Build a Loadout → Save As Loadout** saves fitted accessories on the guns you carry. Use **Equip** to restore them, even if a gun stays on the wheel. If an older save is missing parts, fit them once and save the loadout again.
-
-## Highlights from [beta 20](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.20)
-
-* **Vehicles → Full Perf Upgrade** sits directly below **Instant Repair**. It picks the best verified mechanical upgrades in the current kit and keeps your wheels, bumpers and ride height.
-* **Vehicles → Modify → Wheels & Tires** separates aftermarket and factory rims. Preview a replacement with the arrows and press **Backspace** to cancel.
-* **Weapons → Modify** opens the workbench. Drag to rotate the weapon with a little momentum at a steady camera distance. Once Mango accepts **Apply**, F11 closes and fitting continues in the background. Wait for the confirmation before switching weapons.
-* **Player → Outfits → Unlock All** can add eligible cosmetics to the wardrobe and weapons to the active character’s locker. Back up your save first.
-
-[Upgrade instructions](INSTALL.md#upgrading-from-an-earlier-beta) · [Workshop controls](INSTALL.md#workshops) · [Changelog](CHANGELOG.md)
-
-## Highlights from [beta 17](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.17)
-
-Build a scene with props, characters and cars, then record camera positions to play back a moving shot. Customize your ride, save weapon presets and pin actions to your favorites wheel. [Controls, upgrade steps and experimental features](INSTALL.md#new-in-beta-17).
 
 ## Start here
 
-Back up your story saves before trying the beta. From the [release page](https://github.com/Lorkydey/MangoMenu/releases), download the newest **MangoMenu-…-win64.zip**. Extract it and copy the contents of its `mods` folder into VODKA’s `mods` folder with the game closed. Avoid duplicate ViceHook installations. [Full instructions and removal](INSTALL.md).
+Mango is an unofficial beta for **offline story mode only**. You need your own copy of GTA VI for Xbox Series (build **1.0.2.1**) and **VODKA** with native mods enabled on Windows x64.
 
-Press **F11** in story mode. Navigate with the arrows, select with **Enter**, go back with **Backspace**, and toggle flight with **F4**.
+**Back up your saves first.** Money, inventory and character changes can persist after you remove Mango.
 
-| Page | Controls |
-| --- | --- |
-| Player | Health, armor, flight, physique, strength, stamina, wanted level, money and character profiles |
-| Vehicles | Instant Repair, Full Perf Upgrade, Modify, Personal Garage, Driving and time trials |
-| Weapons | Modify, Weapon Locker, ammo, loadouts, presets and Mod All Weapons |
-| Loadouts | Cars, guns, accessory presets, Outfit Studio and Workshop |
-| World | Bodyguards, Squad & Convoy, Mango Creator, time, weather and teleportation |
-| Quick Access | Search, favorites wheel, recent actions, profiles and undo |
-| FUN | Atlas and Ember, meteor showers, Jet Gun, Sandbox, Challenges, Chaos Mode and parody ads |
-| Settings | Appearance, controls and detailed help |
+<details>
+<summary><strong>Install or upgrade</strong> · Files, settings and troubleshooting</summary>
 
-In **F11 → FUN**, choose **Become Atlas** or **Become Ember** and close the menu. Face an empty parked car and press **H** to lift it. Hold **H** again to charge, then release to throw. Use **Shift + H** to lower it in front of you. [All controls and limits](INSTALL.md#fun).
+1. Close the game and back up your existing `mods` folder. In VODKA, choose **Mods → Open folder**.
+2. Extract the Windows ZIP from [GitHub Releases](https://github.com/Lorkydey/MangoMenu/releases). Copy the **contents** of its `mods` folder into VODKA’s `mods` folder. Keep only one copy each of `ViceHook.dll` and `MangoMenu.asi`.
+3. Start story mode and press **F11** once you control your character.
 
-Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare use in-game rocks that can disappear behind buildings and hit rooftops. **Stop All** clears the rocks in flight.
+**Upgrading?** Replace both files from the same ZIP and merge the `MangoMenu` folder, including `MangoPreviewCache.exe`. Keep your `settings.ini`, loadouts, presets, gallery and scenes. [Upgrade guide](INSTALL.md#upgrading-from-an-earlier-beta)
 
-<p align="center">
-  <img src="docs/fun.png" width="40%" alt="FUN with Atlas active and options for Meteor Shower, Jet Gun and Insanely Rapid Fire">
-  <img src="docs/powers.png" width="42%" alt="Colossus Powers with keyboard and gamepad shortcuts for lifting and throwing cars">
-</p>
+**If the menu stays closed**, check for `plugin MangoMenu.asi loaded` in `mods/ViceHook.log` and look for another mod using F11. [Troubleshooting and removal](INSTALL.md#troubleshooting-and-removal)
 
-**Player → Focus Max** refills the current meter. Press **Right** to toggle automatic refills.
+</details>
 
-**Player → Physique** edits the active story character. Change strength, muscle and body fat independently. Try five builds or fine-tune six areas. [How to restore your original settings](INSTALL.md#physique).
+<details>
+<summary><strong>What’s new in beta 25</strong> · Rapid fire, hairstyles and saved attachments</summary>
 
-**Player → Outfits → Unlock All** lets you choose clothing, accessories, tattoos, beauty items or weapons. **Weapons → Weapon Locker** shows which weapons the current character owns. [Game storage and local Mango access](INSTALL.md#unlock-all).
+- **FUN → Insanely Rapid Fire** adds automatic fire, unlimited ammo and no reload while enabled.
+- **No Trackers** checks Mango vehicles again after their parts load.
+- Secondary weapons keep their saved attachments more reliably when you equip a loadout.
+- **Hairstyles** lets you preview a cut and save a different choice for each character.
+- Vehicle previews now build in the background. The startup animation plays when story mode is ready.
 
-**Player → Outfits** has seven presets for both story characters and a session restore button. **Player Care** offers instant cleanup, automatic dirt and sweat removal, dry clothes, facial idle reset and stamina.
+[Beta 25 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.25) · [Full changelog](CHANGELOG.md)
+
+</details>
+
+## Explore the menu
+
+<kbd>F11</kbd>&nbsp;Open/close · <kbd>↑</kbd>&nbsp;<kbd>↓</kbd>&nbsp;Browse · <kbd>←</kbd>&nbsp;<kbd>→</kbd>&nbsp;Adjust · <kbd>Enter</kbd>&nbsp;Select · <kbd>Backspace</kbd>&nbsp;Back
+
+<details>
+<summary><strong>Player</strong> · Flight, Focus, physique and outfits</summary>
+
+- Press **F4** to fly. Land before switching flight off. [Flight controls](INSTALL.md#controls)
+- In **Focus Max**, press **Enter** to refill once or **Right** for automatic refills.
+- Use **Physique** to adjust strength, muscle and body fat. **Player Care** clears dirt and sweat and restores stamina. [Restore your original build](INSTALL.md#physique)
+- Choose one of seven looks in **Outfits**. **Unlock All** requests eligible cosmetics and weapons for the active character. Some rewards still require challenges. [Unlock options and limits](INSTALL.md#unlock-all)
 
 <p align="center">
   <img src="docs/physique.png" width="41%" alt="Jason's physique editor with strength, muscle and body fat controls">
   <img src="docs/outfits.png" width="41%" alt="Outfits with Unlock All, seven presets, Outfit Studio and Restore Outfit">
 </p>
 
-**Vehicles → Spawn Vehicle** includes an A–Z search, 23 aircraft and a Special Builds page for 60 additional kit presets. Press **Right** on a model for all of its versions.
+</details>
 
-**Vehicles → Favorite Vehicles** saves your current build. Choose **Vehicles → Modify** to preview and fit parts. Mango remembers confirmed shop changes on that exact vehicle. Press **Right** on a version in the spawner to bookmark it before spawning.
+<details>
+<summary><strong>Vehicles</strong> · Spawn, repair, customize and save cars</summary>
 
-<p align="center">
-  <img src="docs/garage.png" width="88%" alt="Vehicles → Modify with an orange Emerus in the hangar and Performance selected">
-</p>
+- Open **Spawn Vehicle** and press **Right** on a model to see its versions. Press **Right** again on a version to bookmark it.
+- While seated, use **Instant Repair** for damage or **Full Perf Upgrade** for mechanical upgrades. Wheels, suspension and bodywork stay as they are.
+- In **Modify**, use the arrows to preview parts and **Backspace** to cancel. Choose **Favorite Vehicles → Favorite Current Vehicle** to save your build.
+- **Car Hack** lets you access vehicles before Chapter 3. It’s off by default.
 
-**Weapons → Modify** opens the workbench. Preview parts with **← / →** and keep each choice with **Enter**. Click **Apply** at the top right to receive and equip the build, or select **Apply** in the list. Open **Tools** with **Space** to manage presets. Use **Right** on a saved preset to edit it. [Workshop controls](INSTALL.md#workshops).
+[Vehicle workshop](INSTALL.md#vehicles) · [Car Hack](INSTALL.md#car-hack) · [3D previews](INSTALL.md#vehicle-loading-and-local-previews)
 
-<p align="center">
-  <img src="docs/workbench.png" width="96%" alt="Duke 556 in the 3D workbench with the optic mount highlighted and Apply at the top right">
-</p>
+</details>
 
-**Weapons → Mod All Weapons** copies a setup to compatible guns. Choose a favorite or use **Copy to All** at the workbench. Highlight each gun to check compatibility. Press **Enter** to include or exclude it, or **Right** to select equivalent parts. [Fit modes, Auto-Fit and undo](INSTALL.md#mod-all-weapons).
+<details>
+<summary><strong>Weapons</strong> · 3D workbench, attachments and presets</summary>
+
+1. Open **Modify**. Drag to rotate, right-drag to pan, scroll to zoom and press **Tab** to reset the view.
+2. Use **← / →** to preview parts and **Enter** to keep a choice. Press **Space** for presets.
+3. Choose **Apply** to equip the build. The menu closes while Mango fits the parts. Wait for the weapon name and part count before switching.
+
+**Mod All Weapons** copies a setup to compatible guns. Highlight a gun to check what fits. Press **Right** to match parts or **Enter** to include or exclude it.
 
 <p align="center">
   <img src="docs/mod-all.png" width="88%" alt="Mod All Weapons showing the Duke 1922 and the parts that fit each carried weapon">
 </p>
 
-**Vehicles → Car Hack** automates access to the car you enter or spawn before Chapter 3. Turn it on with Enter. The [shared switch](INSTALL.md#car-hack) replaces Auto Unlock and No Key Needed. It starts off in the public build.
+[Workbench controls](INSTALL.md#weapons) · [Fit modes and undo](INSTALL.md#mod-all-weapons)
 
-**Settings → Move & Resize** lets you reposition the menu with the arrow keys, scale it from 75% to 150% with PgUp / PgDn, or press Tab to snap it to the corners and center. Enter saves and Backspace cancels. **Vehicle Preload** starts loading a single model when you pause on a vehicle.
+</details>
+
+<details>
+<summary><strong>Loadouts</strong> · Cars, guns and Outfit Studio</summary>
+
+Use **Loadouts → Guns → Build a Loadout → Save As Loadout** to save the fitted parts on the guns you carry. Choose **Equip** to restore them. If an older loadout is missing a part, fit it once and save the loadout again.
+
+Manage cars and accessory presets, save looks in **Outfit Studio** or share packs through **Workshop**.
+
+</details>
+
+<details>
+<summary><strong>World</strong> · Bodyguards, convoys and Mango Creator</summary>
+
+- Open **Squad & Convoy** to deploy guards or set a waypoint for a driver. To lead a convoy, enter the lead vehicle and choose **Send Convoy**. Escorts can lose formation off-road.
+- In **Mango Creator**, place props, characters and cars with **Scene Editor**. Save the scene in **Scene Library**. In detached free camera, add two or more positions to **Camera Tracks** and select **Play**.
+- Change the time, set the weather or teleport to a new location.
+
+</details>
+
+<details>
+<summary><strong>FUN</strong> · Colossus powers, meteors and Jet Gun</summary>
+
+Choose **Become Atlas** or **Become Ember**, close the menu and face an empty parked car. Press **H** to lift it. Hold **H** again and release to throw, or use **Shift + H** to set it down.
+
+Try **Meteor Shower** outdoors. **Stop All** clears falling rocks and active powers. Damage already done stays in the world. [FUN controls and limits](INSTALL.md#fun)
 
 <p align="center">
-  <img src="docs/layout.png" width="40%" alt="Move and Resize with the shortcuts for moving, scaling and snapping the menu">
-  <img src="docs/quick-access.png" width="42%" alt="Quick Access with search, favorites, recent actions and profiles">
+  <img src="docs/fun.png" width="40%" alt="FUN with Atlas active and options for Meteor Shower, Jet Gun and Insanely Rapid Fire">
+  <img src="docs/powers.png" width="42%" alt="Colossus Powers with keyboard and gamepad shortcuts for lifting and throwing cars">
 </p>
 
-**Settings → Updates → Release Alerts** checks [GitHub releases](https://github.com/Lorkydey/MangoMenu/releases) once at startup. When a newer version is available, select **New update available** at the top of the F11 home menu to open its GitHub page in your default browser. Use **Check Now** for a one-time check. [Install updates manually](INSTALL.md#github-updates).
+</details>
 
-**Previews** and **3D Previews** are on by default in **Settings → Appearance**. On build 1.0.2.1, Mango reads vehicle and inventory geometry from your own game files. The included helper prepares detailed local materials and 344 vehicle and category views once. Allow 1 GiB of free space. You can [prepare them before playing](INSTALL.md#vehicle-loading-and-local-previews) or let Mango work in the background on first launch. **Similar** identifies a related variant and **Concept** marks an illustration. Rotate with **PgUp / PgDn** and use **Tab** to zoom or compare. [Preview details and custom galleries](docs/gallery.md).
+<details>
+<summary><strong>Settings</strong> · Layout, 3D previews and update alerts</summary>
 
-The public build supports optional local PNG previews. If you have your own artwork, use `mods/MangoMenu/gallery/cars/<model>.png` for vehicles or `mods/MangoMenu/gallery/items/<8-digit-hash>.png` for inventory. Use lowercase model names, uppercase hex hashes and 480 × 264 or 960 × 528 transparent cutouts for studio lighting. [HD overrides and upgrade instructions](INSTALL.md) cover finished artwork and the files to replace. No gameplay images are bundled or fetched.
+- In **Move & Resize**, use the arrows to move, **PgUp / PgDn** to resize and **Tab** to snap to a corner or the center. **Enter** saves. **Backspace** cancels.
+- **Appearance → 3D Previews** is on by default. Mango reads models from your game files. Allow **1 GiB** for the local cache. **Similar** means a related variant and **Concept** means an illustration.
+- **Vehicle Preload** starts loading a model when you pause on a vehicle. Turn it off if browsing the list causes stuttering.
+- **Updates → Release Alerts** checks GitHub once per session by default. Select **New update available** to open the release in your browser. You install updates manually.
 
-## Build from source
+[Layout controls](INSTALL.md#layout) · [Preview setup](INSTALL.md#vehicle-loading-and-local-previews) · [Custom galleries](docs/gallery.md) · [Update alerts](INSTALL.md#github-updates)
 
-On Windows x64, install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Building the standalone helper also requires the [Rust MSVC toolchain](tools/preview-materials/README.md) with Cargo on PATH. Players do not need build tools. Open PowerShell in a fresh checkout and run the build script.
+<p align="center">
+  <img src="docs/layout.png" width="350" alt="Move and Resize with the shortcuts for moving, scaling and snapping the menu">
+</p>
+
+</details>
+
+<details>
+<summary><strong>Quick Access</strong> · Search, favorites and undo</summary>
+
+With Mango open, press **Ctrl + F** to search and **Ctrl + P** to pin an action. Close the menu, hold **Alt + X**, choose a favorite with the arrows and release to run it. **Undo** works on supported settings only.
+
+<p align="center">
+  <img src="docs/quick-access.png" width="350" alt="Quick Access with search, favorites, recent actions and profiles">
+</p>
+
+</details>
+
+## Project
+
+<details>
+<summary><strong>Build from source</strong> · Windows x64</summary>
+
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK and the [Rust MSVC toolchain](tools/preview-materials/README.md) with Cargo on PATH. From a fresh checkout, run the build script in PowerShell.
 
 ```powershell
 .\build.ps1
 ```
 
-The script builds the offline preview helper and pins its digest in ViceHook, compiles the menu, tests navigation and callbacks against a simulated game, and checks the package contents. It creates a ZIP and SHA-256 checksum under `out/`. The suite runs without game files. It does not validate game physics, frame rate or every in-game effect.
+The script builds the preview helper and menu, runs offline tests and verifies the package. Find the ZIP and SHA-256 checksum in `out/`. The tests use a simulated game and cannot verify physics, performance or every in-game effect.
 
-The repository includes the required C++ sources and SDK headers. [Third-party notices and pinned revisions](NOTICE.md) explain the origins of the code. The ZIP is a portable plugin package. It does not include VODKA or any machine-specific launcher.
+</details>
 
-## Credits
+Made by [Lorkydey](https://heythomas.dev) · [GitHub](https://github.com/Lorkydey) · [X](https://x.com/lorkydey) · [Join Discord](https://discord.gg/SY2AdKmb6F) · [Support on Tipeee](https://tipeee.com/mangomenu)
 
-Made by [Lorkydey](https://heythomas.dev) · [GitHub](https://github.com/Lorkydey) · [X](https://x.com/lorkydey)
-
-Adapted from [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit and contributors, with [ViceHook](https://github.com/ACDevkit/vicehook) and [MinHook](https://github.com/TsudaKageyu/minhook). [MIT license](LICENSE) for the code, subject to the included third-party licenses.
+Adapted from [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit and contributors, with [ViceHook](https://github.com/ACDevkit/vicehook) and [MinHook](https://github.com/TsudaKageyu/minhook). [MIT license](LICENSE) for the code, subject to the included third-party licenses. [Third-party notices](NOTICE.md)
