@@ -6,6 +6,11 @@
 <h1 align="center">Mango Menu</h1>
 
 <p align="center">
+  <img src="https://komarev.com/ghpvc/?username=Lorkydey-MangoMenu&amp;label=Views&amp;color=0e75b6&amp;style=for-the-badge" alt="Mango Menu README views">
+  <a href="https://github.com/Lorkydey/MangoMenu/releases"><img src="https://img.shields.io/github/downloads/Lorkydey/MangoMenu/total?style=for-the-badge&amp;label=Downloads&amp;logo=github&amp;logoColor=white&amp;color=2ea44f" alt="Total downloads across all Mango Menu releases"></a>
+</p>
+
+<p align="center">
   A compact offline story mode menu for GTA VI on Windows.<br>
   <a href="https://github.com/Lorkydey/MangoMenu/releases"><b>Download the Windows beta</b></a> ·
   <a href="INSTALL.md">Installation</a> ·
