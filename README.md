@@ -20,11 +20,11 @@
 **Compatibility** · GTA VI Xbox Series build **1.0.2.1** running under **VODKA** with native mods enabled. Windows x64 only. You need your own game and runtime. This is an experimental, unofficial menu for single-player use.
 
 <p align="center">
-  <img src="docs/home.png" width="44%" alt="Mango home showing the main sections and live stats">
-  <img src="docs/player.png" width="44%" alt="Player shortcuts with flight, health, Focus Max and money controls">
+  <img src="docs/home.png" width="29%" alt="Mango Menu home with all eight sections, including Loadouts and Quick Access">
+  <img src="docs/bodyguards.jpg" width="67%" alt="Five bodyguards in suits on the airstrip in story mode">
+  <br>
+  <em>Beta 25 menus captured offline with simulated stats. Bodyguards shown in game.</em>
 </p>
-
-*Screenshots from the offline test harness. The example stats are simulated.*
 
 ## New in [beta 25](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.25)
 
@@ -77,43 +77,41 @@ In **F11 → FUN**, choose **Become Atlas** or **Become Ember** and close the me
 Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare use in-game rocks that can disappear behind buildings and hit rooftops. **Stop All** clears the rocks in flight.
 
 <p align="center">
-  <img src="docs/fun.png" width="44%" alt="FUN in the offline simulator with Atlas, Meteor Shower and Jet Gun enabled">
-  <img src="docs/powers.png" width="44%" alt="Colossus Powers with keyboard and gamepad shortcuts, charge and Drop Car">
+  <img src="docs/fun.png" width="40%" alt="FUN with Atlas active and options for Meteor Shower, Jet Gun and Insanely Rapid Fire">
+  <img src="docs/powers.png" width="42%" alt="Colossus Powers with keyboard and gamepad shortcuts for lifting and throwing cars">
 </p>
 
 **Player → Focus Max** refills the current meter. Press **Right** to toggle automatic refills.
 
 **Player → Physique** edits the active story character. Change strength, muscle and body fat independently. Try five builds or fine-tune six areas. [How to restore your original settings](INSTALL.md#physique).
 
-<p align="center">
-  <img src="docs/physique.png" width="370" alt="Player physique editor in the offline simulator with separate strength, muscle and body fat controls">
-</p>
-
 **Player → Outfits → Unlock All** lets you choose clothing, accessories, tattoos, beauty items or weapons. **Weapons → Weapon Locker** shows which weapons the current character owns. [Game storage and local Mango access](INSTALL.md#unlock-all).
 
-<p align="center">
-  <img src="docs/unlock-all.png" width="370" alt="Jason's wardrobe unlock options and category counts in the offline simulator">
-</p>
-
 **Player → Outfits** has seven presets for both story characters and a session restore button. **Player Care** offers instant cleanup, automatic dirt and sweat removal, dry clothes, facial idle reset and stamina.
+
+<p align="center">
+  <img src="docs/physique.png" width="41%" alt="Jason's physique editor with strength, muscle and body fat controls">
+  <img src="docs/outfits.png" width="41%" alt="Outfits with Unlock All, seven presets, Outfit Studio and Restore Outfit">
+</p>
 
 **Vehicles → Spawn Vehicle** includes an A–Z search, 23 aircraft and a Special Builds page for 60 additional kit presets. Press **Right** on a model for all of its versions.
 
 **Vehicles → Favorite Vehicles** saves your current build. Choose **Vehicles → Modify** to preview and fit parts. Mango remembers confirmed shop changes on that exact vehicle. Press **Right** on a version in the spawner to bookmark it before spawning.
 
+<p align="center">
+  <img src="docs/garage.png" width="88%" alt="Vehicles → Modify with an orange Emerus in the hangar and Performance selected">
+</p>
+
 **Weapons → Modify** opens the workbench. Preview parts with **← / →** and keep each choice with **Enter**. Click **Apply** at the top right to receive and equip the build, or select **Apply** in the list. Open **Tools** with **Space** to manage presets. Use **Right** on a saved preset to edit it. [Workshop controls](INSTALL.md#workshops).
 
 <p align="center">
-  <img src="docs/garage.png" width="48%" alt="Modify showing a painted vehicle and favorite controls">
-  <img src="docs/workbench.png" width="48%" alt="The accessory workbench with two parts selected">
+  <img src="docs/workbench.png" width="96%" alt="Duke 556 in the 3D workbench with the optic mount highlighted and Apply at the top right">
 </p>
-
-*Offline shop previews with simulated parts. Concept models illustrate a family. Inspect your actual build in game.*
 
 **Weapons → Mod All Weapons** copies a setup to compatible guns. Choose a favorite or use **Copy to All** at the workbench. Highlight each gun to check compatibility. Press **Enter** to include or exclude it, or **Right** to select equivalent parts. [Fit modes, Auto-Fit and undo](INSTALL.md#mod-all-weapons).
 
 <p align="center">
-  <img src="docs/mod-all.png" width="92%" alt="Mod All Weapons preview showing one compatible part and one unmatched optic in the offline simulator">
+  <img src="docs/mod-all.png" width="88%" alt="Mod All Weapons showing the Duke 1922 and the parts that fit each carried weapon">
 </p>
 
 **Vehicles → Car Hack** automates access to the car you enter or spawn before Chapter 3. Turn it on with Enter. The [shared switch](INSTALL.md#car-hack) replaces Auto Unlock and No Key Needed. It starts off in the public build.
@@ -121,7 +119,8 @@ Try **Meteor Shower** outdoors. The shower, **Meteor Gun** and Ember’s flare u
 **Settings → Move & Resize** lets you reposition the menu with the arrow keys, scale it from 75% to 150% with PgUp / PgDn, or press Tab to snap it to the corners and center. Enter saves and Backspace cancels. **Vehicle Preload** starts loading a single model when you pause on a vehicle.
 
 <p align="center">
-  <img src="docs/layout.png" width="370" alt="Mango Move and Resize editor with keyboard controls">
+  <img src="docs/layout.png" width="40%" alt="Move and Resize with the shortcuts for moving, scaling and snapping the menu">
+  <img src="docs/quick-access.png" width="42%" alt="Quick Access with search, favorites, recent actions and profiles">
 </p>
 
 **Settings → Updates → Release Alerts** checks [GitHub releases](https://github.com/Lorkydey/MangoMenu/releases) once at startup. When a newer version is available, select **New update available** at the top of the F11 home menu to open its GitHub page in your default browser. Use **Check Now** for a one-time check. [Install updates manually](INSTALL.md#github-updates).
