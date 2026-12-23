@@ -184,4 +184,4 @@ The script builds the preview helper and menu, runs offline tests and verifies t
 
 Made by [Lorkydey](https://heythomas.dev) · [GitHub](https://github.com/Lorkydey) · [X](https://x.com/lorkydey) · [Join Discord](https://discord.gg/SY2AdKmb6F) · [Support on Tipeee](https://tipeee.com/mangomenu)
 
-Adapted from [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit and contributors, with [ViceHook](https://github.com/ACDevkit/vicehook) and [MinHook](https://github.com/TsudaKageyu/minhook). [MIT license](LICENSE) for the code, subject to the included third-party licenses. [Third-party notices](NOTICE.md)
+[MIT license](LICENSE) · [Credits and third-party licenses](NOTICE.md)
