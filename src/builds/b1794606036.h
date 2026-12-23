@@ -70,7 +70,7 @@ inline BuildData b1794606036() {
 
     d.downHealth = 20;          // peds left at 6-10 health, not ragdolled, not flagged dead
     d.downRagdollHealth = 100;  // spawned peds have about 150
-    d.vicehook.getPlayerWantedLevel = 0xF6740262543ACD06ull;  // the SDK wrapper's signature is wrong
+    d.vicehook.getPlayerWantedLevel = 0xF6740262543ACD06ull;  // controlled ped, verified at 0, 1 and 3 stars
     return d;
 }
 

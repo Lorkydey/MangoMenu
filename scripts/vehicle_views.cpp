@@ -132,7 +132,7 @@ static int runTool(int argc,wchar_t** argv){
         !wcscmp(argv[2],L"--game-dir") && !wcscmp(argv[4],L"--cache-dir")))return 2;
     // Drop a game folder onto this helper when VODKA lives elsewhere.
     // The override is local to this process and resolved before any reads.
-    if(argc==2 && (!safeFolder(argv[1]) || !SetEnvironmentVariableW(L"LARP_GAME_DIR",argv[1])))return 3;
+    if(argc==2 && (!safeFolder(argv[1]) || !SetEnvironmentVariableW(L"MANGO_GAME_DIR",argv[1])))return 3;
 #else
     if(!manual)return 2;
 #endif

@@ -2,12 +2,35 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "mango_ports.h"
 #include "mango_settings_file.h"
 
 extern bool g_unloaded;  // main.cpp
 
 namespace settingsm {
 namespace {
+// Unload stops the frame loop. Clear every active override synchronously
+// instead of relying on the next tick to notice the switches changed.
+void stopEffects() {
+    vnokey::stop();
+    freecam::ghost(false);
+    freecam::setActive(false);
+    noclip::off();
+    vshop::endPreview();
+    fun::reset();
+    mx::reset();
+    // Ending an LSPDFR shift can restore its previous first-person view.
+    firstperson::off();
+    player::reset();
+    weapons::resetEffects();
+    vehicles::resetPerformance();
+    vfuel::reset();
+    world::reset();
+    visuals::reset();
+    npc::reset();
+    vautodrive::reset();
+}
+
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
 int g_waiting = -1;  // the hotkey waiting for a key press (Settings > Hotkeys), or -1
 int g_languageChoice = 0;
@@ -72,7 +95,7 @@ static void bindPad(ui::Hotkey h, int combo) {
     }
     ui::settings.pads[int(h)] = combo;
     save();
-    if (combo & (0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000)) {
+    if (combo & (0xF00F | 0x00C0 | 0x0C00)) {
         if (h == ui::Hotkey::Menu)
             util::notify("%s: %s on a pad", i18n::tr(ui::hotkeyLabel(h)).c_str(), name.c_str());
         else  // a combo with a button the open menu moves with: it runs with the menu closed
@@ -89,7 +112,7 @@ static void rebindReload(int vk) {
     const ui::Hotkey h = ui::Hotkey::ReloadPlugins;
     const int now = ui::vhKey(1);
     if (!ui::vhKeysChangeable()) {
-        util::notify("This ViceHook.dll keeps Insert for Reload Plugins: install Kerosene 0.11.0's ViceHook.dll (update.bat)");
+        util::notify("Insert is reserved for reloading plugins. Use the ViceHook.dll included with Mango Menu to change it.");
         return ui::refresh();
     }
     if (vk == ui::kCaptureClear) vk = 0;  // Esc: no key
@@ -296,16 +319,23 @@ void load() {
         }
         s.keys[i] = (v.empty() || v == "auto") ? 0 : ui::keyFromName(v);
         if (!s.keys[i] && !v.empty() && v != "auto")
-            util::log("settings: %s = %s is not a key Kerosene can use; using %s", ui::hotkeyIniKey(h), v.c_str(),
+            util::log("settings: %s = %s is not a key Mango Menu can use; using %s", ui::hotkeyIniKey(h), v.c_str(),
                       ui::keyName(ui::autoHotkey(h)).c_str());
     }
+    // Existing installs and the shipped template contain the old explicit pair.
+    // Move both together so a leftover F4 binding cannot steal the menu key.
+    auto& menuKey = s.keys[int(ui::Hotkey::Menu)];
+    auto& noclipKey = s.keys[int(ui::Hotkey::Noclip)];
+    if (mango_ports::is("shadder") && menuKey == VK_F11 && noclipKey == VK_F4)
+        menuKey = noclipKey = 0;
+    if (mango_ports::is("nerr") && noclipKey == VK_F4) noclipKey = 0;
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {  // pad combos (0.11.0): two buttons, RB+Left; none / auto: 0
         const ui::Hotkey h = ui::Hotkey(i);
         const std::string v = util::lower(util::trim(ini.get(padIniKey(h).c_str(), "none")));
         s.pads[i] = (v.empty() || v == "none" || v == "auto") ? 0 : ui::padComboFromName(v);
         if (s.pads[i] && ui::reservedPad(s.pads[i], nullptr)) s.pads[i] = 0;
         if (!s.pads[i] && !v.empty() && v != "none" && v != "auto")
-            util::log("settings: %s = %s is not two pad buttons Kerosene knows; none", padIniKey(h).c_str(), v.c_str());
+            util::log("settings: %s = %s is not two pad buttons Mango Menu knows; none", padIniKey(h).c_str(), v.c_str());
     }
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)  // two hotkeys on one combo (an edited file): the later one gives way
         for (int j = 0; j < i; ++j)
@@ -363,19 +393,17 @@ void save() {
         ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
     }
     addons::writeSettings(ini);
-    ini.saveSoon(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
+    ini.saveSoon(path(), "# Mango Menu settings (written by the menu; safe to edit while the game is closed)\n"
                          "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
                          "# auto_drive_key, vehicle_jump_key, restore_character_key): F1-F12, B-Z (not W/A/S/D), 0-9, Home, End,\n"
                          "# Page Up, Page Down, Delete, Insert (once ViceHook's plugin reload has another key), Num 9, Num *, Num /,\n"
                          "# Num -, Num +, Num ., Scroll Lock, Pause, ; ' , . / [ ] =, none (no key; not for menu_key),\n"
-                         "# or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
-                         "# F4/F3/F1/F11/F12 under larp; F5/F8/Home/F11/F12 under Nerr; F4/F2/Home/F11/End under MiniXS;\n"
-                         "# F4/F3/F2/F11/F12 under Vodka). Not the emulator's own keys: darner F1-F3/F7/F8, larp F2/F5-F10,\n"
-                         "# Nerr F1-F4/F6/F7/F9/F10, MiniXS F1/F3/F5-F8/F10/F12, Vodka F5-F10.\n"
+                         "# or auto. Menu opens with F11 (SHADDER F4). Noclip uses F4 (Nerr F5, SHADDER Home).\n"
+                         "# Settings > Hotkeys shows the keys in effect for the current host.\n"
                          "# Pad combos (menu_pad, clean_pad, ...: two buttons held together): two of A B X Y LB RB LT RT LS RS\n"
                          "# View Menu Up Down Left Right, as RB+Left; none (menu_pad: auto, RB+Left). Not RB+Right (ViceMenu's).\n"
                          "# Reload Plugins: its key is ViceHook's own (ViceHook.ini beside ViceHook.dll: [keys] reload_key=Insert, or\n"
-                         "# none); reload_plugins_pad is Kerosene's.\n"
+                         "# none); reload_plugins_pad is Mango Menu's.\n"
                          "# Key Bindings: keybind.N=<[Ctrl+][Alt+][Shift+]key, or none>|<pad combo, or none>|<when: 0 always, 1 on\n"
                          "# foot, 2 in a vehicle>|<keep from game: 0/1>|<page>|<row> (the page and row by their English names).\n");
 }
@@ -393,6 +421,28 @@ int buildMenu() {
     int diag = ui::create("Diagnostics", "diagnostics");
     int about = ui::create("About", "about");
     int keysM = ui::create("Hotkeys", "hotkeys");
+    const int controllerM = ui::create("Controller", "mango_controller");
+    ui::get(controllerM).remember = false;
+    auto key = [](int bit){ return [bit] {return ui::padButtonName(bit);}; };
+    auto pair = [](int a, int b){ return [a,b] {return ui::padButtonName(a)+" / "+ui::padButtonName(b);}; };
+    ui::get(controllerM)
+        .info("Open / Close", "Remap this combo in Settings > Hotkeys.", [] {
+            const auto combo=ui::padComboName(ui::padCombo(ui::Hotkey::Menu));
+            return combo.empty()?std::string("Off"):combo;
+        })
+        .info("Move / Adjust", "Hold a direction to scroll.", []{return "L-stick / D-pad";})
+        .info("Select / Back", "Select an option or return to the previous page.", pair(0x1000,0x2000))
+        .info("Erase / Done", "Use the on-screen keyboard to enter names and searches.", pair(0x4000,0x8000))
+        .info("Car Versions", "Show other versions of the highlighted vehicle when available.", key(0x4000))
+        .info("Rotate Preview", "Move the right stick. In the weapon editor, hold the left bumper to pan.", []{return "R-stick";})
+        .info("Zoom / Compare", "Cycle 3D preview sizes outside the weapon editor.", key(0x8000))
+        .info("Weapon Zoom", "Use the triggers to zoom out and in.", pair(0x0400,0x0800))
+        .info("Reset View", "Click the right stick to center the weapon.", key(0x0080))
+        .info("Tools / Apply", "Apply includes the highlighted part.", pair(0x4000,0x8000))
+        .info("Favorites Wheel", "With Mango closed, hold both bumpers and point the right stick. Release to use.", []{
+            return ui::padComboName(0x0300);
+        })
+        .link("Hotkeys", keysM, "Select a shortcut, then hold one button and press another.");
     const int bindM = keybinds::buildMenu();  // Key Bindings (0.11.0, Gamen0ut's #109)
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
@@ -414,13 +464,13 @@ int buildMenu() {
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. "
               "Christmas (Limited) adds a holiday banner (falling snow, string lights, holly and icicles) and a "
-              "candy-cane title bar. Custom themes: drop a .ini file in Kerosene\\themes and it's "
-              "listed here (see themes\\README.txt). A theme file you're editing is re-read as soon as you save it.", persist)
+              "candy-cane title bar. Custom themes: drop a .ini file in MangoMenu\\themes and it's "
+              "listed here. A theme file you're editing is re-read as soon as you save it.", persist)
         .action("Reload Themes", "Find new themes on disk.", [] {
             int n = ui::reloadThemes();
             util::notify("%d custom theme%s found", n, i18n::plural(n));
         })
-        .toggle("Show Logo Banner", &s.showLogo, "The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.", persist)
+        .toggle("Show Logo Banner", &s.showLogo, "The Mango Menu banner (MangoMenu\\banner.png) in the header, or the drawn wordmark.", persist)
         .toggle("Snow", &s.snow, "The banner's snow, twinkling lights and stars on the Christmas "
                                  "theme (falling snow on custom themes with snow=1). Off: nothing moves (the lights "
                                  "stay lit), so the menu is completely still while you aren't moving through it.", persist)
@@ -443,38 +493,28 @@ int buildMenu() {
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .info("Mango Menu", "Story mode. Built on Kerosene and ViceHook.", [] {return MANGO_VERSION;})
+        .info("Mango Menu", "Single-player menu for GTA VI.", [] {return MANGO_VERSION;})
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
-        .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
+        .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the MangoMenu folder.", [] {
             models::load();
             bookmarks::load();
             locations::load();
             util::notify("Data files reloaded");
             addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
-        .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
-            vnokey::stop();
-            freecam::ghost(false);
-            freecam::setActive(false);
-            noclip::off();
-            firstperson::off();
-            vshop::endPreview();fun::reset();mx::reset();
-            player::reset();
-            vehicles::resetPerformance();
-            world::reset();
-            visuals::reset();
-            npc::reset();
-            vautodrive::reset();
+        .action("Unload Mango Menu", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
+            stopEffects();
             bodyshape::off();
             addons::shutdown();
             ui::close();
             g_unloaded = true;
-            util::notify("Kerosene unloaded");
+            util::notify("Mango Menu unloaded");
         });
     ui::get(id)
         .action("Move & Resize", "Arrows to move. PgUp / PgDn to resize.", ui::editLayout)
         .link("Appearance", appearanceM, "Previews, colors and size.")
+        .link("Controller", controllerM, "Controls for your gamepad and shortcuts.")
         .link("Updates", updatePage, "Get new version alerts from GitHub.")
         .val([]{return updates::state()==updates::State::Unknown ? std::string() : updates::status();})
         .toggle("Vehicle Preload", &s.warmVehicles, "Load one vehicle when you pause on its row.", persist).noSave()
@@ -520,23 +560,13 @@ int buildMenu() {
         .val([] { const int n = ui::unseenNewCount(); return n ? util::fmt("%d", n) : std::string(); })
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
-        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
-            vnokey::stop();
-            freecam::ghost(false);
-            freecam::setActive(false);
-            noclip::off();
-            firstperson::off();
-            vshop::endPreview();fun::reset();mx::reset();
-            player::reset();
-            vehicles::resetPerformance();
-            world::reset();
-            visuals::reset();
-            npc::reset();
-            vautodrive::reset();
+        .action("Turn Everything Off", "Switch off every Mango Menu effect: player, world, visuals, NPC, freecam, noclip.", [] {
+            remember::stopPendingToggles();
+            stopEffects();
             util::notify("Mango Menu • Effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })
-        .link("Advanced", advancedM, "Addon settings, diagnostics, reloading the data files, unloading Kerosene.")
+        .link("Advanced", advancedM, "Addon settings, diagnostics, reloading the data files, unloading Mango Menu.")
         .link("About", about, "Version, credits and licences.");
 
     // Hotkeys: press a row, then the new key (Esc: no key; Backspace cancels). Two hotkeys can't share a key.
@@ -549,7 +579,7 @@ int buildMenu() {
                          "ViceHook's key that unloads every plugin and loads them again (Insert until you change it; kept "
                          "in ViceHook.ini beside ViceHook.dll). Press this, then the new key; Esc: no key at all (for "
                          "OptiScaler, whose overlay is on Insert too). On a pad: hold one button and press another. Right: "
-                         "back to Insert, no pad combo. Needs Kerosene 0.11.0's ViceHook.dll.",
+                         "back to Insert, no pad combo.",
                          [h] { rebindHotkey(h); })
                     .val([h] { return hotkeyValue(h); })
                     .right([h] { clearHotkey(h); }, "Back to Insert")
@@ -569,10 +599,8 @@ int buildMenu() {
                 h == ui::Hotkey::VehicleJump || h == ui::Hotkey::RestoreCharacter)
                 m.markNew("0.11.0");
         }
-        m.action("Reset Hotkeys", "Back to the automatic keys for the menu, clean recording, Ghost Observer, Noclip "
-                 "and First Person: VIctory F7 F8 F9 F11 F5, darner F6 F10 F9 F11 F5, larp F4 F3 F1 F11 F12, Nerr F5 "
-                 "F8 Home F11 F12, MiniXS F4 F2 Home F11 End, Vodka F4 F3 F2 F11 F12. The other hotkeys have none, and "
-                 "every pad combo but the menu's goes. Reload Plugins keeps its key (ViceHook's).", [] {
+        m.action("Reset Hotkeys", "Restore automatic keys for this host and reset controller shortcuts. "
+                 "Reload Plugins keeps its ViceHook binding.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
                 save();
@@ -593,8 +621,8 @@ int buildMenu() {
     };
 
     ui::get(diag).rebuild = [](ui::Menu& m) {
-        m.info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
-            .info("Game Build", "Kerosene was built and checked against " KEROSENE_GAME_BUILD_STR ".", [] {
+        m.info("Mango Menu", "Plugin version.", [] { return std::string("v" MANGO_VERSION); })
+            .info("Game Build", "Mango Menu was built and checked against " KEROSENE_GAME_BUILD_STR ".", [] {
                 uint32_t v = getGameVersion();
                 return v == KEROSENE_GAME_BUILD ? std::string(KEROSENE_GAME_BUILD_STR " (OK)") : util::fmt("%u (untested)", v);
             })
@@ -602,8 +630,7 @@ int buildMenu() {
                 uint32_t v = getHookVersion();
                 return util::fmt("%u.%u.%u", (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
             })
-            .info("One Copy Check", "Only one copy of Kerosene runs a game: any other copy in the mods folder waits (or, if it's older "
-                  "than 0.9.1, is stopped and named in a notification), so nothing happens twice.", [] { return instance::status(); })
+            .info("One Copy Check", "Only one copy of Mango Menu runs at a time. Other copies wait.", [] { return instance::status(); })
             .info("Vehicle Models", "Accepted by the game / checked / listed.", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::VEHICLES), models::checked(models::VEHICLES), models::list(models::VEHICLES).size());
             })
@@ -626,9 +653,9 @@ int buildMenu() {
     };
 
     ui::get(about)
-        .info("Kerosene", "A story-mode menu for GTA VI, built on the ViceHook SDK.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        .info("Mango Menu", "A story-mode menu for GTA VI, built on the ViceHook SDK.", [] { return std::string("v" MANGO_VERSION); })
         .info("Target", "", [] { return std::string(KEROSENE_GAME_BUILD_STR); })
-        .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
+        .info("ViceHook", "Script hook, overlay and spawn calls: github.com/ACDevkit/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
         .info("Translation", "Simplified Chinese and the translation system: xuanwoa (github.com/xuanwoa), pull request #15. French: urattems, "
@@ -652,7 +679,7 @@ int buildMenu() {
               "pull request #58.")
         .info("Reveal Map", "The game's one fog map, found in the running game: Kyuhl (github.com/Kyuhl), pull request #48.")
         .info("Add Cash from $0", "Paying the character you control through the game's own transaction: the method from worldsmith by "
-              "worldsmithh and the worldsmith contributors (GPL-3.0-or-later), the 1.0.2.1 addresses found by woxa99. Kerosene's code is its own.")
+              "worldsmithh and the worldsmith contributors (GPL-3.0-or-later), the 1.0.2.1 addresses found by woxa99.")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Hotkeys under larp", "The menu off larp's F5 and F8, and keys of their own for Nerr and MiniXS: Marek-Codex (github.com/Marek-Codex), pull request #49.")
         .info("Vehicle Mods", "Live custom paint from the game's own paint catalog, and nitrous: Marek-Codex, pull request #23, after VISE by letilav0 (MIT).")
@@ -671,14 +698,14 @@ int buildMenu() {
         .info("Police Siren", "A police siren on any car or motorbike, run with the horn, and the research behind it: Gamen0ut, "
               "pull request #70, found in game.")
         .info("Wardrobe Reports", "The 0.11.0 wardrobe and Model Changer fixes: BrianFinch-1 (#75, with the cause), Shametal (#25), "
-              "IAmZT90 (#76), xiaomingwa (#89), kleokaye-del (#40), 0x4D6174 and joe85 (#41), on github.com/ACDevkit/Kerosene.")
+              "IAmZT90 (#76), xiaomingwa (#89), kleokaye-del (#40), 0x4D6174 and joe85 (#41).")
         .info("Fighting and Looks", "Research behind Fight Like Your Character, Wear Their Look and Match Body: VISE by letilav0 (MIT), "
               "the Protagonist Swap Mod by Sweet-Victory, VIper's Ped Shared Assets and DurtyFree's GTA VI data dumps. No code taken.")
         .info("LarpCity Controller", "The report behind the controller fix, with the setting that showed it: TreehunterAPP "
               "(Discord).")
         .info("Performance Reports", "The 0.11.1 stutter and FPS fix: nathanielpj90-ctrl (#116, with the cause, and pull "
               "request #117), GoodSmarts (pull request #124), Syarx (#66), Eisbrecher17, olegend965 and BryanHf2 (#119), "
-              "Gage97022751 (#123), PizzaTimeLOL (#135), on github.com/ACDevkit/Kerosene.")
+              "Gage97022751 (#123), PizzaTimeLOL (#135).")
         .info("0.11.1 Fixes", "Heat during a chase: Gamen0ut, pull request #114 (issue #113). Density None that empties the "
               "streets: akarakalp, pull request #111, reported by ryleymcc (issue #52). Deleting a vehicle you sit in: "
               "akarakalp, pull request #112. The menu over a black screen: DeVerino-DVR, the cause and fix (issue #47, "
@@ -692,7 +719,7 @@ int buildMenu() {
         .info("Reload Plugins Key", "ViceHook's plugin reload on a key of your choice, or none (OptiScaler's overlay is on Insert "
               "too): asked for by a user in the Fluxer community.")
         .info("SDL 3", "In the larp zip, for larp builds without one: the official SDL3.dll (zlib licence), libsdl.org.")
-        .info("Offline Only", "Story mode only. Kerosene never touches online play.");
+        .info("Offline Only", "Story mode only. Mango Menu never touches online play.");
     return id;
 }
 

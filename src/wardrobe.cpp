@@ -17,6 +17,7 @@
 #include "kerosene.h"
 #include "mango_unlocks.h"
 #include "mango_hair.h"
+#include "wear_parts.h"
 
 #include <algorithm>
 #include <array>
@@ -329,7 +330,16 @@ std::string wornIn(int cat) {
 
 // Outfits: lists of worn item ids per character, in Kerosene\outfits.ini.
 std::wstring outfitsPath() { return util::dataDir() + L"outfits.ini"; }
-void saveOutfits(const util::Ini& ini) {
+// Read studio labels from older installations without writing anything on menu open.
+// After the first successful save, labels and outfits share one file and one write.
+bool loadOutfits(util::Ini& ini) {
+    if (!ini.load(outfitsPath())) return false;
+    if (!ini.get("slot.namesMigrated").empty()) return true;
+    util::Ini old;
+    if (old.load(util::dataDir() + L"outfit_names.ini")) wearparts::legacyNames(ini, old);
+    return true;
+}
+bool saveOutfits(const util::Ini& ini) {
     util::Ini clean;  // only jason_* / lucia_* / model.* keys (an early 0.4.0 build wrote its header without a newline)
     for (const auto& kv : ini.kv) {
         const std::string& k = kv.first;
@@ -338,7 +348,8 @@ void saveOutfits(const util::Ini& ini) {
             k.find(' ') == std::string::npos && !kv.second.empty())
             clean.set(k, kv.second);
     }
-    clean.save(outfitsPath(), "# Kerosene saved outfits: jason_N / lucia_N: the item ids each story character wears (Wardrobe > Outfits);\n"
+    clean.set("slot.namesMigrated", "1");
+    return clean.save(outfitsPath(), "# Mango Menu saved outfits: jason_N / lucia_N: the item ids each story character wears (Wardrobe > Outfits);\n"
                               "# slot.N = model|outfit: an outfit of any ped, with its model (0.10.0; see docs/DEVELOPING.md);\n"
                               "# =item:category[:key] every piece worn when it was saved (0.11.0, put back 1:1); count.* how many slots\n");
 }
@@ -359,6 +370,10 @@ struct Composed { bool built = false; double seconds = 0; std::vector<uint32_t> 
 Composed composeStory(const Ped& sp, const std::vector<uint32_t>& items, const std::vector<uint32_t>& live);
 bool takeOffPed(const Ped p, const std::string who, const uint32_t item, const uint32_t cat, const std::string name, bool quiet = false);
 bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std::string name, bool quiet = false, uint32_t pack = 0);
+bool isFacialHair(uint32_t item);
+bool isBeardCat(uint32_t cat);
+bool beardOn(const Ped& p, const std::string& who, uint32_t id, const std::string& name, bool quiet);
+uint32_t beardItemOn(const Ped& p);
 std::set<uint32_t> g_giveRefused;  // asked once per session: the give wait is 2 s
 // #75: the outfit's live-look pieces on the story character, checked after the wardrobe's build has landed (dressStoryLive).
 struct LiveResult { int put = 0, off = 0, rounds = 0; std::vector<uint32_t> missing; };
@@ -603,7 +618,7 @@ void applyList(const std::string& list, std::string what, int forLead = -1) {
 }
 void rememberOriginal() {
     util::Ini ini;
-    ini.load(outfitsPath());
+    loadOutfits(ini);
     const std::string k = util::fmt("%s_original", whoMale() ? "jason" : "lucia");
     if (ini.get(k).empty() && g_cOk) {
         ini.set(k, wornList());
@@ -623,7 +638,7 @@ void clearStoryOutfit() {
     const uint32_t cur = storyOutfit();
     if (!cur) return;
     util::Ini ini;
-    ini.load(outfitsPath());
+    loadOutfits(ini);
     // Kept for Restore Story Outfit only when it can be a story outfit: never while a look from Wear Their Look is on or
     // coming off (in game, 2026-12-11: 51181400, the outfit the game made for the look, came back after every build;
     // kept as "the story outfit", Restore Story Outfit would have put the look back on).
@@ -718,7 +733,7 @@ const CatParts kParts[] = {
     {"Shoes", "shoes boots"}, {"Socks", "socks"}, {"Hats & Caps", "hats"}, {"Helmets", "helmets"}, {"Masks", "masks bandanas"},
     {"Glasses", "shades goggles"}, {"Headphones & Earbuds", "headphones"}, {"Necklaces & Chains", "necklaces neckwear"},
     {"Watches", "watches"}, {"Bracelets", "bracelets"}, {"Rings", "rings"}, {"Gloves", "gloves"},
-    {"Bags", "backpacks handbags dufflebags bagstraps slings"}, {"Body Armor", "armortorso armorarm armorleg"},
+    {"Bags", "backpacks handbags dufflebags bagstraps slings"}, {"Body Armor", "armortorso"},
     {"Piercings & Earrings", "piercings"},
 };
 std::vector<uint32_t> partsOf(uint32_t item) {
@@ -884,6 +899,20 @@ void setPiece(uint32_t id, std::string name, bool on) {
     if (on) keepOff("you put something on");
     jobs::post(util::fmt(on ? "Wearing %s" : "Taking off %s", name.c_str()).c_str(), [id, name, on] {
         if (!reload()) return util::notify("Wardrobe unavailable: %s", i18n::tr(g_cWhy).c_str());
+        if (on && isFacialHair(id)) {
+            const Ped lead = persPed();
+            if (!alive(lead) || !wearOnPed(lead, whoLabel(), id, name)) return;
+            if (lead != persPed() || !reload() || !owned(id)) return;
+            unequipReplaced(id);
+            if (lead != persPed() || !reload()) return;
+            const Owned* o = owned(id);
+            if (o && !o->worn) {
+                const uint64_t g[2] = {o->guid[0], o->guid[1]};
+                equip(g_c.inv, g, true);
+                waitWorn(id, true);
+            }
+            return ui::refresh();
+        }
         std::vector<uint32_t> wentOn, cameOff;
         // #75: the live-look pieces on now. A wardrobe change that builds the look drops them all (the build only knows
         // the wardrobe), so the ones the new piece doesn't take the place of go back on afterwards.
@@ -1081,7 +1110,7 @@ void restoreStoryOutfit() {
         // 0.11.0: a look from Wear Their Look comes off first, and stays off. Left on, Keep It On put it straight back a
         // second after the story outfit went on (in game, 2026-12-11: three presses, the look back each time).
         util::Ini ini;
-        ini.load(outfitsPath());
+        loadOutfits(ini);
         const std::string saved = ini.get(storyKey());  // read before the look comes off (nothing it holds is kept as this)
         bool lookOff = false;
         if (wearlook::active()) lookOff = wearlook::takeOff(nullptr, true) == 1;
@@ -1459,6 +1488,7 @@ bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std:
     std::string why;
     if (!alive(p)) return say(util::fmt(i18n::tr("%s is gone").c_str(), who.c_str()));
     metaped::PieceKey k;
+    if (isFacialHair(id)) return beardOn(p, who, id, name, quiet);
     if (pack ? !extraKey(p, id, pack, &k) : !metaped::pieceKey(p, id, &k, &why) && !(catalog(id) == nullptr && extraKey(p, id, 0, &k))) {
         util::log("wardrobe: %s on %s: no key: %s", name.c_str(), who.c_str(), why.c_str());
         return say(util::fmt(i18n::tr("%s: %s can't go on: %s").c_str(), who.c_str(), name.c_str(), i18n::tr(why).c_str()));
@@ -1499,8 +1529,15 @@ bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std:
             if (x.item == id && std::find(into.begin(), into.end(), x.cat) == into.end()) into.push_back(x.cat);
         }
         const bool body = storyPedNow(p) || metaped::hasBody(cats);
+        std::vector<std::string> armor;
+        for (uint32_t cat : into) {
+            const std::string part = wearparts::base(metaped::name(cat));
+            if (part == "armortorso" || part == "armorarm" || part == "armorleg") armor.push_back(part);
+        }
         for (const metaped::Worn& x : w) {
-            if (!x.item || x.item == id || metaped::bodyPart(x.cat) || std::find(into.begin(), into.end(), x.cat) == into.end()) continue;
+            if (!x.item || x.item == id || metaped::bodyPart(x.cat)) continue;
+            if (std::find(into.begin(), into.end(), x.cat) == into.end() &&
+                (armor.empty() || !wearparts::samePart(metaped::name(x.cat), armor))) continue;
             if (metaped::covers(x.cat) && !body) continue;
             if (std::find(replaced.begin(), replaced.end(), x.item) == replaced.end()) replaced.push_back(x.item);
         }
@@ -1597,7 +1634,7 @@ void stripPed(const Ped p, const std::string who) {
 void restorePed(const Ped p, const std::string who) {
     if (!alive(p)) return util::notify(i18n::tr("%s is gone").c_str(), who.c_str());
     PedState& st = stateOf(p);
-    if (!st.snapped) return util::notify(i18n::tr("%s is in its own clothes: Kerosene hasn't changed them").c_str(), who.c_str());
+    if (!st.snapped) return util::notify(i18n::tr("%s is in its own clothes: Mango Menu hasn't changed them").c_str(), who.c_str());
     const std::vector<Saved> original = st.original;
     const uint64_t model = st.model;
     int originalLook = st.originalLook >= 0 ? st.originalLook : knownLook(model, originalItems(st));
@@ -1742,13 +1779,19 @@ bool exactly(const Ped& p, const std::vector<metaped::Worn>& want, const std::st
         extra.clear();
         missing.clear();
         fixedNot.clear();
-        for (const metaped::Worn& x : want)
-            if (!in(on, x.item)) (x.keyAt >= 0 && std::find(tried.begin(), tried.end(), x.item) == tried.end() ? missing : fixedNot).push_back(x);
+        for (auto x : want) {
+            if (in(on, x.item)) continue;
+            const bool garment = catalog(x.item) && !isBody(x.item);
+            const bool allowed = garment || (!metaped::buildPart(x.cat) && (metaped::listable(x.cat) || isBeardCat(x.cat)));
+            const bool fresh = std::find(tried.begin(), tried.end(), x.item) == tried.end();
+            if (fresh && (x.keyAt >= 0 || (allowed && metaped::pieceKey(p, x.item, &x.key, nullptr)))) missing.push_back(x);
+            else fixedNot.push_back(x);
+        }
         for (const metaped::Worn& x : on) {
             if (in(want, x.item)) continue;
-            if (metaped::bodyPart(x.cat) || !(metaped::listable(x.cat) || catalog(x.item))) { fixedNot.push_back(x); continue; }
+            if (metaped::bodyPart(x.cat) || !(metaped::listable(x.cat) || catalog(x.item) || isBeardCat(x.cat))) { fixedNot.push_back(x); continue; }
             // hair: only when no saved hair of the same kind is still missing (it would leave them bald)
-            if (metaped::hair(x.cat) && std::any_of(fixedNot.begin(), fixedNot.end(), [&x](const metaped::Worn& y) { return y.cat == x.cat; })) {
+            if ((metaped::hair(x.cat) || isBeardCat(x.cat)) && std::any_of(fixedNot.begin(), fixedNot.end(), [&x](const metaped::Worn& y) { return y.cat == x.cat || (isBeardCat(y.cat) && isBeardCat(x.cat)); })) {
                 fixedNot.push_back(x);
                 continue;
             }
@@ -1761,7 +1804,14 @@ bool exactly(const Ped& p, const std::vector<metaped::Worn>& want, const std::st
         for (const metaped::Worn& x : missing) keys.push_back(x.key), tried.push_back(x.item);
         std::vector<uint32_t> didnt;
         if (!keys.empty()) wearKeys(p, keys, &didnt);
-        for (const metaped::Worn& x : extra) metaped::removeItem(p, x.item, nullptr);
+        if (!alive(p)) return false;
+        for (const metaped::Worn& x : extra) {
+            if ((metaped::hair(x.cat) || isBeardCat(x.cat)) && std::any_of(missing.begin(), missing.end(), [&](const metaped::Worn& y) {
+                return (y.cat == x.cat || (isBeardCat(x.cat) && isBeardCat(y.cat))) &&
+                       std::find(didnt.begin(), didnt.end(), uint32_t(y.key.lo)) != didnt.end();
+            })) continue;
+            metaped::removeItem(p, x.item, nullptr);
+        }
         WAIT(250);
     }
     // What still differs, read once more.
@@ -1847,16 +1897,35 @@ int slotCount(const util::Ini& ini, const std::string& which) {
 }
 int slotCount(const std::string& which) {
     util::Ini ini;
-    ini.load(outfitsPath());
+    loadOutfits(ini);
     return slotCount(ini, which);
+}
+// Show the chosen name without changing the numbered key behind hotkeys and favorites.
+void outfitRow(ui::Menu& m, const util::Ini& ini, const std::string& key, int slot,
+               bool rename, const std::string& prefix = {}) {
+    const std::string raw = ini.get(key);
+    if (raw.empty() || m.items.empty()) return;
+    const std::string name = ini.get(key + ".name");
+    if (!name.empty()) m.items.back().label = prefix + util::fmt("%d. %s", slot, name.c_str());
+    if (!rename) return;
+    m.right([key, raw, name] {
+        ui::textInput("Rename outfit", name, [key, raw, name](const std::string& input) {
+            if (input == name) return;
+            util::Ini current;
+            if (!loadOutfits(current) || !wearparts::rename(current, key, raw, name, input))
+                return util::notify("Outfit changed. Reopen the list.");
+            if (!saveOutfits(current)) return util::notify("Could not save name");
+            ui::refresh();
+        });
+    }, "Rename");
 }
 // 5 more slots in a list (count.<which> in outfits.ini).
 void addSlots(const std::string& which) {
     util::Ini ini;
-    ini.load(outfitsPath());
+    loadOutfits(ini);
     const int n = std::min(kMostSlots, slotCount(ini, which) + kMoreSlots);
     ini.seti("count." + which, n);
-    saveOutfits(ini);
+    if (!saveOutfits(ini)) return util::notify("Could not save outfit slots");
     util::notify(i18n::tr("%d outfit slots").c_str(), n);
 }
 // The Add More Slots row at the bottom of a list of outfit slots.
@@ -1880,7 +1949,7 @@ bool migrateOutfits(util::Ini& ini) {
         for (int i = 1; i <= slotCount(ini, "slots") && !free; ++i)
             if (ini.get(slotKey(i)).empty()) free = i;
         if (!free) { util::log("wardrobe: no free outfit slot for %s (kept as it is)", k.c_str()); break; }
-        ini.set(slotKey(free), k.substr(6, us - 6) + "|" + v);
+        wearparts::putSlot(ini, slotKey(free), k.substr(6, us - 6) + "|" + v);
         ini.set(k, "");
         util::log("wardrobe: outfit %s moved to slot %d", k.c_str(), free);
         moved = true;
@@ -2042,9 +2111,12 @@ bool saveOutfit(const Ped& p, int slot, std::string* why) {
         return false;
     }
     util::Ini ini;
-    ini.load(outfitsPath());
-    ini.set(slotKey(slot), modelId(p) + "|" + encode(o));
-    saveOutfits(ini);
+    loadOutfits(ini);
+    wearparts::putSlot(ini, slotKey(slot), modelId(p) + "|" + encode(o));
+    if (!saveOutfits(ini)) {
+        if (why) *why = "Could not write outfits.ini";
+        return false;
+    }
     util::log("wardrobe: saved outfit %d: %s (%s): look %d, %zu pieces, %zu look pieces off, %zu that can't be saved; 1:1: %s", slot, pedLabel(p).c_str(),
               modelId(p).c_str(), o.look, o.keys.size(), o.minus.size(), o.kept.size(), pieceList(o.exact).c_str());
     return true;
@@ -2190,7 +2262,7 @@ void liveNextLook() {
 // swapped for one of it where it stands).
 void wearSlot(int slot) {
     util::Ini ini;
-    ini.load(outfitsPath());
+    loadOutfits(ini);
     const Slot s = readSlot(ini, slot);
     if (s.empty()) return util::notify(i18n::tr("Outfit %d is empty").c_str(), slot);
     const std::string what = util::fmt(i18n::tr("outfit %d").c_str(), slot);
@@ -2317,7 +2389,7 @@ void liveRows(ui::Menu& m) {
                  }).exp()
             .noSave();  // this ped's own state, not a choice to keep
     }
-    m.action(i18n::tr("Put Clothes Back"), i18n::tr("Back in the clothes this ped wore before Kerosene's first change: what wasn't there comes off, what "
+    m.action(i18n::tr("Put Clothes Back"), i18n::tr("Back in the clothes this ped wore before Mango Menu's first change: what wasn't there comes off, what "
              "was there goes on again, the game's own pieces included."),
              [] {
                  Ped q;
@@ -2455,6 +2527,7 @@ void buildLiveMenus() {
         const std::string f = util::lower(m.filter), catName = kCats[g_liveCatIdx].name;
         const int group = kCats[g_liveCatIdx].group;
         const Ped p = liveTarget();
+        const uint32_t beardNow = catName == "Facial Hair" ? beardItemOn(p) : 0;
         std::vector<uint32_t> on;  // what the ped wears now, read once for the page
         if (alive(p))
             for (const Piece& q : piecesOn(p)) on.push_back(q.item);
@@ -2464,10 +2537,10 @@ void buildLiveMenus() {
             const std::string l = label(c) + genderTag(c, g_liveAllGenders);
             if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
             const uint32_t idv = c.id;
-            const bool wearing = std::find(on.begin(), on.end(), idv) != on.end();
-            m.action(l, util::fmt(i18n::tr(wearing ? "Wearing it now: select to take it off. Item 0x%08X.%s" : "Select to put it on. Item 0x%08X.%s").c_str(), idv,
+            const bool wearing = idv == beardNow || std::find(on.begin(), on.end(), idv) != on.end();
+            m.action(l, util::fmt(i18n::tr(wearing && !isFacialHair(idv) ? "Wearing it now: select to take it off. Item 0x%08X.%s" : "Select to put it on. Item 0x%08X.%s").c_str(), idv,
                                   c.gender == 1 ? i18n::tr(" Men's.").c_str() : c.gender == 2 ? i18n::tr(" Women's.").c_str() : "") + flagNote(c),
-                     [idv, l, wearing] { if (wearing) liveOff(idv, 0, l); else livePut(idv, l); })
+                     [idv, l, wearing] { if (wearing && !isFacialHair(idv)) liveOff(idv, 0, l); else livePut(idv, l); })
                 .val([wearing] { return i18n::tr(wearing ? "Wearing" : "Put On"); });
         }
     };
@@ -2480,11 +2553,11 @@ void buildLiveMenus() {
         const std::vector<uint32_t>& mine = addedOn(p);
         for (const Piece& q : on) {
             const std::string l = pieceName(q.item, q.cat);
-            const bool byKerosene = std::find(mine.begin(), mine.end(), q.item) != mine.end();
+            const bool byMango = std::find(mine.begin(), mine.end(), q.item) != mine.end();
             const uint32_t item = q.item, cat = q.cat;
             m.action(l, util::fmt(i18n::tr("%s. Select to take it off. Item 0x%08X.").c_str(), metaped::name(q.cat).c_str(), q.item),
                      [item, cat, l] { liveOff(item, cat, l); })
-                .val([byKerosene] { return i18n::tr(byKerosene ? "Put On" : "Own"); });
+                .val([byMango] { return i18n::tr(byMango ? "Put On" : "Own"); });
         }
     };
     // Character Looks (0.10.0, pull request #26 by dschmidt10): the model's own looks, any one of them on the ped.
@@ -2534,9 +2607,9 @@ void buildLiveMenus() {
         const Ped p = liveTarget();
         if (!alive(p)) { m.info("Ped", "No ped selected.", [] { return i18n::tr("none"); }); return; }
         util::Ini ini;
-        ini.load(outfitsPath());
+        loadOutfits(ini);
         if (migrateOutfits(ini)) saveOutfits(ini);
-        m.action(i18n::tr("Original Look"), i18n::tr("Put Clothes Back: what this ped wore before Kerosene's first change."), [] {
+        m.action(i18n::tr("Original Look"), i18n::tr("Put Clothes Back: what this ped wore before Mango Menu's first change."), [] {
             Ped q;
             std::string who;
             if (liveReady(&q, &who)) jobs::post(i18n::tr("Putting clothes back").c_str(), [q, who] { restorePed(q, who); });
@@ -2552,6 +2625,7 @@ void buildLiveMenus() {
                                                            : util::fmt(i18n::tr("This ped is swapped for %s where it stands, in this outfit.").c_str(), slotWho(sl).c_str()));
             const std::string who = sl.empty() ? i18n::tr("empty") : slotWho(sl);
             m.action(util::fmt(i18n::tr("Outfit %d").c_str(), n), desc, [n] { wearSlot(n); }).val([who] { return who; });
+            outfitRow(m, ini, slotKey(n), n, true);
         }
         // Your story character's own outfits, while you're a model: back to them in that outfit.
         if (g_liveMode == Live::Self && game::transformed()) {
@@ -2575,7 +2649,7 @@ void buildLiveMenus() {
     };
     ui::get(g_outfitSave).rebuild = [](ui::Menu& m) {
         util::Ini ini;
-        ini.load(outfitsPath());
+        loadOutfits(ini);
         const int slots = slotCount(ini, "slots");
         for (int n = 1; n <= slots; ++n) {
             const Slot sl = readSlot(ini, n);
@@ -2587,35 +2661,173 @@ void buildLiveMenus() {
                          std::string why;
                          if (!saveOutfit(q, n, &why)) return util::notify("%s", why.c_str());
                          util::Ini in2;
-                         in2.load(outfitsPath());
+                         loadOutfits(in2);
                          util::notify(i18n::tr("Saved outfit %d: %s").c_str(), n, slotSummary(readSlot(in2, n)).c_str());
                          ui::refresh();
                      }).val([who] { return who; });
+            outfitRow(m, ini, slotKey(n), n, false);
         }
         addSlotsRow(m, "slots");
     };
     ui::get(g_outfitDelete).rebuild = [](ui::Menu& m) {
         util::Ini ini;
-        ini.load(outfitsPath());
+        loadOutfits(ini);
         int listed = 0;
         const int slots = slotCount(ini, "slots");
         for (int n = 1; n <= slots; ++n) {
             const Slot sl = readSlot(ini, n);
             if (sl.empty()) continue;
             ++listed;
-            m.action(util::fmt(i18n::tr("Delete Outfit %d").c_str(), n), slotSummary(sl), [n] {
+            m.action(util::fmt(i18n::tr("Delete Outfit %d").c_str(), n), slotSummary(sl), [n, old = ini.get(slotKey(n))] {
                 util::Ini in2;
-                in2.load(outfitsPath());
-                in2.set(slotKey(n), "");
-                saveOutfits(in2);
+                if (!loadOutfits(in2) || in2.get(slotKey(n)) != old) return util::notify("Outfit changed. Reopen the list.");
+                wearparts::putSlot(in2, slotKey(n), "");
+                if (!saveOutfits(in2)) return util::notify("Could not delete outfit");
                 util::notify(i18n::tr("Outfit %d deleted").c_str(), n);
                 ui::refresh();
             }).val([who = slotWho(sl)] { return who; });
+            outfitRow(m, ini, slotKey(n), n, false, "Delete ");
         }
         if (!listed) m.info("Outfits", "No saved outfits.", [] { return std::string("0"); });
     };
 }
 
+// Barber styles are made of multiple pieces. Resolve them on a temporary helper instead of rebuilding the player.
+bool isBeardCat(uint32_t cat) {
+    static const uint32_t parts[] = {util::joaat("mustache"), util::joaat("chin"), util::joaat("chops"), util::joaat("stubble")};
+    return wearparts::base(metaped::name(cat)) == "beard" || std::find(std::begin(parts), std::end(parts), cat) != std::end(parts);
+}
+bool isFacialHair(uint32_t id) {
+    const CatItem* ci = catalog(id);
+    return ci && std::string(kCats[ci->parts].name) == "Facial Hair";
+}
+std::vector<metaped::Worn> beardPieces(const Ped& p) {
+    std::vector<metaped::Worn> v = everyPiece(p);
+    v.erase(std::remove_if(v.begin(), v.end(), [](const metaped::Worn& x) { return !isBeardCat(x.cat); }), v.end());
+    return v;
+}
+std::string beardList(const std::vector<metaped::Worn>& v) {
+    std::string out;
+    for (const metaped::Worn& x : v) {
+        std::string cat = metaped::name(x.cat);
+        for (const char* n : {"mustache", "chin", "chops", "stubble"}) if (x.cat == util::joaat(n)) cat = n;
+        out += (out.empty() ? "" : " ") + cat + util::fmt(":%08X", x.item);
+    }
+    return out.empty() ? "none" : out;
+}
+std::map<std::pair<uint64_t, uint32_t>, std::vector<metaped::Worn>> g_beards;  // {model, barber item} -> its pieces, once a session
+// Worker fiber: the pieces barber item id is made of on p's model.
+bool beardFor(const Ped& p, uint32_t id, std::vector<metaped::Worn>* out, std::string* why) {
+    out->clear();
+    const uint64_t model = game::modelOf(p);
+    const auto known = g_beards.find({model, id});
+    if (known != g_beards.end()) { *out = known->second; return true; }
+    const Ped me = game::me();
+    if (!model || !alive(me)) return false;
+    Vector3 pos = game::coords(me);
+    pos.z -= 25.f;
+    game::loadModel(model, 6000);
+    Ped h;
+    const bool ok = game::createHelperPed(model, pos, game::heading(me), &h);
+    game::releaseModel(model);
+    if (!ok || !game::exists(h)) { *why = "no ped of their model could be made to read the beard off"; return false; }
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(h, TRUE, TRUE);
+    ENTITY::SET_ENTITY_VISIBLE(h, FALSE);
+    ENTITY::SET_ENTITY_COLLISION(h, FALSE, FALSE, FALSE);
+    ENTITY::SET_ENTITY_INVINCIBLE(h, TRUE);
+    game::teleport(h, pos);
+    ENTITY::FREEZE_ENTITY_POSITION(h, TRUE);
+    auto same = [](const std::vector<metaped::Worn>& a, const std::vector<metaped::Worn>& b) { return wearparts::sameItems(wearparts::items(a), wearparts::items(b)); };
+    // Dressed in the item: its facial hair once it's no longer `from` and has stopped changing for 0.4 s (4 s at most).
+    auto dressed = [&](const std::vector<metaped::Worn>& from) {
+        if (!metaped::dress(h, {id}, why)) { *why = "the game wouldn't dress a ped in it: " + *why; return false; }
+        std::vector<metaped::Worn> last;
+        int still = 0;
+        for (const double until = util::now() + 4.0; util::now() < until && game::exists(h);) {
+            WAIT(100);
+            if (!game::exists(h)) return false;
+            ENTITY::SET_ENTITY_VISIBLE(h, FALSE);
+            const std::vector<metaped::Worn> now = beardPieces(h);
+            still = !now.empty() && !same(now, from) && same(now, last) ? still + 1 : 0;
+            last = now;
+            if (still >= 4) { *out = now; return true; }
+        }
+        return false;
+    };
+    // The whole of its facial hair, its own pieces included: what the game itself shows for the style. No change can also
+    // mean the style is the beard the ped already has (Shaped Stubble, a fresh Jason's own 8580B9D6): that beard off, and
+    // dressed again. Only when the game puts it back is it the style's.
+    const std::vector<metaped::Worn> own = beardPieces(h);
+    bool found = dressed(own), again = false;
+    if (!found && why->empty() && !own.empty() && game::exists(h)) {
+        again = true;
+        for (const metaped::Worn& x : own) metaped::removeItem(h, x.item, nullptr);
+        for (const double until = util::now() + 2.0; util::now() < until && !beardPieces(h).empty();) WAIT(50);
+        if (!beardPieces(h).empty()) *why = "the hidden ped's own beard didn't come off";
+        else found = dressed({});
+    }
+    if (!found && why->empty()) *why = "the game gave a ped of their model no facial hair for it";
+    util::log("wardrobe: beard %08X on a hidden ped of %016llX (its own: %s): %s%s", id, (unsigned long long)model, beardList(own).c_str(),
+              found ? beardList(*out).c_str() : why->c_str(), found && again ? " (its own beard)" : "");
+    Ped gone = h;
+    game::deleteEntity(gone);
+    if (found) g_beards[{model, id}] = *out;
+    return found;
+}
+// The Facial Hair item p wears, 0 when none learned this session matches what's on them.
+uint32_t beardItemOn(const Ped& p) {
+    if (!alive(p)) return 0;
+    const uint64_t model = game::modelOf(p);
+    const std::vector<uint32_t> on = wearparts::items(beardPieces(p));
+    for (const auto& [key, pieces] : g_beards)
+        if (key.first == model && wearparts::sameItems(on, wearparts::items(pieces))) return key.second;
+    return 0;
+}
+// Worker fiber: barber item id on p, in place of all the facial hair they have (wearOnPed's way for Facial Hair).
+bool beardOn(const Ped& p, const std::string& who, uint32_t id, const std::string& name, bool quiet) {
+    auto refused = [&](const std::string& why) {
+        util::log("wardrobe: %s on %s: %s", name.c_str(), who.c_str(), why.c_str());
+        if (!quiet) util::notify(i18n::tr("%s: %s can't go on: %s").c_str(), who.c_str(), name.c_str(), i18n::tr("the game has no such piece for this body").c_str());
+        return false;
+    };
+    std::string why;
+    std::vector<metaped::Worn> pieces;
+    const uint64_t target = game::modelOf(p);
+    if (!beardFor(p, id, &pieces, &why)) return refused(why);
+    if (!alive(p) || game::modelOf(p) != target) return false;
+    snapshot(p);
+    const std::vector<metaped::Worn> was = beardPieces(p);
+    const wearparts::Swap swap = wearparts::swap(wearparts::items(was), wearparts::items(pieces));
+    std::vector<metaped::PieceKey> keys;  // the ones not on them yet
+    for (metaped::Worn& x : pieces) {
+        std::string w;
+        // one part missing would be another style: nothing goes on
+        if (!metaped::pieceKey(p, x.item, &x.key, &w)) return refused("no key for " + beardList({x}) + ": " + w);
+        x.keyAt = 0;
+        if (std::find(swap.on.begin(), swap.on.end(), x.item) != swap.on.end()) keys.push_back(x.key);
+    }
+    std::vector<uint32_t> didnt;
+    if (!keys.empty()) wearKeys(p, keys, &didnt);
+    if (!alive(p) || game::modelOf(p) != target) return false;
+    if (!didnt.empty()) {
+        for (uint32_t it : swap.on)
+            if (std::find(didnt.begin(), didnt.end(), it) == didnt.end()) metaped::removeItem(p, it, nullptr);
+        return refused(util::fmt("%zu of its %zu pieces didn't load: left as they were", didnt.size(), pieces.size()));
+    }
+    std::vector<uint32_t>& mine = addedOn(p);  // Kerosene's, so a later change keeps them and Save Current As saves them
+    for (uint32_t it : swap.off) {
+        metaped::removeItem(p, it, nullptr);
+        mine.erase(std::remove(mine.begin(), mine.end(), it), mine.end());
+    }
+    for (const metaped::Worn& x : pieces) {
+        if (std::find(mine.begin(), mine.end(), x.item) == mine.end()) mine.push_back(x.item);
+    }
+    if (p == game::me()) wearlook::chose(p);
+    util::log("wardrobe: %s on %s: %s, in place of %s", name.c_str(), who.c_str(), beardList(pieces).c_str(), beardList(was).c_str());
+    if (!quiet) util::notify("%s: %s", who.c_str(), name.c_str());
+    ui::refresh();
+    return true;
+}
 void storyLiveWear(uint32_t id, std::string name) {
     const Ped p = storyPed();
     util::log("wardrobe: the game wouldn't add %08X to %s's wardrobe: putting it on the live look", id, whoName());
@@ -2984,6 +3196,7 @@ int buildMenu() {
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         const std::string f = util::lower(m.filter);
         const std::string catName = kCats[g_cat].name;
+        const uint32_t beardNow = catName == "Facial Hair" ? beardItemOn(persPed()) : 0;
         std::vector<std::pair<uint32_t, uint32_t>> live = storyLivePieces();  // on the live look, not in the wardrobe (0.10.0)
         for (int i = 0; i < kItemCount; ++i) {
             const CatItem& c = kItems[i];
@@ -3000,20 +3213,20 @@ int buildMenu() {
                 const std::string l = label(c) + genderTag(c, g_allGenders || !fits(c));
                 if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
                 const uint32_t idv = c.id;
-                m.action(l, util::fmt(i18n::tr("Put on by Kerosene, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X.").c_str(), idv),
+                m.action(l, util::fmt(i18n::tr("Put on by Mango Menu, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X.").c_str(), idv),
                          [idv, liveCat, l] { storyLiveOff(idv, liveCat, l); })
                     .val([] { return i18n::tr("Wearing"); });
                 continue;
             }
             const bool mango=!o && closet::local(c);
-            if (g_ownedOnly && !o && !mango) continue;
+            if (g_ownedOnly && !o && !mango && c.id != beardNow) continue;
             std::string l = label(c) + genderTag(c, g_allGenders || !fits(c));
             if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
             const uint32_t idv = c.id;
-            const bool worn = o && o->worn;
+            const bool worn = isFacialHair(idv) ? idv == beardNow : o && o->worn;
             const bool has = o != nullptr;
             m.action(l,
-                     util::fmt("%s. Item 0x%08X.%s", i18n::tr(worn ? "Wearing it now (select to take it off)" : has ? "Select to put it on" : mango ? "Wear through Mango. Not stored in the game."
+                     util::fmt("%s. Item 0x%08X.%s", i18n::tr(worn && !isFacialHair(idv) ? "Wearing it now (select to take it off)" : has ? "Select to put it on" : mango ? "Wear through Mango. Not stored in the game."
                                                                                                                     : "Not in the wardrobe yet: select to add it and put it on").c_str(),
                                idv, i18n::tr(c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : "").c_str()) + (mango || has ? "" : flagNote(c)),
                      [idv, l, worn] { setPiece(idv, l, !worn); })
@@ -3027,7 +3240,7 @@ int buildMenu() {
         for (const auto& [item, cat] : storyLivePieces()) {  // on the live look, not in the wardrobe (0.10.0)
             const std::string l = itemName(item);  // a catalog piece or an extra piece (0.11.0)
             const uint32_t it = item, ct = cat;
-            m.action(l, util::fmt(i18n::tr("Put on by Kerosene, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X.").c_str(), item),
+            m.action(l, util::fmt(i18n::tr("Put on by Mango Menu, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X.").c_str(), item),
                      [it, ct, l] { storyLiveOff(it, ct, l); })
                 .val([] { return i18n::tr("Put On"); });
         }
@@ -3049,7 +3262,7 @@ int buildMenu() {
         reload();
         header(m);
         util::Ini ini;
-        ini.load(outfitsPath());
+        loadOutfits(ini);
         if (migrateOutfits(ini)) saveOutfits(ini);
         const std::string who = whoMale() ? "jason" : "lucia";
         const std::string orig = ini.get(who + "_original");
@@ -3067,6 +3280,7 @@ int buildMenu() {
             ++saved;
             m.action(util::fmt("Wear Outfit %d", s), "Change into this saved outfit.", [cur, s] { applyList(cur, util::fmt("outfit %d", s)); })
                 .val([cur] { return i18n::tr(storyHasExact(cur) ? "saved 1:1" : "saved"); });
+            outfitRow(m, ini, key, s, true);
         }
         if (!saved)
             m.info("No Saved Outfits", "Save what the character wears with Save Current As... below: every piece, 1:1.",
@@ -3085,6 +3299,7 @@ int buildMenu() {
                          jobs::post((i18n::tr("Changing model to") + " " + label).c_str(), [model, o, what] { becomeIn(model, o, what); });
                      })
                 .exp();
+            outfitRow(m, ini, slotKey(n), n, true, label + " / ");
         }
         m.link("Save Current As...", g_storySave, i18n::tr("Save what the character is wearing, every piece 1:1 (a look from Wear Their Look too), in one of its outfit slots."));
         m.link("Delete an Outfit...", g_storyDelete, i18n::tr("Empty one of the character's outfit slots."));
@@ -3094,7 +3309,7 @@ int buildMenu() {
         reload();
         header(m);
         util::Ini ini;
-        ini.load(outfitsPath());
+        loadOutfits(ini);
         const std::string who = whoMale() ? "jason" : "lucia";
         const int mine = slotCount(ini, who);
         for (int s = 1; s <= mine; ++s) {
@@ -3103,13 +3318,15 @@ int buildMenu() {
                 if (!reload()) return util::notify("Wardrobe unavailable");
                 const std::string list = storySaveList();
                 util::Ini in2;
-                in2.load(outfitsPath());
-                in2.set(key, list);
-                saveOutfits(in2);
+                loadOutfits(in2);
+                if (list.empty()) return util::notify("No outfit to save");
+                wearparts::putSlot(in2, key, list);
+                if (!saveOutfits(in2)) return util::notify("Could not save outfit");
                 util::log("wardrobe: %s saved as outfit %d: %s", whoName(), s, list.c_str());
                 util::notify("Saved outfit %d", s);
                 ui::refresh();
             }).val([cur] { return i18n::tr(cur.empty() ? "empty" : storyHasExact(cur) ? "saved 1:1" : "saved"); });
+            outfitRow(m, ini, key, s, false, "Save / ");
         }
         addSlotsRow(m, who);
     };
@@ -3117,21 +3334,22 @@ int buildMenu() {
         reload();
         header(m);
         util::Ini ini;
-        ini.load(outfitsPath());
+        loadOutfits(ini);
         const std::string who = whoMale() ? "jason" : "lucia";
         int listed = 0;
         for (int s = 1, mine = slotCount(ini, who); s <= mine; ++s) {
             const std::string key = util::fmt("%s_%d", who.c_str(), s);
             if (ini.get(key).empty()) continue;
             ++listed;
-            m.action(util::fmt(i18n::tr("Delete Outfit %d").c_str(), s), i18n::tr("Empty this slot."), [key, s] {
+            m.action(util::fmt(i18n::tr("Delete Outfit %d").c_str(), s), i18n::tr("Empty this slot."), [key, s, old = ini.get(key)] {
                 util::Ini in2;
-                in2.load(outfitsPath());
-                in2.set(key, "");
-                saveOutfits(in2);
+                if (!loadOutfits(in2) || in2.get(key) != old) return util::notify("Outfit changed. Reopen the list.");
+                wearparts::putSlot(in2, key, "");
+                if (!saveOutfits(in2)) return util::notify("Could not delete outfit");
                 util::notify(i18n::tr("Outfit %d deleted").c_str(), s);
                 ui::refresh();
             });
+            outfitRow(m, ini, key, s, false, "Delete ");
         }
         if (!listed) m.info("Outfits", "No saved outfits.", [] { return std::string("0"); });
     };
@@ -3280,7 +3498,7 @@ void testSelfWearOutfit(int slot) {
 }
 std::string testPedOutfitValue(const Ped& p, int slot) {
     util::Ini ini;
-    ini.load(outfitsPath());
+    loadOutfits(ini);
     (void)p;
     return ini.get(slotKey(slot));
 }
@@ -3349,7 +3567,7 @@ void writeLookFile(uint64_t model) {
         for (uint32_t it : items) v += (v.empty() ? "" : ",") + util::fmt("%08X", it);
         ini.set(util::fmt("%016llX.%d", (unsigned long long)model, look), v);
     }
-    ini.save(lookItemsPath(), "# Kerosene: the pieces of each look of a model (Model Changer > Saved NPCs learns them once): <model key>.<look> = items\n");
+    ini.save(lookItemsPath(), "# Mango Menu: the pieces of each look of a model (Model Changer > Saved NPCs learns them once): <model key>.<look> = items\n");
 }
 // The look of `model` whose pieces hold all of `loose`; else the one sharing the most of them (*exact false), at least
 // half. -1: none.
@@ -3487,7 +3705,7 @@ bool saveNpc(const Ped& p, int slot, std::string* what) {
     util::Ini ini;
     ini.load(savedNpcsPath());
     ini.set(util::fmt("npc.%d", slot), modelId(p) + "|" + encode(o));
-    if (!ini.save(savedNpcsPath(), "# Kerosene saved NPCs (Model Changer > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n")) {
+    if (!ini.save(savedNpcsPath(), "# Mango Menu saved NPCs (Model Changer > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n")) {
         *what = i18n::tr("Couldn't write saved_npcs.ini");
         return false;
     }
@@ -3514,7 +3732,7 @@ void addSavedNpcSlots() {
     ini.load(savedNpcsPath());
     const int n = g_npcSlots = std::min(200, savedNpcSlots() + 10);
     ini.seti("count", n);
-    ini.save(savedNpcsPath(), "# Kerosene saved NPCs (Model Changer > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n");
+    ini.save(savedNpcsPath(), "# Mango Menu saved NPCs (Model Changer > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n");
     util::notify(i18n::tr("%d Saved NPC slots").c_str(), n);
 }
 bool clearSavedNpc(int slot) {
@@ -3522,7 +3740,7 @@ bool clearSavedNpc(int slot) {
     util::Ini ini;
     ini.load(savedNpcsPath());
     ini.set(util::fmt("npc.%d", slot), "");
-    return ini.save(savedNpcsPath(), "# Kerosene saved NPCs (Model Changer > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n");
+    return ini.save(savedNpcsPath(), "# Mango Menu saved NPCs (Model Changer > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n");
 }
 std::string savedNpcLabel(int slot) {
     const SavedNpc s = readSavedNpc(slot);
@@ -3644,7 +3862,7 @@ int mangoStudio(){
  ui::get(page).remember=false;
  ui::get(page).rebuild=[](ui::Menu& m){
   g_liveMode=Live::Self;
-  util::Ini file,names;file.load(outfitsPath());auto path=util::dataDir()+L"outfit_names.ini";names.load(path);
+  util::Ini file;loadOutfits(file);
   m.action("Wardrobe Anywhere","Original wardrobe in free roam.",nativeWardrobe::open).exp();
   g_who=0;
   closet::readFlags();
@@ -3669,10 +3887,10 @@ int mangoStudio(){
    });};
    if(slot.empty())m.action(util::fmt("Save Look %d",n),"Save current pieces.",save);
    else {
-    auto title=names.get(k,util::fmt("Look %d",n));
+    auto title=util::fmt("Look %d",n);
     m.action(title,slotSummary(slot),[n]{g_liveMode=Live::Self;wearSlot(n);})
-    .right([path,k,title]{ui::textInput("Rename",title,[k,path](auto name){if(name.empty())return;util::Ini f;f.load(path);f.set(k,name.substr(0,40));if(f.save(path,"# Mango outfits\n"))ui::refresh();});},"Rename")
     .val([slot]{return slotWho(slot);});
+    outfitRow(m, file, k, n, true);
    }
   }
  };
@@ -3685,10 +3903,10 @@ namespace mx {int closet(){return wardrobe::mangoStudio();}}
 
 namespace wardrobe {
 void exportRows(ui::Menu& m){
- util::Ini ini,names;ini.load(outfitsPath());names.load(util::dataDir()+L"outfit_names.ini");
+ util::Ini ini;loadOutfits(ini);
  for(int n=1;n<=slotCount(ini,"slots");n++){
   auto slot=readSlot(ini,n);if(slot.empty())continue;
-  auto title=names.get(slotKey(n),util::fmt("Look %d",n));
+  auto title=ini.get(slotKey(n)+".name",util::fmt("Look %d",n));
   m.action(title,slotSummary(slot),[slot,title]{
    util::Ini f;f.set("look",slot.id+"|"+encode(slot.o));mx::pack(f,"look",title);
   });
@@ -3698,9 +3916,9 @@ bool importLook(const util::Ini& f){
  auto raw=f.get("look");if(raw.size()>16384||raw.find_first_of("\r\n")!=raw.npos)return false;
  util::Ini one;one.set(slotKey(1),raw);auto slot=readSlot(one,1);
  if(slot.empty()||!mx::safeName(slot.id)||slot.id+"|"+encode(slot.o)!=raw||slot.o.look>2048||slot.o.exact.size()>128||slot.model!=game::modelOf(game::me()))return false;
- util::Ini ini;ini.load(outfitsPath());
+ util::Ini ini;loadOutfits(ini);
  for(int i=1;i<=slotCount(ini,"slots");i++)if(ini.get(slotKey(i)).empty()){
-  ini.set(slotKey(i),raw);saveOutfits(ini);return true;
+  wearparts::putSlot(ini,slotKey(i),raw);return saveOutfits(ini);
  }
  return false;
 }

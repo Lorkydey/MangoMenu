@@ -194,7 +194,7 @@ void write() {
     ini.seti(kEnabledKey, g_enabled ? 1 : 0);
     for (const auto& kv : g_values) ini.set(kPrefix + kv.first, kv.second);
     // Both off the game thread (0.11.1): they were two disk writes on the frame, 8-11 ms with antivirus (perf_log).
-    ini.saveSoon(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n");
+    ini.saveSoon(path(), "# Mango Menu settings (written by the menu; safe to edit while the game is closed)\n");
     settingsm::save();  // puts its own header back; it keeps keys it doesn't own, remember.* among them
     g_written = g_values;
 }
@@ -211,6 +211,7 @@ ui::Item* findRow(int id, const std::string& key) {
 }
 
 thread_local bool g_restoring=false;
+bool g_skipStartupToggles=false;
 void restore() {
     // Run each action normally, including its diagnostics, without stacking
     // notifications from the automatic profile restore over the intro.
@@ -235,6 +236,9 @@ void restore() {
             // Found again for each row: a row's change code may rebuild the page, which replaces its items.
             ui::Item* it = findRow(id, k);
             if (!it || expHidden(*it)) continue;
+            // The master switch may run before the player's five-second settle
+            // delay. Do not silently re-enable a saved effect afterwards.
+            if (g_skipStartupToggles && it->type == ui::Type::Toggle) continue;
             auto d = g_defaults.find(k);
             if (d != g_defaults.end() && d->second != valueOf(*it)) continue;  // changed this session already: theirs wins
             int vi = 0; float vf = 0; bool vb = false;
@@ -254,6 +258,9 @@ void restore() {
 }  // namespace
 
 bool restoring() { return g_restoring; }
+void stopPendingToggles() {
+    if (g_loaded && g_enabled && !g_restored) g_skipStartupToggles = true;
+}
 bool& enabled() { return g_enabled; }
 int count() { return int(g_values.size()); }
 

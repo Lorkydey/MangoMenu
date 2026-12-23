@@ -1,12 +1,12 @@
-# Mango Menu 1.1.0-beta.25
+# Mango Menu 1.1.0-beta.26
 
-For **offline story mode**, Windows x64, GTA VI Xbox Series build **1.0.2.1** and VODKA with native mods enabled. Bring your own game and runtime. This beta has been tested with a simulated menu. In-game behavior can vary.
+Mango Menu for **offline story mode** on Windows x64. Requires your own GTA VI Xbox Series **1.0.2.1** and a runtime that can load ViceHook and ASI mods. Profile tests simulate launchers. They do not establish in-game compatibility with every release. This package has no native PS5 or Linux binary.
 
 ## Install
 
 1. Close the game. Back up your saves or start a separate story profile. Money, inventory and character changes can persist.
-2. Extract the release ZIP. In VODKA use **Mods → Open folder** or find the `mods` folder next to `vodka.exe`.
-3. Back up any existing ViceHook or trainer installation outside the mods folder. Avoid loading duplicate copies of ViceHook or Mango. Copy the **contents** of the ZIP's `mods` folder into VODKA's `mods` folder.
+2. Extract the ZIP. Open the mods folder selected by your launcher. See [Windows profiles](#windows-profiles) below.
+3. Back up any existing ViceHook or trainer installation outside the mods folder. Avoid loading duplicate copies of ViceHook or Mango. Copy the **contents** of the ZIP's `mods` folder into that one folder. If another mod needs its own build of ViceHook, use a separate profile.
 
 ```text
 mods/
@@ -19,7 +19,30 @@ mods/
     ...
 ```
 
-4. Start your game normally with native mods enabled. Once you control your character, press **F11**.
+4. Start your game normally with native mods enabled. Once you control your character, press **F11**, or **F4** on SHADDER. Throughout this guide, F11 refers to your menu key.
+
+## Windows profiles
+
+The launcher's selected folder takes priority. Check the [ViceHook installation notes](https://github.com/ACDevkit/vicehook/blob/main/docs/INSTALL.md) if it differs from the common locations below.
+
+| Profile IDs | Where to look | Open menu | Flight |
+| --- | --- | --- | --- |
+| `vodka`, `vodka-rdna` | Mods → Open folder, or `mods` beside the runtime | F11 | F4 |
+| `larp`, `larpcity`, `larp-amd`, `larp-more-better`, `minixs`, `bandaid`, `gimzzy` | `%LARP_MODS_DIR%`, `%LOCALAPPDATA%\larp\mods` or the runtime's local `mods` | F11 | F4 |
+| `nerr` | Enable **Load local DLL and ASI mods** and use the selected folder under the runtime | F11 | F5 |
+| `shadder` | `engine\mods` | F4 | Home |
+| `victory`, `victory-nvidia`, `foxhound`, `ocean-drive` | `%LOCALAPPDATA%\victory\mods` | F11 | F4 |
+| `darner` | `%DARNER_HOME%\mods` or `%LOCALAPPDATA%\darner\mods` | F11 | F4 |
+| `clancy`, `larpslop`, `dilih`, `jaxe`, `sousa` | Your loader's mods folder. These profiles assume LARP shortcuts | F11 | F4 |
+| `revictory` | Active `mods` folder for the title or `%LOCALAPPDATA%\revictory\mods` | F11 | F4 |
+| `aura`, `vesper` | Your loader's mods folder. These profiles use generic shortcuts | F11 | F4 |
+| `generic` | Your compatible loader's active mods folder | F11 | F4 |
+
+Mango reads the host name and a few local release markers. Check **Settings → Hotkeys** for the selected profile and effective keys. A fork that uses the original executable can appear under its parent profile. If necessary, set `MANGO_PORT` to an ID from the table in the launcher's environment for that session. An unknown value uses auto-detection. Remove the variable to reset it.
+
+For missing previews, set `MANGO_GAME_DIR` to the local game folder containing both `levels.rpf` and `data.rpf`. A valid game path on the runtime command line takes priority. The preview reader also tries the matching runtime variables and nearby folders. Use a local path without junctions or network shares. No drive scan is needed.
+
+If there is no `ViceHook.log` after launching, check the loader and active folder. Some builds such as GIMZZY require a compatible loader already installed. No extra loader is included. A profile changes keys and file discovery only. It cannot provide native mod support or adapt another game build.
 
 ## Upgrading from an earlier beta
 
@@ -30,6 +53,17 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 26
+
+* **FUN → Playground** brings Tsunami, Extreme Traffic, Tornado and NPC Possession. Use **Restore Ocean** to reset the flood or **Stop All** to end active effects.
+* Go on patrol with **LSPDFR**. Pick a district, call in a partner and make traffic stops.
+* **Mango Community** lets you browse packs and share builds. Create a timed run under **FUN → Challenges**.
+* Open the menu on Windows with **RB / R1 + D-pad Left**. Change the shortcut in **Settings → Hotkeys**.
+* Added 25 Windows launcher profiles, including one generic fallback. A profile handles paths and hotkeys. In-game support depends on the runtime.
+* Improved rapid fire, heavy weapon categories, the startup animation and garage recovery.
+
+[Playground guide](#playground) · [Community packs](#mango-community) · [Launcher profiles](#windows-profiles)
 
 ## New in beta 25
 
@@ -84,15 +118,35 @@ Beta builds include newer prereleases and stable releases. Stable builds check s
 
 | Key | Action |
 | --- | --- |
-| F11 | Open or close Mango |
+| F11 (SHADDER F4) | Open or close Mango |
 | Arrow keys | Move or adjust |
 | Enter / Backspace | Select / return |
-| F4 | Toggle flight |
+| F4 (Nerr F5, SHADDER Home) | Toggle flight |
 | WASD or ZQSD | Fly |
 | Space / Ctrl | Rise / descend |
 | Shift / Alt | Speed up / slow down |
 
 Land before turning flight off. **Settings → Detailed Help** expands hints. **EXP** means experimental. Confirm a cash removal twice within four seconds. Leave at least $1 in your wallet.
+
+### Controller on Windows
+
+Hold **RB** (PlayStation **R1**) and press **D-pad Left** to open or close Mango. **Settings → Controller** shows the shortcuts for your pad. Change the opening combo in **Settings → Hotkeys**.
+
+| Action | Xbox | PlayStation |
+| --- | --- | --- |
+| Move or adjust | Left stick or D-pad | Left stick or D-pad |
+| Select / Back | A / B | Cross / Circle |
+| On-screen keyboard, erase / submit | X / Y | Square / Triangle |
+| Vehicle versions | X | Square |
+| 3D preview, rotate / zoom | Right stick / Y | Right stick / Triangle |
+| Weapon editor, rotate / pan | Right stick / hold LB and move the right stick | Right stick / hold L1 and move the right stick |
+| Weapon editor, zoom out / in | LT / RT | L2 / R2 |
+| Weapon editor, reset view | Click right stick | R3 |
+| Weapon editor, tools / apply | X / Y | Square / Triangle |
+| Move & Resize, smaller / larger | LT / RT | L2 / R2 |
+| Move & Resize, snap / reset | X / Y | Square / Triangle |
+
+With the menu closed, hold both bumpers and use the right stick to pick a favorite. Release to use it or press **B** / **Circle** to cancel.
 
 ## Car Hack
 
@@ -222,8 +276,38 @@ Vehicle Preload is on by default. It requests one validated vehicle after 180 ms
 
 Use your own PNGs in `MangoMenu/gallery/cars/<model>.png` or `MangoMenu/gallery/items/<8-digit-hash>.png`. Use lowercase model names, uppercase hex hashes and a 20:11 aspect ratio. Transparent cutouts at 480 × 264 or 960 × 528 get a studio background, soft shadows and surface detail. Opaque artwork keeps its own colors. For finished previews, put a matching file in `gallery/hd/cars/` or `gallery/hd/items/` up to 1920 × 1056. HD takes precedence and skips the lighting pass. Restart the game after replacing images. The built-in illustrations appear automatically when the gallery has no matching artwork.
 
+## Playground
+
+Open **F11 → FUN → Playground** or use **RB + D-pad Left** with the default controller mapping. Start in free roam outdoors. The effects start off each session. **Stop All** ends the effects, including other FUN modes. It cannot undo collisions or story events.
+
+* **Tsunami** (FUN > Playground) raises the game's ocean. On foot, try **Go to Rooftop** or **Go to Coast** before starting. The sea retreats, then a single 70 m wave approaches from open water by default. Choose **Slow** for a longer approach. Change **Waves** (1-5), **Crest Height** (3-180 m), **Surge Speed**, **High Water** and **Sea State** before starting.
+  * **Flood Streets** is on by default. On 1.0.2.1, it uses 16 spare water cells to bring the ocean into a 2 km square that follows you. Beyond that area, inland terrain can stay dry. **Coverage** shows **Ocean only** when the table is unavailable. Avoid combining ocean mods.
+  * Leave **Wave Front (Beta)** and **Flood Streets** on for the moving breaker. A continuous 3D crest requires a separate custom VODKA renderer with FSR and ambient estimation enabled and ray tracing off. The Windows ZIP includes the shader only. Hosts with this renderer accept the absolute path to `mods/MangoMenu/mango_breaker.hlsl` in `MANGO_BREAKER_SHADER` before launch. Look for **3D breaker** under **Water Renderer**. Other builds use the game's water and particle effects. The main flood rises behind the crest. Toggle **Breaking Foam**, **Vehicle Current** and **Flight Assist** during the event. In flight (F4 by default), you rise with the water. Hold descend to dive.
+  * **Keep Flooded** pauses the high-water timer. **Restore Ocean** immediately releases the city cells, resets sea level and hands waves back to the weather. Use **Undo Last Teleport** to return from a viewing spot.
+* **Extreme Traffic** sets nearby occupied street traffic to your target speed immediately, including drivers waiting at red lights. The default is 500 km/h. Your vehicle, parked cars, mod spawns and cars already caught by the tornado are excluded.
+* **Tornado** sends a travelling funnel through the street for 48 seconds.
+* **NPC Possession** lets you target a civilian on foot. For wildlife it copies the model. **Shareable Forms** lists 20 character models to try. Use **Return to Player** on foot to switch back.
+
+### LSPDFR
+
+Face a civilian driver within 65 m and select **Traffic Stop**. Track the vehicle in the patrol display. Once it stops, approach within 12 m and choose **Challenge** to ask the driver to step out. **Release** closes the call. Extreme Traffic and Tornado leave an active traffic stop alone.
+
+This is Mango's own story-mode patrol. Choose **District** while off duty, then enable **On Duty** on foot to equip a police model. Vice Beach, Leonida County and Vice City have different uniforms. **Patrol Vehicles** uses the service presets supplied in your vehicle catalog and follows your usual spawner settings. **First Person** toggles the bodycam view. Turn **On Duty** off to return to your original character.
+
+With the menu closed, hold **LB / L1** and tap the D-pad. **Up** requests an incident, **Down** calls or dismisses a partner on foot, **Right** signals a driver or challenges a contact on foot, and **Left** releases the contact. Custom bindings take priority. You can also use the menu entries.
+
+Water command reference for Xbox build 1.0.2.1 is [VISE by letilav0](https://github.com/letilav0/VISE/blob/main/docs/re-deep/weather-time-water-1.0.2.1.md).
+
+## Mango Community
+
+Build your own timed run in **FUN → Challenges → Custom Challenge**. Pick an objective, set a duration between 15 seconds and 10 minutes, then add Angry Drivers or Reverse Gravity. **Play** starts the challenge. **Save Challenge** writes a named pack to Local Packs.
+
+Open **FUN → Mango Community** or **Quick Access → Workshop**. **Refresh GitHub** requests the curated catalog. The last valid catalog and starter packs work offline. **Popular** sorts by the last recorded GitHub thumbs-up counts. Unranked entries appear last.
+
+Use **Share Preset** to make a local file, then open **Local Packs** to review it. To submit, choose **Submit Creation → Copy Pack → Open GitHub Draft** and paste the text. Review it before posting. No creations are sent automatically. See [the catalog guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.26/workshop/README.md).
+
 ## Troubleshooting and removal
 
 If the menu stays closed, check the native mod setting and look for `plugin MangoMenu.asi loaded` in `mods/ViceHook.log`. Check for a second loader or a conflicting hotkey. Pressing F11 in the launcher itself does nothing.
 
-To uninstall, close the game and move `MangoMenu.asi` and the `MangoMenu` folder out of `mods`. Remove the optional `mods/PhoneSDK/apps/mango_mechanic/` folder if installed. Remove ViceHook only if you installed it for Mango alone. Restore any earlier files from your backup. Removing the plugin does not undo changes made to a save.
+To uninstall, close the game and move `MangoMenu.asi` and the `MangoMenu` folder out of `mods`. Remove only the optional `mango_mechanic` folder installed by this package under `mods/PhoneSDK/apps/`. Remove ViceHook only if you installed it for Mango alone. Restore any earlier files from your backup. Removing the plugin does not undo changes made to a save.

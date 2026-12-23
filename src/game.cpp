@@ -203,7 +203,7 @@ static void saveOriginal() {
     for (uint64_t m : g_becameModels) became += (became.empty() ? "" : ",") + util::fmt("%016llX", (unsigned long long)m);
     ini.set("became_models", became);
     ini.set("swapped_from", g_swappedFrom < 0 ? "" : g_swappedFrom ? "1" : "0");
-    ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to get you back to your story character after a hot reload or a restart)\n");
+    ini.save(util::dataDir() + L"state.ini", "# Mango Menu runtime state (used to get you back to your story character after a hot reload or a restart)\n");
 }
 // The persistent-character hash of a ped (0: none, not a story character).
 static uint32_t charOf(const Ped& p) {
@@ -776,7 +776,7 @@ bool switchLead(bool toJason, std::string* why) {
     util::log("lead switch: now %s (character 0x%08X)%s", name.c_str(), uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0)),
               brought ? ", brought into the world for it" : "");
     if (brought)
-        util::notify(i18n::tr("%s wasn't out in the world, so Kerosene brought them in for the swap. If this part of the story "
+        util::notify(i18n::tr("%s wasn't out in the world, so Mango Menu brought them in for the swap. If this part of the story "
                               "is the other one's, swap back before starting a mission or saving").c_str(), i18n::tr(name).c_str());
     return true;
 }
@@ -1546,6 +1546,11 @@ bool scanManaged(Fill fill, Accept accept) {
 }  // namespace
 
 std::vector<Ped> nearbyPeds(float radius, int max) {
+    bool managed;
+    return nearbyPeds(radius, max, managed);
+}
+std::vector<Ped> nearbyPeds(float radius, int max, bool& managed) {
+    managed = false;
     std::vector<Ped> out;
     Ped self = me();
     if (!self.valid()) return out;
@@ -1559,7 +1564,7 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
         out.push_back(e);
         return true;
     };
-    bool managed = nativeOk(id::GET_PED_NEARBY_PEDS) &&
+    managed = nativeOk(id::GET_PED_NEARBY_PEDS) &&
                    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(self, buf, -1); }, accept);
     // Ring sampling only when the game's list can't be read at all. An empty list is an answer, not a failure:
     // the GET_CLOSEST_* natives fault while the world is still loading (GET_CLOSEST_VEHICLE, 2026-12-05).
@@ -1584,6 +1589,11 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
 }
 
 std::vector<Vehicle> nearbyVehicles(float radius, int max) {
+    bool managed;
+    return nearbyVehicles(radius, max, managed);
+}
+std::vector<Vehicle> nearbyVehicles(float radius, int max, bool& managed) {
+    managed = false;
     std::vector<Vehicle> out;
     Ped self = me();
     if (!self.valid()) return out;
@@ -1598,7 +1608,7 @@ std::vector<Vehicle> nearbyVehicles(float radius, int max) {
         out.push_back(e);
         return true;
     };
-    bool managed = nativeOk(id::GET_PED_NEARBY_VEHICLES) &&
+    managed = nativeOk(id::GET_PED_NEARBY_VEHICLES) &&
                    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(self, buf); }, accept);
     if (!managed) {  // see nearbyPeds: GET_CLOSEST_VEHICLE faulted (0xC0000005) on load, 2026-12-05
         const float r = radius * 0.6f;

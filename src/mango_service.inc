@@ -47,8 +47,8 @@ void deliver(int id,bool parked,bool trial){
   game::teleport(b.car,p);ENTITY::SET_ENTITY_HEADING(b.car,heading);VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(b.car,TRUE,0,FALSE);
   return util::notify("Vehicle recalled");
  }
- pendingService=true;auto ticket=++serviceToken;
- jobs::post("Mechanic",[=]{
+ auto ticket=++serviceToken;
+ pendingService=jobs::post("Mechanic",[=]{
   if(ticket!=serviceToken)return;
   Vehicle car{};
   bool ready=game::modelIsVehicle(s.key)&&game::loadModel(s.key,4000);

@@ -1,0 +1,81 @@
+// The fake ViceHook backend discards map changes. Never run this in-game.
+static void checkWorldReset(){
+    assert(engine::world::wantedLevel()==2);
+    puts("PASS bodyguards read the same wanted level as the controlled ped");
+    const int page=mangoTarget(0,"World");
+    const int time=mangoTarget(page,"Time & Weather");
+    const int area=mangoTarget(page,"Traffic & World");
+    assert(time>=0 && area>=0 && !jobs::busy());
+    auto& frozen=named(time,"Freeze Clock");
+    auto& preset=named(time,"Slow Motion Preset");
+    auto& speed=named(time,"Game Speed");
+    *frozen.b=true;
+    frozen.fn();
+    *preset.i=2;
+    preset.fn();
+    assert(*frozen.b && testTime(2) && *speed.f==.25f);
+    auto& menuSpeed=named(time,"Menu Slow Motion");
+    assert(menuSpeed.i && !*menuSpeed.i && ui::isOpen());
+    *menuSpeed.i=1;
+    world::tick(util::now());
+    assert(testTime(3)==1 && *speed.f==.25f);
+    ui::close();
+    world::tick(util::now());
+    assert(testTime(3)==25 && *menuSpeed.i==1);
+    ui::open();
+    *menuSpeed.i=2;
+    world::tick(util::now());
+    assert(testTime(3)==10);
+    named(mangoTarget(0,"Settings"),"Turn Everything Off").fn();
+    assert(!*menuSpeed.i && testTime(3)==100);
+    puts("PASS menu slow motion respects previous game speed and resets immediately");
+    assert(!*frozen.b && !testTime(2) && *preset.i==0 && *speed.f==1.f);
+    puts("PASS world reset releases Freeze Clock and resets the slow motion preset");
+
+    const int guns=mangoTarget(0,"Weapons");
+    const int bullets=mangoTarget(guns,"Bullets & Gun Modes");
+    auto& ammo=named(guns,"Infinite Ammo");
+    auto& clip=named(guns,"No Reload");
+    auto& hit=named(bullets,"One-Hit Kills");
+    auto& impact=named(bullets,"Impact Effect");
+    auto& p=*testSpoof();
+    p={};p.active=true;
+    p.weapon=0x5875B5DCu;p.group=util::joaat("GROUP_PISTOL");
+    testStreet(0,0);
+    testCar(2);
+    *ammo.b=*clip.b=*hit.b=vfuel::infinite()=true;
+    *impact.i=1;
+    double now=util::now()+500.;
+    vfuel::tick(now);
+    weapons::tick(now);
+    assert(testStreet(28));
+    const int fills=testStreet(29);
+    named(mangoTarget(0,"Settings"),"Turn Everything Off").fn();
+    assert(!*clip.b && !*ammo.b && !*hit.b && !vfuel::infinite() && !*impact.i);
+    assert(!testStreet(28));
+    weapons::tick(now+1.);
+    assert(!testStreet(28) && testStreet(29)==fills);
+    p={};
+    testCar(0);
+    testStreet(0,0);
+    puts("PASS master switch releases No Reload, ammo, impact effects and Infinite Fuel");
+
+    const auto reveal=named(area,"Reveal Map").fn;
+    assert(!jobs::busy());
+    for(int i=0;i<32;++i){
+        const bool ok=jobs::post("fixture",[]{});
+        assert(ok);
+    }
+    reveal(); reveal();
+    assert(jobs::queued()==32);
+    while(jobs::queued())jobs::runNext();
+    reveal();
+    assert(!jobs::busy());
+    reveal();
+    assert(jobs::queued()==1);
+    reveal(); reveal();
+    assert(jobs::queued()==1);
+    jobs::runNext();
+    assert(!jobs::busy());
+    puts("PASS Reveal Map retries after queue saturation and ignores duplicate requests");
+}

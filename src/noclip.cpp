@@ -6,6 +6,7 @@
 // ourselves (so the game can't pull it back). If something else moves it (a teleport, a bookmark), noclip
 // carries on from there. You stay invincible until you land after switching it off, so a high exit can't kill you.
 #include "kerosene.h"
+#include "mango_world.h"
 
 namespace noclip {
 namespace {
@@ -49,7 +50,7 @@ void saveState(bool on) {
     util::Ini ini;
     ini.load(util::dataDir() + kStateFile);
     ini.seti("noclip_active", on ? 1 : 0);
-    ini.save(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.save(util::dataDir() + kStateFile, "# Mango Menu runtime state (used to recover after a hot reload)\n");
 }
 
 float toRad(float v) { return game::rotIsDegrees() ? v * 0.01745329252f : v; }
@@ -134,14 +135,14 @@ void fly(double now, float dt) {
     Vector3 gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
     const float yaw = toRad(gr.z), pitch = toRad(gr.x);
     float fwd = 0, side = 0, up = 0;
-    // The menu doesn't use these keys or the sticks, so you can fly with it open (not while typing in it).
+    // Keep keyboard flight available while the menu owns the controller.
     if (!ui::textInputActive()) {
         fwd += ((ui::keyDown('Z') || ui::keyDown('W')) ? 1.f : 0.f) - (ui::keyDown('S') ? 1.f : 0.f);
         side += (ui::keyDown('D') ? 1.f : 0.f) - ((ui::keyDown('Q') || ui::keyDown('A')) ? 1.f : 0.f);
         up += ((ui::keyDown(VK_SPACE) || ui::keyDown('E')) ? 1.f : 0.f) - ((ui::keyDown(VK_CONTROL)) ? 1.f : 0.f);
     }
     util::Pad pad;
-    if (util::padState(&pad)) {
+    if (!ui::isOpen() && !ui::textInputActive() && util::padState(&pad)) {
         fwd += stick(pad.ly);
         side += stick(pad.lx);
         up += float(pad.rightTrigger) / 255.f - float(pad.leftTrigger) / 255.f;
@@ -157,6 +158,7 @@ void fly(double now, float dt) {
     g_pos.x += (f.x * fwd + r.x * side) * v;
     g_pos.y += (f.y * fwd + r.y * side) * v;
     g_pos.z += (f.z * fwd + up) * v;
+    if(up>=0.f && f.z*fwd>=-.1f)g_pos.z+=tide::flightLift(g_pos.z,dt);
 
     ENTITY::FREEZE_ENTITY_POSITION(g_ent, TRUE);
     ENTITY::SET_ENTITY_COLLISION(g_ent, FALSE, FALSE, FALSE);

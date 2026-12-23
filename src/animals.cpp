@@ -143,7 +143,8 @@ bool moving() {
         for (int k : {'W', 'A', 'S', 'D'})
             if (ui::keyDown(k)) return true;
     util::Pad pad;
-    return util::padState(&pad) && (std::abs(int(pad.lx)) > 8000 || std::abs(int(pad.ly)) > 8000);
+    return !ui::isOpen() && !ui::textInputActive() && util::padState(&pad) &&
+           (std::abs(int(pad.lx)) > 8000 || std::abs(int(pad.ly)) > 8000);
 }
 uint32_t weaponOf(const std::string& n) {
     if (has(n, "alligator") || has(n, "crocodile") || has(n, "caiman")) return util::joaat("weapon_alligator");
@@ -178,7 +179,7 @@ void moveInput(float* fwd, float* up, bool* fast) {
         *fast = ui::keyDown(VK_SHIFT);
     }
     util::Pad pad;
-    if (util::padState(&pad)) {
+    if (!ui::isOpen() && !ui::textInputActive() && util::padState(&pad)) {
         const float ly = float(pad.ly) / 32767.f;
         if (std::fabs(ly) > 0.2f) *fwd += ly;
         *up += float(pad.rightTrigger) / 255.f - float(pad.leftTrigger) / 255.f;
@@ -369,7 +370,7 @@ void tick(double now) {
     if (util::padState(&pad)) {
         const WORD down = WORD(pad.buttons & ~g_padPrev);
         g_padPrev = pad.buttons;
-        if (!ui::isOpen()) {
+        if (!ui::isOpen() && !ui::textInputActive()) {
             if (g_flying && (down & kPadB)) takeOff();  // B lands in the air
             else att = att || (down & kPadB);
             jmp = jmp || (down & kPadA);

@@ -1,11 +1,19 @@
 // Optional, read-only catalog. Same data-only format for every entry, never executable downloads.
 #include "mango_share.h"
+#include "mango_world.h"
+#include "release_feed.h"
+#include <set>
 #include <algorithm>
 #include <winhttp.h>
 #pragma comment(lib,"winhttp.lib")
 namespace mx {
 namespace {
 int shop=-1,detail=-1,challengePage=-1;
+int category=0,sortMode=0;
+const char* tags[]={"","car","guns","look","form","scene","challenge","chaos","theme"};
+const char* types[]={"All","Cars","Guns","Outfits","Transformations","Scenes","Challenges","Chaos","Themes"};
+std::string query,creator="Local";
+bool pickedLocal=false;
 std::vector<File> catalog;
 File picked;
 std::string status="Offline",reply;
@@ -22,8 +30,27 @@ std::wstring nextFile(){
 }
 bool valid(const File& f){
  auto t=f.get("type");
- return f.get("format")=="MANGO1"&&safeName(f.get("title"))&&safeName(f.get("author"))&&f.get("description").size()<=168&&
-  (t=="car"||t=="guns"||t=="look"||t=="scene"||t=="theme"||t=="challenge");
+ if(f.get("format")!="MANGO1" || !safeName(f.get("title")) || !safeName(f.get("author")) ||
+    f.get("description").size()>168 || f.kv.size()>4096)return false;
+ for(auto& e:f.kv)if(e.first.empty() || e.first.size()>48 ||
+    e.first.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._0123456789")!=std::string::npos ||
+    e.second.size()>60000 || e.second.find_first_of("\r\n\0",0,3)!=std::string::npos)return false;
+ if(t=="chaos")return chaosPreset(f);
+ if(t=="car")return !f.get("build").empty();
+ if(t=="guns")return !f.get("guns").empty();
+ if(t=="look")return !f.get("look").empty();
+ if(t=="form"){
+  auto model=f.get("model");
+  return !model.empty() && model.size()<=64 &&
+    model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")==model.npos;
+ }
+ if(t=="scene")return !f.get("object.0").empty();
+ if(t=="theme"){
+  for(auto a:{f.get("accent"),f.get("accent2")})if(a.size()!=8||a.find_first_not_of("1234567890abcdefABCDEF")!=a.npos)return false;
+  return true;
+ }
+ if(t=="challenge")return challengePreset(f);
+ return false;
 }
 void art(ui::Item& row,const File& f){
  if(f.get("type")=="car"){
@@ -43,12 +70,12 @@ bool apply(const File& f){
  if(!valid(f))return false;
  auto t=f.get("type");
  if(t=="scene")return spooner::importScene(f);
+ if(t=="chaos")return loadChaos(f);
  if(t=="look")return wardrobe::importLook(f);
+ if(t=="form")return castmode::tryForm(f.get("model"));
  if(t=="car")return vsaved::importCar(f);
  if(t=="guns")return weapons::importSet(f);
- if(t=="challenge"){
-  auto& m=ui::get(challengePage);for(int i=0;i<4;i++)if(m.items[i].key==f.get("event"))return ui::runRow(challengePage,i);
- }
+ if(t=="challenge")return loadChallenge(f);
  if(t=="theme"){
   auto a=f.get("accent"),b=f.get("accent2");for(auto& x:{a,b})if(x.size()!=8||x.find_first_not_of("1234567890abcdefABCDEF")!=x.npos)return false;
   CreateDirectoryW((util::dataDir()+L"themes").c_str(),nullptr);
@@ -58,10 +85,18 @@ bool apply(const File& f){
  }
  return false;
 }
-void card(ui::Menu& m,File f){
+int votes(const File& f){
+ auto value=f.get("votes");
+ if(value.empty()||value.size()>8||value.find_first_not_of("0123456789")!=value.npos)return -1;
+ return std::atoi(value.c_str());
+}
+void card(ui::Menu& m,File f,bool fromLocal=false){
  if(!valid(f))return;
  auto title=f.get("title");auto tag=f.get("type");
- m.link(title,detail,tag+"  /  "+f.get("description"),[f]{picked=f;}).val([f]{return f.get("author");});
+ if(!fromLocal && category && tag!=tags[category])return;
+ if(!fromLocal && !query.empty() && util::lower(title+" "+f.get("author")+" "+tag).find(util::lower(query))==std::string::npos)return;
+ m.link(title,detail,tag+"  /  "+f.get("description"),[f,fromLocal]{picked=f;pickedLocal=fromLocal;}).val([f,fromLocal]{
+  return !fromLocal && sortMode && votes(f)>=0 ? std::to_string(votes(f))+" votes" : f.get("author");});
  art(m.items.back(),f);
 }
 void local(ui::Menu& m){
@@ -70,7 +105,7 @@ void local(ui::Menu& m){
  if(h!=INVALID_HANDLE_VALUE){
   int count=0;do{
    if(data.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)||data.nFileSizeHigh||data.nFileSizeLow>131072)continue;
-   File f;if(f.load(dir+data.cFileName))card(m,f);
+   File f;if(f.load(dir+data.cFileName))card(m,f,true);
   }while(++count<200&&FindNextFileW(h,&data));FindClose(h);
  }
  if(m.items.empty())m.info("No shared builds","Place .mango files in MangoMenu / Workshop.");
@@ -106,76 +141,127 @@ void refreshCatalog(){
  }
  status=job?"Checking":"Unavailable";
 }
-void parse(const std::string& raw){
- catalog.clear();File f;
+bool parse(const std::string& raw){
+ std::vector<File> incoming;
+ if(raw.empty()||raw.size()>262144)return false;
+ File f;std::set<std::string> seen;
+ auto commit=[&]{
+  if(f.kv.empty())return true;
+  if(f.get("type")=="fusion"){f={};seen.clear();return true;}
+  if(!valid(f)||incoming.size()>=80)return false;
+  incoming.push_back(std::move(f));f={};seen.clear();return true;
+ };
  for(auto line:util::split(raw,'\n')){
-  if(line.size()>60000||line.find('\0')!=line.npos){catalog.clear();return;}
+  if(line.size()>60000||line.find('\0')!=line.npos)return false;
   line=util::trim(line);if(line.empty()||line[0]=='#')continue;
   if(line=="---"){
-   if(valid(f)&&catalog.size()<80)catalog.push_back(f);
-   f.kv.clear();continue;
+   if(!commit())return false;
+   continue;
   }
-  auto eq=line.find('=');if(eq==line.npos||eq>48||f.kv.size()>4096){catalog.clear();return;}
+  auto eq=line.find('=');if(eq==line.npos||eq>48||f.kv.size()>=4096)return false;
   auto key=line.substr(0,eq);
-  if(key.empty()||key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._0123456789")!=key.npos){catalog.clear();return;}
+  if(key.empty()||key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._0123456789")!=key.npos||!seen.insert(util::lower(key)).second)return false;
   f.kv.emplace_back(key,line.substr(eq+1));
  }
- if(valid(f)&&catalog.size()<80)catalog.push_back(f);
+ if(!commit()||incoming.empty())return false;
+ catalog=std::move(incoming);return true;
 }
+#include "mango_community.inc"
 }
 void workshopTick(double){
  if(!job||WaitForSingleObject(job,0)!=WAIT_OBJECT_0)return;
  CloseHandle(job);job=nullptr;
- parse(reply);reply.clear();status=catalog.empty()?"Unavailable":util::fmt("%zu packs",catalog.size());
+ if(parse(reply)){
+  status=util::fmt("%zu packs",catalog.size());
+  util::writeFileSoon(util::dataDir()+L"community_cache.txt",reply);
+ }else status=catalog.empty()?"Unavailable":"Using cache";
+ reply.clear();
  if(ui::isOpen()&&ui::currentMenu()==shop)ui::refresh();
 }
 void pack(File f,std::string type,std::string name){
  if(!safeName(name))return util::notify("Rename this build first");
  f.set("format","MANGO1");f.set("title",name);f.set("type",type);
- if(f.get("author").empty())f.set("author","Local");
+ if(f.get("author").empty())f.set("author",creator);
  auto dest=nextFile();
  if(dest.empty()||!valid(f)||!f.save(dest,"# Mango preset\n"))return util::notify("Could not save pack");
  util::notify("Workshop / %s",util::toUtf8(dest.substr(folder().size())).c_str());
 }
 int workshop(){
- shop=ui::create("Mango Workshop","mx_workshop");detail=ui::create("Build Details");
+ shop=ui::create("Mango Community","mx_workshop");detail=ui::create("Build Details");
  int localPage=ui::create("Local Packs"),exports=ui::create("Share Preset");
+ int submitPage=ui::create("Submit Creation");
+ ui::get(submitPage).rebuild=submit;
+ File prefs;prefs.load(util::dataDir()+L"community.ini");
+ if(safeName(prefs.get("author")))creator=prefs.get("author");
  int cars=ui::create("Share Car"),guns=ui::create("Share Guns"),looks=ui::create("Share Look"),scenes=ui::create("Share Scene");
  for(int j=shop;j<=scenes;j++)ui::get(j).remember=false;
  for(int i=0;i<shop;++i)if(ui::get(i).image=="mx_challenges")challengePage=i;
  ui::get(cars).rebuild=vsaved::exportRows;ui::get(guns).rebuild=weapons::exportRows;
  ui::get(looks).rebuild=wardrobe::exportRows;ui::get(scenes).rebuild=spooner::exportRows;
- ui::get(exports).link("Cars",cars,"Garage favorites.").link("Guns",guns,"Saved loadouts and attachments.")
-  .link("Outfits",looks,"Saved outfit slots.").link("Scenes",scenes,"Placed builds.")
+ ui::get(exports).action("Creator Name","Public name for new exports.",[]{
+  ui::textInput("Creator name",creator,[](const std::string& name){
+   if(!safeName(name))return util::notify("Invalid name");
+   creator=name;File f;f.set("author",name);f.saveSoon(util::dataDir()+L"community.ini","# Mango creator\n");
+  });
+ }).val([]{return creator;})
+  .link("Cars",cars,"Garage favorites.").link("Guns",guns,"Saved loadouts and attachments.")
+  .link("Outfits",looks,"Saved outfit slots.")
+  .action("Current Transformation","Save your current supported NPC or animal model.",[]{
+   const auto model=castmode::currentForm();
+   if(model.empty())return util::notify("Take a supported NPC form first");
+   File f;f.set("model",model);pack(f,"form",model);
+  }).link("Scenes",scenes,"Placed builds.")
   .action("Current Palette","Export both accent colors.",[]{
    File f;f.set("accent",util::fmt("%08X",ui::accent()));f.set("accent2",util::fmt("%08X",ui::accent2()));pack(f,"theme","My palette");
   });
+ exportChaos(ui::get(exports));
+ ui::get(exports).link("Custom Challenge",challengeEditor(),"Choose a timer and extra hazards.");
  for(int i=0;i<4;i++){
   auto title=ui::get(challengePage).items[i].key;
   ui::get(exports).action(title,"Export challenge.",[title]{File f;f.set("event",title);pack(f,"challenge",title);});
  }
  ui::get(localPage).rebuild=local;
- ui::get(detail).rebuild=[](ui::Menu& m){
+ ui::get(detail).rebuild=[submitPage](ui::Menu& m){
   auto f=picked;if(!valid(f))return;
   m.info(f.get("title"),f.get("description"),[f]{return f.get("type");});art(m.items.back(),f);
   m.info("Creator","",[f]{return f.get("author");});
+  preview(m,f);
+  if(!pickedLocal && votes(f)>=0)m.info("Votes","GitHub reactions at the last catalog update.",[f]{return std::to_string(votes(f));});
   auto count=f.get("downloads");
   if(!count.empty()&&count.size()<=10&&count.find_first_not_of("0123456789")==count.npos)
    m.info("Downloads","Count supplied by the catalog.",[count]{return count;});
-  m.action(f.get("type")=="challenge"?"Play":"Import","Validate and apply to local slots.",[f]{
+  const bool play=f.get("type")=="challenge"||f.get("type")=="chaos";
+  const bool form=f.get("type")=="form";
+  if(form&&!castmode::validForm(f.get("model")))m.info("Unavailable","This model is unavailable on your build.");
+  else m.action(form?"Try Form":play?"Play":"Import",form?"Use NPC Possession > Return to Player to restore.":play?"Start now. Use Stop All to finish.":"Check the build and import to a local slot.",[f]{
+   if(f.get("type")=="challenge"){loadChallenge(f);return;}
    if(!apply(f))return util::notify("Incompatible build, unavailable item or no free slot");
-   if(f.get("type")!="challenge")util::notify("Imported %s",f.get("title").c_str());
+   if(f.get("type")=="chaos"||f.get("type")=="form")ui::close();
+   else if(f.get("type")!="challenge")util::notify("Imported %s",f.get("title").c_str());
   });
-  m.action("Save Offline","Save a copy in MangoMenu / Workshop.",[f]{pack(f,f.get("type"),f.get("title"));});
+  if(pickedLocal)m.link("Submit Creation",submitPage,"Review the data and open a GitHub draft.");
+  else m.action("Save Offline","Save a copy in MangoMenu / Workshop.",[f]{pack(f,f.get("type"),f.get("title"));});
  };
  ui::get(shop).rebuild=[=](ui::Menu& m){
+  loadCache();
   m.link("Local Packs",localPage,"Open a .mango preset.").link("Share Preset",exports,"Create a file, nothing uploaded.")
    .action("Refresh GitHub","Request the public catalog from GitHub.",refreshCatalog).val([]{return status;});
-  for(auto& f:catalog)card(m,f);
+  m.list("Category",&category,std::vector<std::string>(std::begin(types),std::end(types)),"Filter creations.",[]{ui::refresh();}).noSave()
+   .list("Order",&sortMode,{"Featured","Popular"},"Popular sorts by GitHub votes. Unranked builds come last.",[]{ui::refresh();}).noSave()
+   .action("Search","Find a title, type or author. Right clears.",[]{
+    ui::textInput("Search creations",query,[](auto q){query=q;ui::refresh();});
+   }).val([]{return query;}).right([]{query.clear();ui::refresh();},"Clear");
+  const auto head=m.items.size();
+  std::vector<const File*> order;
+  for(auto& f:catalog)order.push_back(&f);
+  if(sortMode)std::stable_sort(order.begin(),order.end(),[](auto a,auto b){return votes(*a)>votes(*b);});
+  for(auto f:order)card(m,*f);
   File f;f.set("format","MANGO1");f.set("author","Lorkydey");f.set("type","theme");f.set("title","Miami Sunset");
   f.set("description","Warm orange and magenta.");f.set("accent","FF9933FF");f.set("accent2","E72B86FF");card(m,f);
   f.kv.resize(2);f.set("type","guns");f.set("title","Street Kit");f.set("description","Carbine, sidearm and knife.");f.set("guns","298D4E30,5875B5DC,4969611C");card(m,f);
   f.kv.resize(2);f.set("type","challenge");f.set("title","Hot Feet");f.set("description","Survive 60 seconds.");f.set("event","Hot Feet");card(m,f);
+  f.kv.resize(2);f.set("type","chaos");f.set("title","Rush Hour");f.set("description","Angry drivers and car swaps.");f.set("switches","10010");f.set("interval","15");card(m,f);
+  if(head==m.items.size())m.info("No matches","Try All categories or clear Search.");
  };
  return shop;
 }

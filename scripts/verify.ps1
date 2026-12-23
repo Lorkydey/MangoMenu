@@ -14,7 +14,7 @@ foreach ($file in $files) {
     if (!$relative.StartsWith($base)) { throw "Unexpected package path $relative" }
     $asset = $relative.Substring($base.Length)
     if ($asset -eq 'MangoPreviewCache.exe') { continue }
-    if ($asset -match '^(banner\.png|mangologo\.png|settings\.default\.ini|(objects|locations|peds|scenarios|vehicles|vehicle_model_parts|vehicle_parts|weapons)\.txt)$') { continue }
+    if ($asset -match '^(mango_breaker\.hlsl|banner\.png|mangologo\.png|settings\.default\.ini|(objects|locations|peds|scenarios|vehicles|vehicle_model_parts|vehicle_parts|weapons)\.txt)$') { continue }
     if ($asset -match '^themes/(mango\.ini|coast\.png|midnight_gold\.ini)$') { continue }
     if ($asset -match '^(locales/[a-z]{2}-[A-Z]{2}\.ini|pricedown/metrics\.txt|(pricedown|xmas)/[A-Za-z0-9_-]+\.png)$') { continue }
     throw "Unexpected resource $asset"
@@ -22,7 +22,7 @@ foreach ($file in $files) {
 $helper=(Get-FileHash -LiteralPath "$root\mods\MangoMenu\MangoPreviewCache.exe").Hash
 $pinned=[BitConverter]::ToString([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath 'out\hook\preview.sha256').Path)).Replace('-','')
 if ($helper -ne $pinned -or $helper -ne (Get-FileHash -LiteralPath 'out\bin\MangoPreviewCache.exe').Hash) { throw 'Incorrect preview builder' }
-foreach ($notice in 'Preview-GPL-3.0.txt','Preview-Notices.md','Preview-Dependencies.txt') {
+foreach ($notice in 'VI-SeaLevel.txt','Preview-GPL-3.0.txt','Preview-Notices.md','Preview-Dependencies.txt') {
     if (!(Test-Path -LiteralPath "$root\licenses\$notice" -PathType Leaf)) { throw "Missing $notice" }
 }
 if ('mango_preview_cache=1' -notin (Get-Content -LiteralPath "$root\mods\MangoMenu\settings.default.ini")) { throw 'Cache preparation is not enabled' }
@@ -33,7 +33,7 @@ foreach ($name in 'ViceHook.dll','MangoMenu.asi') {
 if ((Get-FileHash -LiteralPath 'out\test\ViceHook.dll').Hash -eq (Get-FileHash -LiteralPath "$root\mods\ViceHook.dll").Hash) {
     throw 'Test bridge in the production package.'
 }
-foreach ($path in 'settings.default.ini','themes\coast.png','themes\mango.ini','mangologo.png','banner.png','locales\en-US.ini','vehicles.txt','weapons.txt','objects.txt') {
+foreach ($path in 'mango_breaker.hlsl','settings.default.ini','themes\coast.png','themes\mango.ini','mangologo.png','banner.png','locales\en-US.ini','vehicles.txt','weapons.txt','objects.txt') {
     if (!(Test-Path -LiteralPath "$root\mods\MangoMenu\$path" -PathType Leaf)) { throw "Missing $path" }
 }
 $settings = Get-Content -LiteralPath "$root\mods\MangoMenu\settings.default.ini"

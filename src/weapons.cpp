@@ -1,11 +1,12 @@
-// Kerosene - Weapons.
+// Mango Menu - Weapons.
 //
 // What GTA VI 1.0.2.1 offers, and what is used here (each checked in game unless marked EXP):
 //  * Names: the game's own English weapon text table (data.rpf, 8756a159d58e61f7) is keyed by the weapon
 //    hash itself, so every weapon has its real name ("Klose K17", "Kozlov KZ-59", ...). The table also holds
 //    manufacturers, calibers and descriptions; IS_WEAPON_VALID keeps only real weapons (checked in game:
 //    true for 0x5875B5DC Klose K17, false for 0x06A216BD "Fairview Firearms").
-//  * Categories: GET_WEAPONTYPE_GROUP returns joaat("GROUP_<name>") (checked: Klose K17 -> GROUP_PISTOL).
+//  * Categories: use the weapon spec group and the item catalog's exceptions for browsing.
+//    Loadout slots still use the original group and the carry class.
 //  * Giving: weapons are inventory items; VI_GIVE_ITEM_TO_PED_ASYNC adds them (vspawn::giveItemRaw). The game's
 //    weapon collections (_GIVE_WEAPON_COLLECTION_TO_PED, cheat loadouts) don't touch a story character's inventory.
 //    The give's last cell picks how it lands (the native's body, RVA 0x192DE36, research\weapons\NOTES.md):
@@ -28,6 +29,7 @@
 #include "kerosene.h"
 #include "mango_mounts.h"
 #include "mango_rapid.h"
+#include "mango_weapon_groups.h"
 #include <cstring>
 #include <array>
 
@@ -43,27 +45,17 @@ struct Weapon {
     uint32_t hash;
     std::string name;
     uint32_t group;
+    groups::Family family = groups::display(hash, group);
 };
 std::vector<Weapon> g_all;
 bool g_validated = false;
 int g_catMenu = -1, g_cat = 0;
 
-struct Group { uint32_t hash; const char* name; };
-const Group kGroups[] = {
-    {0, "Pistols"}, {0, "Revolvers"}, {0, "SMGs"}, {0, "Assault Rifles"}, {0, "Rifles"}, {0, "Machine Guns"},
-    {0, "Shotguns"}, {0, "Sniper Rifles"}, {0, "Heavy & Launchers"}, {0, "Throwables"}, {0, "Melee"}, {0, "Tools & Other"},
-};
-const char* const kGroupNames[][2] = {
-    {"GROUP_PISTOL", "Pistols"}, {"GROUP_REVOLVER", "Revolvers"}, {"GROUP_SMG", "SMGs"}, {"GROUP_RIFLE", "Assault Rifles"},
-    {"GROUP_REPEATER", "Rifles"}, {"GROUP_MG", "Machine Guns"}, {"GROUP_SHOTGUN", "Shotguns"}, {"GROUP_SNIPER", "Sniper Rifles"},
-    {"GROUP_HEAVY", "Heavy & Launchers"}, {"GROUP_THROWN", "Throwables"}, {"GROUP_MELEE", "Melee"},
-};
-std::vector<std::string> g_catNames;  // in display order, only the ones with weapons
-
 // Options
 bool g_infAmmo = false, g_noReload = false, g_oneHit = false;
 Ped g_rapidOwner{};
 uint32_t g_rapidGun = 0;
+bool g_primeClip = false;
 int g_impact = 0;  // 0 none, 1 explosive, 2 incendiary, 3 teleport, 4 delete, 5 push
 const std::vector<std::string> kImpactNames = {"Off", "Explosive", "Incendiary", "Teleport Gun", "Delete Gun", "Force Gun"};
 int g_explosionType = 0;
@@ -79,12 +71,6 @@ constexpr uint64_t kGiveReason = 0xE4DF46D5ull << 32;            // joaat("defau
 // is removed instead of dropped (high half 2, RVA 0x5D193E1 -> 0x2EC0C50).
 enum class Fit : uint64_t { Keep = 0, Swap = 1ull | (1ull << 32), SwapRemove = 1ull | (2ull << 32), Store = 2 };
 
-
-std::string groupName(uint32_t g) {
-    for (const auto& n : kGroupNames)
-        if (util::joaat(n[0]) == g) return n[1];
-    return "Tools & Other";
-}
 
 void validate() {
     if (g_validated) return;
@@ -117,10 +103,6 @@ void validate() {
         if (n) g_all[i].name += util::fmt(" #%d", n + 1);
     }
     std::sort(g_all.begin(), g_all.end(), [](const Weapon& a, const Weapon& b) { return a.name < b.name; });
-    g_catNames.clear();
-    for (const Group& gr : kGroups)
-        for (const Weapon& w : g_all)
-            if (groupName(w.group) == gr.name) { g_catNames.push_back(gr.name); break; }
     util::log("weapons: %zu of %zu table entries are weapons in this build", g_all.size(), seen.size());
 }
 
@@ -221,17 +203,17 @@ void classify() {
     int known = 0;
     for (size_t i = 0; i < g_all.size(); ++i) {
         const int c = carry::weaponClass(g_all[i].hash);
-        const std::string grp = groupName(g_all[i].group);
+        const auto grp = groups::baseFamily(g_all[i].group);
         g_class[i] = c;
         known += c >= 0;
         Kind k;
-        if (grp == "Melee") k = kMelee;
-        else if (grp == "Throwables") k = kThrow;
+        if (grp == groups::Melee) k = kMelee;
+        else if (grp == groups::Throwables) k = kThrow;
         else if (c == 3) k = kLong;
         else if (c == 2) k = kHand;
         else if (c == 1) k = kMelee;  // shares the one-of-a-kind place with melee
-        else if (grp == "Pistols" || grp == "Revolvers") k = kHand;
-        else if (grp == "Tools & Other") k = kOther;
+        else if (grp == groups::Pistols || grp == groups::Revolvers) k = kHand;
+        else if (grp == groups::Tools) k = kOther;
         else k = kLong;
         g_kind[i] = k;
     }
@@ -764,6 +746,15 @@ static void showWeapon(ui::Item& row,uint32_t h,const Setup& parts){
     workbench::art(row,{h,shownName(h),parts});
 }
 
+// No Reload and rapid fire share one native flag. Release only the ped
+// we applied it to, including when a model switch changes the current ped.
+static Ped clipOwner{};
+static void releaseClip() {
+    if (clipOwner.valid() && game::exists(clipOwner))
+        WEAPON::SET_PED_INFINITE_AMMO_CLIP(clipOwner, FALSE);
+    clipOwner = {};
+}
+
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
     buildLoadoutMenus();
@@ -800,25 +791,26 @@ int buildMenu() {
 
     ui::get(giveM).rebuild = [](ui::Menu& m) {
         validate();
-        for (size_t c = 0; c < g_catNames.size(); ++c) {
-            int n = 0;
-            for (const Weapon& w : g_all) n += groupName(w.group) == g_catNames[c];
-            int ci = int(c);
-            m.link(g_catNames[c], g_catMenu, util::fmt("%d weapons.", n), [ci] { g_cat = ci; }).val([n] { return util::fmt("%d", n); });
-            m.items.back().mangoImage = ui::galleryGroup(g_catNames[c]);
-            m.items.back().mangoFamily = g_catNames[c];
+        int counts[groups::Count]{};
+        for (const Weapon& w : g_all) ++counts[w.family];
+        for (int c = 0; c < groups::Count; ++c) {
+            const int n = counts[c];
+            if (!n) continue;
+            const auto name = groups::names[c];
+            m.link(name, g_catMenu, util::fmt("%d weapons.", n), [c] { g_cat = c; }).val([n] { return util::fmt("%d", n); });
+            m.items.back().mangoImage = ui::galleryGroup(name);
+            m.items.back().mangoFamily = name;
         }
         m.info("Weapons Found", "Names from the game's own text table; only hashes the game accepts as weapons are listed.",
                [] { return util::fmt("%zu", g_all.size()); });
     };
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         validate();
-        if (g_cat < 0 || g_cat >= int(g_catNames.size())) return;
-        const int catIndex = g_cat;
-        const std::string cat = g_catNames[size_t(catIndex)];
+        if (g_cat < 0 || g_cat >= groups::Count) return;
+        const std::string cat = groups::names[g_cat];
         m.title = i18n::name("category", cat, cat);
         for (const Weapon& w : g_all) {
-            if (groupName(w.group) != cat) continue;
+            if (w.family != g_cat) continue;
             const uint32_t h = w.hash;
             const std::string nm = i18n::nameHash("weapon", h, w.name);
             m.action(nm, util::fmt("Put the %s (0x%08X) in your hands, with full ammo. If that kind is full (2 long guns, 2 handguns, 1 melee), it replaces one of them; nothing is dropped.", nm.c_str(), h), [h, nm] {
@@ -837,7 +829,7 @@ int buildMenu() {
         .action("Refill All Ammo", "Max ammo for every weapon.", [] { validate(); refillAll(); util::notify("Ammo refilled"); })
         .toggle("Infinite Ammo", &g_infAmmo, "Keeps the weapon in your hands full.")
         .toggle("No Reload", &g_noReload, "Bottomless magazine.", [] {
-            if (!g_noReload && !g_rapidOwner.valid()) WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
+            if (!g_noReload && !g_rapidOwner.valid()) releaseClip();
         })
         .action("Remove All Ammo", "Empties every weapon.", [] { WEAPON::_REMOVE_ALL_PED_AMMO(game::me()); });
 
@@ -852,25 +844,43 @@ int buildMenu() {
 
 void rapidAmmo(Ped owner, uint32_t weapon) {
     if (g_rapidOwner == owner && g_rapidGun == weapon) return;
-    if (g_rapidOwner.valid() && g_rapidOwner != owner && game::exists(g_rapidOwner) &&
-        (!g_noReload || g_rapidOwner != game::me()))
-        WEAPON::SET_PED_INFINITE_AMMO_CLIP(g_rapidOwner, FALSE);
+    if (clipOwner.valid() && clipOwner != owner && (!g_noReload || clipOwner != game::me()))
+        releaseClip();
     g_rapidOwner = owner;
     g_rapidGun = weapon;
     g_nextAmmo = 0;
+    g_primeClip = owner.valid() && weapon != 0;
+}
+
+void resetEffects() {
+    g_noReload = g_infAmmo = g_oneHit = false;
+    g_impact = 0;
+    rapidAmmo();
+    releaseClip();
+    g_nextAmmo = g_nextImpact = 0;
+    g_primeClip = false;
 }
 
 void tick(double now) {
     if(!g_applying)workbench::multi::tick(now);
     Ped p = game::me();
     if (p != g_rapidOwner && g_rapidOwner.valid()) rapidAmmo();
+    if (clipOwner.valid() && (clipOwner != p || (!g_noReload && !g_rapidGun))) releaseClip();
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
-    if (g_noReload || g_rapidGun) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);
+    if (g_noReload || g_rapidGun) {
+        WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);
+        clipOwner = p;
+    }
     if ((g_infAmmo || g_rapidGun) && now >= g_nextAmmo) {
         g_nextAmmo = now + 0.25;
         uint32_t w = g_rapidGun ? g_rapidGun : currentWeapon(p);
         if (w && w != kUnarmed) fillAmmo(p, w);
+        // Infinite clip prevents depletion but doesn't prime an empty magazine.
+        // Refill it once *after* restoring reserve ammo, not every quarter second.
+        if (g_primeClip && game::nativeOk(0x543FAA0BF5D54848ull))
+            WEAPON::_REFILL_AMMO_IN_CURRENT_PED_WEAPON(p);
+        g_primeClip = false;
     }
     if ((g_impact || g_oneHit) && now >= g_nextImpact && PED::IS_PED_SHOOTING(p)) {
         g_nextImpact = now + 0.08;
@@ -962,7 +972,7 @@ namespace weapons {void matching(ui::Menu& m,const std::string& f){
  validate();for(auto& w:g_all){
   auto h=w.hash;auto nm=shownName(h);if(util::lower(nm+" "+w.name).find(f)==std::string::npos)continue;
   m.action(nm,"Equip weapon. Space to modify.",[h,nm]{jobs::post("Equipping",[h,nm]{if(give(game::me(),h,true))g_bodyAt=-1;else util::notify("Cannot equip %s",nm.c_str());});}).right([h]{workbench::open(h);},"Modify");
-  m.items.back().mangoImage=workbench::artwork(h);m.items.back().mangoFamily=groupName(w.group);
+  m.items.back().mangoImage=workbench::artwork(h);m.items.back().mangoFamily=groups::names[w.family];
  }
 }}
 
@@ -999,7 +1009,9 @@ bool importSet(const util::Ini& f){
  }
  if(lo.weapons.empty())return false;
  auto hand=parseId(f.get("drawn"));if(hand&&includes(lo.weapons,hand))lo.drawn=hand;
- g_saved.push_back(lo);if(saveSaved())return true;g_saved.pop_back();return false;
+ g_saved.push_back(lo);
+ // On write failure saveSaved already reloads the last committed loadouts.
+ return saveSaved();
 }
 }
 

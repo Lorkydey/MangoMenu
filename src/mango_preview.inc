@@ -37,7 +37,7 @@ int viewTexture(Orbit& o, int view) {
 }
 // The virtual path includes the selection as well as the paint. Models with
 // the same style must never reuse another vehicle's cached camera frames.
-Orbit& illustration(const Item& it,bool car,bool native=false) {
+Orbit& illustration(const Item& it,bool car,const mango_native::Listing* native=nullptr) {
     using namespace mango_models;
     static std::map<std::string,Orbit> index;
     const auto family=util::lower(it.mangoFamily);
@@ -54,7 +54,8 @@ Orbit& illustration(const Item& it,bool car,bool native=false) {
         has("utility")||has("trailer")?Van:has("suv")||has("off-road")?
         (named("pickup")||named("bison")||named("sandking")?Pickup:Utility):
         has("super")||has("sports")?Sport:Saloon;
-    else kind=has("melee")? (named("bat")||named("club")?Club:named("hammer")||named("wrench")?Tool:Blade):
+    else kind=has("sports & toys")?Club:has("special guns")?(image=="items/9C7767FE"?LongGun:Sidearm):
+        has("melee")? (named("bat")||named("club")?Club:named("hammer")||named("wrench")?Tool:Blade):
         has("throw")?Grenade:has("heavy")?Launcher:has("tools")?Tool:has("revol")?Revolver:has("pistol")?Sidearm:
         has("sniper")||has("shotgun")||family=="rifles"?LongGun:Carbine;
     unsigned hash=2166136261u;
@@ -67,7 +68,8 @@ Orbit& illustration(const Item& it,bool car,bool native=false) {
     if(o.file.empty()) {
         std::wstring folder=L"@studio\\";
         if(native) {
-            folder=L"@game\\"+util::toWide(it.mangoImage)+L"\\";
+            // Send a real model ID even to hooks installed before new category aliases.
+            folder=std::wstring(L"@game\\")+native->id+L"\\";
             std::replace(folder.begin(),folder.end(),L'/',L'\\');
         }
         if(!native && workshop)folder+=L"kit_-\\";
@@ -101,7 +103,7 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     // A clean install needs neither a gallery folder nor an extra download.
     if(car || !it.studioDemo || !it.studioFlags) {
         if(auto entry=mango_native::find(util::toWide(it.mangoImage))) {
-            auto& candidate=illustration(it,car,true);
+            auto& candidate=illustration(it,car,entry);
             if(viewTexture(candidate,0)>=0) {
                 custom=&candidate;
                 similar=entry->similar;
@@ -137,12 +139,13 @@ void mangoPreview(const Item& it, float x, float y, float width) {
         if(previousRoom!=o.shape.room) {angle=zoom=0;previousRoom=o.shape.room;}
         if(live) {
             const bool prev=keyPressed(VK_PRIOR),next=keyPressed(VK_NEXT);
-            if(prev || next || (now>=repeat && (keyDown(VK_PRIOR)||keyDown(VK_NEXT)))) {
-                int dir=(prev || keyDown(VK_PRIOR)) ? -1 : 1;
+            const int axis=g_open && !g_capturing ? int(g_menuPad.rx) : 0;
+            if(prev || next || (now>=repeat && (keyDown(VK_PRIOR)||keyDown(VK_NEXT)||std::abs(axis)>16000))) {
+                int dir=(prev || keyDown(VK_PRIOR) || axis < -16000) ? -1 : 1;
                 angle=(angle+dir+mango_scene::angles)%mango_scene::angles;
                 repeat=now+((prev||next)?.29:.10);
             }
-            if(keyPressed(VK_TAB))zoom=(zoom+1)%mango_scene::zooms;
+            if(keyPressed(VK_TAB) || (g_open && padTap(0x8000)))zoom=(zoom+1)%mango_scene::zooms;
         }
         pic.id=viewTexture(o,live?angle+zoom*mango_scene::angles:0);
         if(pic.id<0)return;
@@ -202,9 +205,10 @@ void mangoPreview(const Item& it, float x, float y, float width) {
     if(live) {
         auto label=title+(demo ? "  /  Concept" : similar ? "  /  Similar" : baseOnly ? "  (base)" : "");
         text(fit(label,w-2*pad-PX(40),.018f),bx+pad,base+foot*.34f,.018f,0xFFF9F2FF,0);
-        const char* keys=zoom==mango_scene::zooms-1 ?
+        std::string keys=zoom==mango_scene::zooms-1 ?
             "Compare     Tab   Reset" :
             "PgUp / PgDn   Rotate     Tab   Zoom / Compare";
+        if(g_usingPad)keys="R-stick   Rotate     "+padButtonName(0x8000)+(zoom==mango_scene::zooms-1?"   Reset":"   Zoom / Compare");
         text(fit(keys,w-2*pad,small),bx+pad,base+foot*.73f,small,th::TextDim,0);
         for(int i=0;i<mango_scene::zooms;i++)rect(bx+w-pad-(mango_scene::zooms-i)*PX(10.f),base+foot*.31f,PX(7.f),PY(3.f),zoom==i?accent():0x6C6573FF);
         return;

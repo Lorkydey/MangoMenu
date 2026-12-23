@@ -1,9 +1,9 @@
-// Kerosene - version information. Bump these for every build you hand out, and add a CHANGELOG.md entry.
+// Mango Menu. The older SDK identifiers below describe add-on compatibility.
 #pragma once
 
-#define MANGO_VERSION "1.1.0-beta.25"
+#define MANGO_VERSION "1.1.0-beta.26"
 
-#define KEROSENE_NAME           "Kerosene"
+#define KEROSENE_NAME           "Mango Menu"
 #define KEROSENE_VERSION_MAJOR  0
 #define KEROSENE_VERSION_MINOR  11
 #define KEROSENE_VERSION_PATCH  1

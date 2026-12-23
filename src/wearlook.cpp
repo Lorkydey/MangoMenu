@@ -208,7 +208,7 @@ void save() {
         ini.set(k + "_chosen", list(g_back[w].chosen));
         ini.set(k + "_settled", list(g_back[w].settled));
     }
-    ini.save(path(), "# Kerosene: Wear Their Look (Model Changer). Jason and Lucia each wear a character's look and stay themselves.\n");
+    ini.save(path(), "# Mango Menu: Wear Their Look (Model Changer). Jason and Lucia each wear a character's look and stay themselves.\n");
 }
 // 1 Jason, 0 Lucia, -1 neither (a model you became, an NPC you play as).
 int who(const Ped& p) {
@@ -715,7 +715,7 @@ int start(uint64_t model, int index, std::string* why) {
     if (g_match && fits >= 0 && fits != w) {
         std::string sw;
         if (!game::switchLead(fits == 1, &sw)) {
-            util::notify(i18n::tr("%s's look is made for %s's body, and Kerosene couldn't switch you to %s: %s. Try again on foot "
+            util::notify(i18n::tr("%s's look is made for %s's body, and Mango Menu couldn't switch you to %s: %s. Try again on foot "
                                   "in free roam, or turn Match Body off (Model Changer > Wear Their Look) to wear it as %s").c_str(),
                          modelLabel(model).c_str(), i18n::tr(whoName(fits)).c_str(), i18n::tr(whoName(fits)).c_str(), sw.c_str(), i18n::tr(whoName(w)).c_str());
             return -1;

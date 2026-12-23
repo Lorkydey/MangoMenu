@@ -50,7 +50,11 @@ H player() { return Hd(game::me()); }
 H playerVehicle() { return Hd(game::vehicle()); }
 int wantedLevel() {
     const uint64_t id = table().vicehook.getPlayerWantedLevel;
-    return id ? vh::invoke<int>(id, game::player()) : 0;  // takes the player index, not the ped
+    // On build 1794606036 the player index returns zero even at three stars.
+    // Match the HUD and the Wanted menu by querying the controlled ped.
+    if (!id) return 0;
+    const Ped p = game::me();
+    return p.valid() ? vh::invoke<int>(id,p) : 0;
 }
 bool playerShooting() { return PED::IS_PED_SHOOTING(game::me()) != FALSE; }
 H aimedEntity() { return Hd(game::aimedEntity()); }

@@ -59,8 +59,12 @@ std::vector<Near> around(float radius, int affect) {
     };
     if (affect != 2)
         for (const Ped& p : game::nearbyPeds(radius, kMaxPeds)) add(p);
-    if (affect != 1)
-        for (const Vehicle& v : game::nearbyVehicles(radius, kMaxVehicles)) add(v);
+    if (affect != 1) {
+        // Exclude the last vehicle from area effects after the driver exits (#272).
+        const Entity last = PLAYER::GET_PLAYERS_LAST_VEHICLE();
+        for (const Vehicle& v : game::nearbyVehicles(radius, kMaxVehicles))
+            if (!last.valid() || v != last) add(v);
+    }
     return out;
 }
 
@@ -682,8 +686,11 @@ std::vector<Near> aroundPoint(Vector3 c, float radius, float below, float above,
     };
     if (affect != 2)
         for (const Ped& p : game::nearbyPeds(reach, kFarPeds)) add(p);
-    if (affect != 1)
-        for (const Vehicle& v : game::nearbyVehicles(reach, kFarVehicles)) add(v);
+    if (affect != 1) {
+        const Entity last = PLAYER::GET_PLAYERS_LAST_VEHICLE();
+        for (const Vehicle& v : game::nearbyVehicles(reach, kFarVehicles))
+            if (!last.valid() || v != last) add(v);
+    }
     return out;
 }
 
@@ -1776,6 +1783,10 @@ void punchTick(double now) {
         punch::Vitals v;
         v.player = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, by, TRUE, FALSE) != FALSE;
         if (riding) v.mount = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, mine, TRUE, FALSE) != FALSE;
+        if (!vehicle && v.player) {
+            v.downed = PED::IS_PED_RAGDOLL(e) ||
+                       (game::nativeOk(0x0D0FF113D58B1E2Aull) && TASK::IS_PED_GETTING_UP(e));
+        }
         if (vehicle) {
             v.body = VEHICLE::GET_VEHICLE_BODY_HEALTH(e);
             v.engine = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(e);
@@ -2283,7 +2294,7 @@ void saveMade(double now) {
     for (size_t i = 0; i < all.size(); ++i)
         ini.set(util::fmt("e%d", int(i)), util::fmt("%llx:%llx", (unsigned long long)all[i].a, (unsigned long long)all[i].b));
     // 0.12.0: off the game's frame (it changes every second while it rains), as the menu's own settings are written
-    ini.saveSoon(util::dataDir() + kMadeFile, "# Kerosene Sandbox: what it made (deleted after a hot reload)\n");
+    ini.saveSoon(util::dataDir() + kMadeFile, "# Mango Menu Sandbox: what it made (deleted after a hot reload)\n");
     g_saved.swap(all);
 }
 
@@ -2318,7 +2329,7 @@ void recoverAfterReload() {
     }
     util::Ini empty;
     empty.seti("count", 0);
-    empty.saveSoon(util::dataDir() + kMadeFile, "# Kerosene Sandbox: what it made (deleted after a hot reload)\n");
+    empty.saveSoon(util::dataDir() + kMadeFile, "# Mango Menu Sandbox: what it made (deleted after a hot reload)\n");
     if (!sameRun) util::log("sandbox: what it made last time was in another run of the game; nothing deleted");
     else if (n > 0) util::log("sandbox: after the reload, %d of the %d things it had made were deleted", gone, n);
 }
@@ -2713,3 +2724,5 @@ int buildMenu() {
 }
 
 }  // namespace sandbox
+
+#include "mango_storm_fx.inc"

@@ -1,4 +1,6 @@
 #include "kerosene.h"
+#include "mango_world.h"
+#include "mango_share.h"
 #include <algorithm>
 #include <random>
 #include <cmath>
@@ -91,28 +93,116 @@ void chaosTick(double now){
   if(votes)for(int i=0;i<3;i++)ui::text(util::fmt("%d  %s   %d",i+1,events[picks[i]],ballots[i]),.35f+i*.15f,.063f,.012f,0xFFFFFFFF,1);
  }
 }
+constexpr const char* objectives[]={"Hot Feet","Car Roulette","Last 50 Credits","Survive Chaos"};
+int editor=-1,objective=0,length=60;
+bool chase=false,lowGravity=false;
+struct ChallengeChanges {
+ bool main=false,drivers=false,gravity=false;
+} temporary;
+bool& challengeFlag(int id){
+ if(id==0)return lava;
+ if(id==1)return randomCars;
+ if(id==2)return budget;
+ return chaos;
+}
 void endChallenge(bool won){
  if(kind<0)return;
- if(kind==0)lava=false;if(kind==1)randomCars=false;if(kind==2)budget=false;if(kind==3)chaos=false;
+ if(temporary.main){
+  challengeFlag(kind)=false;
+  if(kind==3){expire();nextChoice=0;}
+  if(kind==1){++swapToken;nextSwap=0;releaseSwap();}
+  if(kind==2)remaining=0;
+ }
+ if(temporary.drivers){angry=false;calm();}
+ if(temporary.gravity)reverse=false;
+ temporary={};
  kind=-1;deadline=0;util::notify(won?"Challenge complete":"Challenge stopped");
 }
-void playChallenge(int id){
+void playChallenge(int id,int seconds=60,bool drivers=false,bool gravity=false){
  endChallenge(false);kind=id;
- if(kind==0)lava=true;if(kind==1)randomCars=true;if(kind==2){budget=true;remaining=0;}if(kind==3)chaos=true;
- deadline=util::now()+60;ui::close();
+ temporary={!challengeFlag(id),drivers&&!angry,gravity&&!reverse};
+ challengeFlag(id)=true;
+ if(kind==2&&temporary.main)remaining=0;
+ if(drivers)angry=true;
+ if(gravity)reverse=true;
+ deadline=util::now()+seconds;ui::close();
 }
+File draftChallenge(){
+ File f;f.set("event",objectives[std::clamp(objective,0,3)]);f.seti("duration",length);
+ f.set("modifiers",std::string(chase?"1":"0")+(lowGravity?"1":"0"));
+ return f;
+}
+}
+int challengeEditor(){return editor;}
+bool challengePreset(const File& f){
+ const auto event=f.get("event"),s=f.get("duration","60"),flags=f.get("modifiers","00");
+ if(s.empty()||s.size()>3||s.find_first_not_of("0123456789")!=s.npos||
+    flags.size()!=2||flags.find_first_not_of("01")!=flags.npos)return false;
+ const int n=std::atoi(s.c_str());
+ return n>=15&&n<=600&&n%15==0&&std::find(std::begin(objectives),std::end(objectives),event)!=std::end(objectives);
+}
+bool loadChallenge(const File& f){
+ if(!challengePreset(f))return false;
+ const auto flags=f.get("modifiers","00");
+ int id=int(std::find(std::begin(objectives),std::end(objectives),f.get("event"))-std::begin(objectives));
+ if(id==1 && !game::driverSeat()){util::notify("Drive a car first");return false;}
+ playChallenge(id,std::atoi(f.get("duration","60").c_str()),flags[0]=='1',flags[1]=='1');
+ return true;
+}
+bool chaosPreset(const File& f){
+ const auto sec=f.get("interval"),flags=f.get("switches");
+ if(sec.empty()||sec.size()>3||sec.find_first_not_of("0123456789")!=sec.npos)return false;
+ int n=std::atoi(sec.c_str());
+ return n>=10 && n<=120 && n%5==0 && flags.size()==5 && flags.find_first_not_of("01")==flags.npos;
+}
+void exportChaos(ui::Menu& m){
+ m.action("Chaos Setup","Save the timer, traffic, gravity, lava, car swaps and budget.",[]{
+  File f;
+  f.seti("interval",interval);
+  std::string bits;for(bool flag:{angry,reverse,lava,randomCars,budget})bits+=flag?'1':'0';
+  f.set("switches",bits);
+  ui::textInput("Chaos name","My chaos",[f](const std::string& name){
+   if(!name.empty())pack(f,"chaos",name);
+  });
+ });
+}
+bool loadChaos(const File& f){
+ if(!chaosPreset(f))return false;
+ endChallenge(false);expire();calm();
+ auto bits=f.get("switches");interval=f.geti("interval",30);
+ angry=bits[0]=='1';reverse=bits[1]=='1';lava=bits[2]=='1';randomCars=bits[3]=='1';budget=bits[4]=='1';
+ ++swapToken;releaseSwap();remaining=0;nextChoice=nextSwap=nextLava=nextLift=nextRage=0;
+ chaos=true;
+ return true;
 }
 int challenges(){
  challenge=ui::create("Challenges","mx_challenges");
+ editor=ui::create("Custom Challenge","mx_trial_builder");
+ ui::get(editor).remember=false;
+ ui::get(editor)
+ .list("Objective",&objective,std::vector<std::string>(std::begin(objectives),std::end(objectives)),
+       "Survive lava, stay behind the wheel, keep your credits or face random effects.").noSave()
+ .integer("Duration",&length,15,600,15,"%d s","How long you need to survive.").noSave()
+ .toggle("Angry Drivers",&chase,"Nearby drivers give chase.").noSave()
+ .toggle("Reverse Gravity",&lowGravity,"Lift surrounding traffic.").noSave()
+ .action("Play","Start with these rules.",[]{loadChallenge(draftChallenge());})
+ .action("Save Challenge","Save to Mango Community > Local Packs.",[]{
+  auto f=draftChallenge();
+  ui::textInput("Challenge name",f.get("event")+" "+std::to_string(length)+"s",[f](auto name){
+   if(!name.empty())pack(f,"challenge",name);
+  });
+ });
  auto& m=ui::get(challenge);m.remember=false;
  m.action("Hot Feet","Survive the floor for 60 s.",[]{playChallenge(0);})
  .action("Car Roulette","Stay behind the wheel for 60 s.",[]{if(game::driverSeat())playChallenge(1);else util::notify("Drive a car first");})
  .action("Last 50 Credits","Sprinting, firing and driving cost credits. Last 60 s.",[]{playChallenge(2);})
  .action("Survive Chaos","Stay alive for one minute.",[]{playChallenge(3);})
+ .link("Custom Challenge",editor,"Pick a timer and extra hazards. Play or share your rules.")
  .action("End Challenge","Keep playing normally.",[]{endChallenge(false);});
  return challenge;
 }
 void addFun(int page){
+ const int playgroundPage=playground::build();
  toys=sandbox::buildMenu();
  int id=ui::create("Chaos Mode","mx_chaos");
  auto& m=ui::get(id);m.remember=false;
@@ -126,16 +216,20 @@ void addFun(int page){
  .toggle("Random Car",&randomCars,"New vehicle every 15 seconds while driving.")
  .toggle("Budget Cut",&budget,"50 pretend credits. No actual cash is spent.");
  auto& root=ui::get(page);
- root.link("Chaos Mode",id,"Random events and viewer votes.").link("Sandbox",toys,"Gravity gun, zombies and black hole.")
+ root.link("Playground",playgroundPage,"Tsunami, LSPDFR, Extreme Traffic and more.")
+ .val([]{int n=playground::activeCount();return n?util::fmt("%d active",n):std::string{};})
+ .link("Chaos Mode",id,"Random events and viewer votes.").link("Sandbox",toys,"Gravity gun, zombies and black hole.")
  .link("Challenges",challenge,"One minute to survive.");
  auto end=std::find_if(root.items.begin(),root.items.end(),[](auto& row){return row.key=="Stop All";});
  if(end!=root.items.end())std::rotate(end,end+1,root.items.end());
 }
 void funReset(){
+ playground::reset();
  endChallenge(false);expire();chaos=reverse=lava=randomCars=angry=tiny=budget=false;
  nextChoice=nextSwap=0;remaining=0;cameraOff();calm();++swapToken;releaseSwap();sandbox::reset();
 }
 void funTick(double now){
+ playground::tick(now);
  auto player=game::me();
  if(!chaos&&!nextChoice&&!tiny&&tinyCam<0&&kind<0&&!angry&&chased.empty()&&!reverse&&!lava&&!randomCars&&!nextSwap&&!budget&&!remaining)return;
  if(!game::exists(player)){if(tinyCam>=0)cameraOff();return;}

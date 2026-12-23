@@ -3,6 +3,7 @@
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
 #include "mango_credit.h"
+#include "mango_world.h"
 #include "release_feed.h"
 
 #include <chrono>
@@ -10,14 +11,14 @@
 HMODULE g_module = nullptr;
 bool g_unloaded = false;
 
-// The version, where update.bat and install.bat /list read it from Kerosene.asi without loading it (older builds are
-// read by their "v<version>" string). Kept in the file by the linker's /include below.
+// Keep the Mango Menu version readable without loading the plugin.
+// Force the linker to retain this marker even when unused by the code.
 extern "C" {
-extern const char kerosene_version_marker[];
-const char kerosene_version_marker[] = "MANGO-MENU:" MANGO_VERSION "/Kerosene:" KEROSENE_VERSION_STRING ":";
+extern const char mango_version_marker[];
+const char mango_version_marker[] = "MANGO-MENU:" MANGO_VERSION ":";
 }
 #ifdef _MSC_VER
-#pragma comment(linker, "/include:kerosene_version_marker")
+#pragma comment(linker, "/include:mango_version_marker")
 #endif
 
 namespace {
@@ -62,7 +63,7 @@ void frameEnd(double now) {
     std::string line;
     for (const Step& t : top)
         if (t.name) line += util::fmt("%s%s %.3f ms avg, %.2f worst", line.empty() ? "" : "; ", t.name, t.sum / g_frames, t.worst);
-    util::log("perf: %d frames in %.0f s (%.1f a second): Kerosene %.3f ms a frame on average, %.2f ms at worst. Most: %s", g_frames,
+    util::log("perf: %d frames in %.0f s (%.1f a second): Mango Menu %.3f ms a frame on average, %.2f ms at worst. Most: %s", g_frames,
               now - g_since, g_frames / (now - g_since), g_frameSum / g_frames, g_frameWorst, line.c_str());
     g_count = 0;
     g_frameSum = g_frameWorst = 0;
@@ -104,7 +105,7 @@ void buildMenus() {
 
     ui::get(creator)
         .toggle("Clean Recording Mode", &ui::settings.cleanMode,
-                "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: "
+                "For OBS: while the menu is closed, Mango Menu draws nothing (no marker, freecam bar or notifications). Hotkey: "
                 "Settings > Hotkeys.")
         .noSave();  // always starts off, so a fresh game never hides the menu's notifications
     mangoPlayer(playerM,weaponsM);
@@ -135,6 +136,11 @@ void buildMenus() {
     const int challenges=mx::challenges();
     mx::addFun(funPage);
     const int workshop=mx::workshop();
+    ui::get(funPage).link("Mango Community",workshop,"Explore and share creations.");
+    auto& playRows=ui::get(funPage).items;
+    std::iter_swap(playRows.end()-1,playRows.end()-2);
+    auto play=std::find_if(playRows.begin(),playRows.end(),[](auto& row){return row.key=="Playground";});
+    if(play!=playRows.end())std::rotate(playRows.begin(),play,play+1);
     const int createM=ui::create("Mango Creator","mx_creator");
     ui::get(createM).link("Scene Editor",editor,"Ctrl+G to place, move and attach.")
       .link("Scene Library",scene,"Save, restore and direct NPCs.")
@@ -181,7 +187,7 @@ void buildMenus() {
          .link("Weapons",weaponsM,"Inventory and attachments.")
          .link("Loadouts",loadouts,"Cars and guns.")
          .link("World",explore,"Time, weather and teleport.")
-         .link("FUN",funPage,"Meteors, jet guns and superpowers.")
+         .link("FUN",funPage,"Playground, powers and community creations.")
          .link("Settings",settingsM,"Controls and appearance.")
          .link("Quick Access",quick,"Ctrl+F search  /  Ctrl+P pin  /  Alt+X wheel.")
          .link(mango::byline,credits,"View links.");
@@ -205,7 +211,7 @@ void uiMain() {
         ini.load(util::dataDir() + L"settings.ini");
         perf::g_on = ini.geti("perf_log", 0) != 0;
         if (perf::g_on) {
-            util::log("perf: perf_log=1: Kerosene's per-frame steps are timed and logged every 10 s");
+            util::log("perf: perf_log=1: Mango Menu's per-frame steps are timed and logged every 10 s");
             // ViceHook 0.3.4 times its own share too (the overlay's repaints, keys and pads): one switch for both.
             if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll"))
                 if (auto on = reinterpret_cast<void (*)(BOOL)>(reinterpret_cast<void*>(GetProcAddress(vh, "setPerfLog"))))
@@ -246,6 +252,7 @@ void uiMain() {
                 freecam::recoverAfterReload();
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
+                tide::recoverAfterReload();
                 noclip::recoverAfterReload();
                 recovered = true;
             }
@@ -259,7 +266,7 @@ void uiMain() {
             if (ui::hotkeyPressed(ui::Hotkey::ReloadPlugins)) {
                 util::log("hotkeys: Reload Plugins (pad)");
                 if (!ui::vhReload())
-                    util::notify("This ViceHook.dll can't reload on a pad combo: install Kerosene 0.11.0's ViceHook.dll (update.bat)");
+                    util::notify("Use the ViceHook.dll included with Mango Menu to reload plugins with a controller.");
             }
             PERF("keybinds::tick", keybinds::tick(now));  // Key Bindings (0.11.0): after the menu, which had this frame's keys first
             PERF("bookmarks::tickHotkeys", bookmarks::tickHotkeys());
@@ -325,6 +332,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        if(!reserved)tide::unload();
         if(!reserved)ui::releaseArmory();
         spooner::shutdown();
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)

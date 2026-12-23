@@ -7,6 +7,7 @@
 // Translations (0.10.0): vehicle, version and category names in the selected language, by xuanwoa (github.com/xuanwoa,
 // pull request #15).
 #include "kerosene.h"
+#include "hit_watch.h"
 
 #include <map>
 namespace vcustom {void resetBoost();}
@@ -57,7 +58,10 @@ bool g_spawnJob = false;
 // ---- options state ----
 bool g_god = false, g_autoRepair = false;
 Vehicle protectedCar{};
+hits::Watch g_repairHits;
+double g_nextWash = 0;
 void releaseProtection(){
+    g_repairHits.reset();
     if(game::exists(protectedCar)){
         ENTITY::SET_ENTITY_INVINCIBLE(protectedCar,FALSE);
         VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(protectedCar,TRUE);
@@ -186,7 +190,7 @@ void brakes(const Vehicle& v) {
     if (ui::textInputActive()) return;  // a text box has the keys (the menu leaves W and S to the driver: 0.10.2)
     if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) != game::me() || noclip::active() || teleport::busy()) return;
     util::Pad pad{};
-    const bool braking = (util::padState(&pad) && pad.leftTrigger > 64) || ui::keyDown('S');
+    const bool braking = (!ui::isOpen() && util::padState(&pad) && pad.leftTrigger > 64) || ui::keyDown('S');
     if (!braking) return;
     if (ENTITY::IS_ENTITY_IN_AIR(v) || ENTITY::IS_ENTITY_IN_WATER(v) || !roadVehicle(game::modelOf(v))) return;
     const Vector3 vel = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, v, FALSE);  // GET_ENTITY_SPEED_VECTOR, world space
@@ -199,6 +203,7 @@ void brakes(const Vehicle& v) {
         const float dv = (kBrakeMult[g_brake] - 1.f) * kStockBrake * std::min(0.1f, float(step) / 1000.f);
         keep = std::max(0.f, ground - dv) / ground;
     }
+    g_repairHits.ignoreNextDrop();
     ENTITY::SET_ENTITY_VELOCITY(v, game::vec(vel.x * keep, vel.y * keep, vel.z));
 }
 
@@ -1115,6 +1120,7 @@ void resetPerformance() {
     g_power = g_topSpeed = 0;
     performance.clear();
     g_grip=1.f;g_brake=0;g_autoRepair=g_god=false;
+    g_nextWash=0;
     releaseProtection();vcustom::resetBoost();
 }
 
@@ -1159,7 +1165,7 @@ int buildOptions() {
         // 0.11.0, from Gamen0ut's #70: the siren parts every police preset shares, put on with the game's add routine.
         .action("Police Siren", "Gives the vehicle you're in a police siren, lights and sound: the horn turns it on and off, "
                 "as in a police car. Works on cars and motorbikes, and its look doesn't change. It stays on that vehicle. The "
-                "first time in a session Kerosene looks for the game's siren parts (up to a few seconds). Game build 1.0.2.1 "
+                "first time in a session Mango Menu looks for the game's siren parts (up to a few seconds). Game build 1.0.2.1 "
                 "only.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) siren::add(v);
@@ -1257,8 +1263,7 @@ int buildOptions() {
         .toggle("Indestructible", &g_god, "Your vehicle can't be damaged and its tyres can't burst.", [] {
             if(!g_god)releaseProtection();
         })
-        .toggle("Auto Repair", &g_autoRepair, "Keeps the vehicle you're in repaired: fixed as soon as it takes damage (an "
-                "undamaged car is left alone, so turrets and fitted parts stay as they are).")
+        .toggle("Auto Repair", &g_autoRepair, "Keeps your vehicle clean and repaired. Fixes dents after hard impacts even with Indestructible on.")
         .action("Fix Tyres", "Repair every tyre.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
@@ -1327,10 +1332,16 @@ void tick(double now) {
     Vehicle v = game::vehicle();
     performance.update(v);
     if(protectedCar.valid()&&(!g_god||v!=protectedCar))releaseProtection();
+    if (!v.valid() || !g_autoRepair) g_nextWash = 0;
     if (!v.valid()) { g_gripMs = g_brakeMs = -1; return; }
+    bool repairHit = false;
+    if (g_autoRepair && g_god && protectedCar == v && !noclip::active() && !teleport::busy())
+        repairHit = g_repairHits.frame(ENTITY::GET_ENTITY_SPEED(v), now);
+    else
+        g_repairHits.reset();
     downforce(v);
     brakes(v);
-    if (now < g_nextSlow) return;
+    if (!repairHit && now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
     if (g_god) {
         protectedCar=v;
@@ -1339,7 +1350,15 @@ void tick(double now) {
         VEHICLE::SET_VEHICLE_CAN_BREAK(v, FALSE);
         VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
     }
-    if (g_autoRepair && damaged(v)) repair(v);
+    if (repairHit || (g_autoRepair && damaged(v))) {
+        repair(v);
+        g_repairHits.reset();
+        g_nextWash = now + 2.0;
+    } else if (g_autoRepair && now >= g_nextWash) {
+        // Washing alone preserves turret angle and fitted parts.
+        VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
+        g_nextWash = now + 2.0;
+    }
 }
 
 }  // namespace vehicles
