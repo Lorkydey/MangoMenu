@@ -24,7 +24,7 @@ uint64_t pickPedModel() {
 void run() {
     g_pass = g_fail = 0;
     Ped me = game::me();
-    util::log("selftest: start (v%s)", KEROSENE_VERSION_STRING);
+    util::log("selftest: start (v%s)", MANGO_VERSION);
 
     // ---- vehicle ----
     uint64_t vkey = util::modelKey("banshee");
@@ -126,10 +126,12 @@ void run() {
         check("projection of your own head", on, util::fmt("%.3f, %.3f", sx, sy));
     }
     {
-        std::vector<Ped> ps = game::nearbyPeds(60.f, 64);
-        std::vector<Vehicle> vs = game::nearbyVehicles(60.f, 64);
-        check("nearby scan reads the game's array (more than ring sampling's 9)", ps.size() > 9 || vs.size() > 9,
-              util::fmt("%zu peds, %zu vehicles within 60 m", ps.size(), vs.size()));
+        bool pedList=false, vehicleList=false;
+        const auto ps = game::nearbyPeds(60.f, 64, pedList);
+        const auto vs = game::nearbyVehicles(60.f, 64, vehicleList);
+        check("nearby scan reads both game arrays", pedList && vehicleList,
+              util::fmt("%zu peds (managed %d), %zu vehicles (managed %d) within 60 m",
+                        ps.size(),int(pedList),vs.size(),int(vehicleList)));
     }
     // Candidate CHANGE_PLAYER_PED: the native right after SET_PLAYER_MODEL in the code layout
     // (sort keys CommandChangePlayerModel -> CommandChangePlayerPed), signature (int, entity, bool, bool, bool) -> bool.
@@ -164,7 +166,7 @@ void run() {
     if (okB) check("delete ped B", game::deleteEntity(b));
 
     util::log("selftest: done, %d passed, %d failed", g_pass, g_fail);
-    util::notify("Kerosene self test: %d passed, %d failed (ViceHook.log)", g_pass, g_fail);
+    util::notify("Mango Menu self test: %d passed, %d failed (ViceHook.log)", g_pass, g_fail);
     MoveFileExW((util::dataDir() + L"selftest.run").c_str(), (util::dataDir() + L"selftest.done").c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 }  // namespace

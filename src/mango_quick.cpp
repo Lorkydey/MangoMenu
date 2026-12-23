@@ -165,13 +165,21 @@ void buildProfiles(Menu& m){
  m.action("Undo Profile","Before the last profile switch.",[]{util::Ini f;if(f.load(util::dataDir()+L"profile_previous.ini"))util::notify("%d changes",remember::applyProfile(f));});
 }
 void wheel(){
- util::Pad p{};util::padState(&p);
- bool held=((modsNow()&kModAlt)&&keyDown('X'))||(p.buttons&0x0300)==0x0300;
  if(isOpen()||textInputActive()||hidden()||!game::me().valid()||spooner::active()){ring=false;chosen=-1;return;}
+ util::Pad p{};
+ const bool connected=ui::padReachesMenu() && util::padState(&p);
+ const bool padHeld=connected&&(p.buttons&0x0300)==0x0300;
+ static bool usingPad=false,cancelled=false;
+ if(!ring){usingPad=false;cancelled=false;}
+ if(padHeld)usingPad=true;
+ if(usingPad && (!connected || (p.buttons & 0x2000)))cancelled=true;
+ const bool held=((modsNow()&kModAlt)&&keyDown('X'))||padHeld;
  if(!held){
-  int k=chosen;chosen=-1;if(ring&&k>=0&&size_t(k)<pins.size()){ring=false;use(pins[k]);}ring=false;return;
+  int k=chosen;chosen=-1;if(ring&&!cancelled&&k>=0&&size_t(k)<pins.size()){ring=false;use(pins[k]);}ring=false;return;
  }
+ if(padHeld)pads::keepCameraPad(true);  // Select a favorite without turning the gameplay camera.
  ring=true;
+ if(cancelled){chosen=-1;return;}
  int x=int(keyDown(VK_RIGHT))-int(keyDown(VK_LEFT)),y=int(keyDown(VK_UP))-int(keyDown(VK_DOWN));
  if(x||y||std::abs(int(p.rx))>14000||std::abs(int(p.ry))>14000){
   float a=x||y?atan2f(float(x),float(y)):atan2f(float(p.rx),float(p.ry));
@@ -184,7 +192,8 @@ void wheel(){
   rect(cx-.062f,cy-.021f,.124f,.042f,picked?accent():0x0C0916E8);
   text(k<int(pins.size())?fitText(pins[k].key,.115f,.0145f):"-",cx,cy,.0145f,0xFFFFFFFF,1);
  }
- text(chosen>=0&&size_t(chosen)<pins.size()?"Release to use":"Ctrl+P to pin   /   Arrows to select",.5f,.5f,.016f,0xFFFFFFFF,1);
+ const std::string hint=padHeld?"R-stick   Select     /     "+padButtonName(0x2000)+"   Cancel":"Ctrl+P to pin   /   Arrows to select";
+ text(chosen>=0&&size_t(chosen)<pins.size()?"Release to use":hint,.5f,.5f,.016f,0xFFFFFFFF,1);
 }
 }
 void logUse(const ui::Item& row){

@@ -2,28 +2,61 @@
 // extra window or per-frame textures. Time is shared with the script via QPC.
 namespace intro {
 using namespace mango_startup;
+std::atomic<double> presentedAt{-1.};
 struct Clock {
-    double next=0;
-    double opening=-1;
-    DWORD delay()const{
-        return next ? DWORD(std::clamp(std::ceil(next-perfMs()),0.,250.)) : 250;
+    static constexpr double frameMs=1000./90.;
+    double next=0, request=-1, start=-1, last=0, elapsed=0;
+    bool priming=false;
+
+    // Called only after Direct2D and the layered window both succeeded.
+    // Decoder, window creation and first-paint time never consume the pop.
+    bool presented(double ms){
+        if(!priming)return false;
+        priming=false;
+        if(ms*.001-request>maxStartDelay){
+            elapsed=duration;
+            next=0;
+            return false;
+        }
+        start=last=ms;
+        next=ms+frameMs;
+        return true;
     }
     bool advance(std::vector<Item>& items,bool fresh,double ms){
         if(!fresh && (!next || ms<next))return false;
-        next=0;
-        opening=-1;
         for(auto& it:items)if(it.kind==MANGO_STARTUP_){
-            double t=std::clamp(ms*.001-it.introStart,0.,duration);
-            // Don't start the whole cue late if we only saw the hold or the exit.
-            if(t<.22)opening=it.introStart;
-            if(t>=settled && t<retract){
-                next=(it.introStart+retract)*1000.;
-                t=settled; // exactly the same draw list during the hold
-            }else if(t<duration)next=ms+1000./90.;
-            bool changed=it.x!=float(t);
-            it.x=float(t);
+            if(request!=it.introStart){
+                *this={};
+                request=it.introStart;
+            }
+            if(start<0 && elapsed<duration){
+                priming=ms*.001-request<=maxStartDelay;
+                if(!priming)elapsed=duration;
+                next=priming ? ms+frameMs : 0.;
+            }else if(start>=0 && elapsed<duration && (!next || ms>=next)){
+                const double age=std::max(0.,(ms-start)*.001);
+                const double dt=std::max(0.,(ms-last)*.001);
+                last=ms;
+                // A late wake should never jump straight through the reveal.
+                // Recover a small amount per frame and use the still hold to
+                // absorb the rest. The closing whoosh stays on the WAV clock.
+                if(age>=retract){
+                    elapsed=std::min(age,duration);
+                }else if(elapsed<settled){
+                    elapsed=std::min({age,settled,elapsed+std::min(dt*1.15,1./30.)});
+                }
+                if(elapsed>=duration)next=0;
+                else if(elapsed>=settled && age<retract)next=start+retract*1000.;
+                else next=start+(std::floor((ms-start)/frameMs)+1.)*frameMs;
+            }
+            // A new HUD list contains x=0. Restore the last sample without
+            // moving the deadline, even when it arrives between two frames.
+            const bool changed=it.x!=float(elapsed);
+            it.x=float(elapsed);
             return changed;
         }
+        next=0;
+        priming=false;
         return false;
     }
     bool advance(std::vector<Item>& items,bool fresh){
@@ -31,14 +64,30 @@ struct Clock {
     }
 };
 
-// Keep this on the overlay thread, separate from the clock reset on focus loss.
-// The single track includes both movements, even if game ticks stall in between.
-struct Sound {
-    double last=-1;
-    bool take(const Clock& clock){
-        if(clock.opening<=last)return false;
-        last=clock.opening;
-        return true;
+// A local high resolution timer for motion only. Other HUD changes can still
+// wake this thread immediately. No spinning or process-wide timer changes.
+struct FrameWait {
+    HANDLE timer=nullptr;
+    bool attempted=false;
+    ~FrameWait(){if(timer)CloseHandle(timer);}
+    void wait(HANDLE wake,DWORD other,double next){
+        if(!next){WaitForSingleObject(wake,other);return;}
+        double remaining=next-perfMs();
+        if(remaining<=0)return;
+        if(remaining<=Clock::frameMs+1 && remaining<other){
+            if(!attempted){
+                attempted=true;
+                constexpr DWORD highResolution=0x2; // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+                timer=CreateWaitableTimerExW(nullptr,nullptr,highResolution,TIMER_MODIFY_STATE|SYNCHRONIZE);
+            }
+            LARGE_INTEGER due{};
+            due.QuadPart=-static_cast<LONGLONG>(std::ceil(remaining*10000.));
+            if(timer && SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE)){
+                HANDLE events[]={wake,timer};
+                if(WaitForMultipleObjects(2,events,FALSE,other)!=WAIT_FAILED)return;
+            }
+        }
+        WaitForSingleObject(wake,std::min(other,DWORD(std::min(250.,std::ceil(remaining)))));
     }
 };
 
@@ -65,7 +114,16 @@ inline float out(float t,float t0,float t1){
 void paint(ID2D1RenderTarget* rt,IDWriteFactory* dw,IWICImagingFactory* wic,
            ID2D1SolidColorBrush* ink,const Item& it,int w,int h){
     const float t=it.x;
-    if(t<=0 || t>=float(duration))return;
+    if(t>=float(duration))return;
+    if(t<=0){
+        texture(rt,wic,it.align);
+        float ox,oy;
+        for(const auto* word:{L"Mango Menu",L"loaded"}){
+            Item text{TEXT_,0,0,0,24.f*.01f,0,0,word};
+            textLayout(dw,text,400,100,&ox,&oy);
+        }
+        return;
+    }
     using namespace D2D1;
     const float s=scale(w,h);
     Matrix3x2F initial;
@@ -89,7 +147,7 @@ void paint(ID2D1RenderTarget* rt,IDWriteFactory* dw,IWICImagingFactory* wic,
         if(!l)return 0.f;
         DWRITE_TEXT_METRICS m{};
         l->layout->GetMetrics(&m);
-        if(a>0)rt->DrawTextLayout(Point2F(x,mid-m.height*.5f),l->layout,color(tint,a));
+        if(a>0)rt->DrawTextLayout(Point2F(x,mid-m.height*.5f),l->layout,color(tint,a),D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
         return m.width;
     };
     auto glint=[&](float x,float y,float peak,float r,UINT32 tint){
@@ -104,7 +162,8 @@ void paint(ID2D1RenderTarget* rt,IDWriteFactory* dw,IWICImagingFactory* wic,
     };
 
     const float fold=ease(t,float(retract),3.94f);
-    const float reveal=out(t,.22f,.92f)*(1-fold);
+    const float u=span(t,.22f,.92f);
+    const float reveal=u*u*(6.f-8.f*u+3.f*u*u)*(1-fold);
     if(reveal>0){
         constexpr float end=306.f;
         const float edge=4+(end-4)*reveal;

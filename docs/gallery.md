@@ -4,9 +4,9 @@ The viewer reads geometry on demand from the player's own build 1.0.2.1. It chec
 
 The index covers 327 vehicles and 125 inventory entries. Of these inventory entries, 19 use a related model marked **Similar**. The interactive accessory mock-ups and fallback illustrations use **Concept**. The supported game model takes priority over a custom .m3d while browsing. The virtual paths `@studio` and `@game` are reserved.
 
-When VODKA supplies a game executable or `--game-dir`, that path takes priority. Mango also checks `LARP_GAME_DIR`, `VODKA_GAME_DIR` and nearby directories of the plugin, launcher and working directory. It looks for the compatible pair of `levels.rpf` and `data.rpf` together. Unsupported installations keep the built-in illustrations and custom gallery support.
+Mango checks the launcher's explicit title or folder first, including `--game-dir`, `--game-path`, `--game` and `--title`. Then it tries `MANGO_GAME_DIR`, the matching host's game directory variables and local folders near the plugin, runtime and working directory. It requires both `levels.rpf` and `data.rpf` in the same folder and validates them before use. The search stops after four parents and skips network shares and reparse points. When no compatible pair is found, the built-in illustrations and custom gallery remain available.
 
-After building from source, run `out\test\gallery-test.exe --installed` with `LARP_GAME_DIR` pointing to the game directory. The same test accepts `--installed --game-dir "D:\Games\Example"`. It reads every selection and checks four fresh overlay models at two angles without exporting meshes. The regular build checks a synthetic triangle and the complete index without requiring an installation.
+After building from source, run `out\test\gallery-test.exe --installed` with `MANGO_GAME_DIR` pointing to the game directory. The same test accepts `--installed --game-dir "D:\Games\Example"`. It reads every selection and checks four fresh overlay models at two angles without exporting meshes. The regular build checks a synthetic triangle and the complete index without requiring an installation.
 
 ## First launch
 

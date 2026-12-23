@@ -69,7 +69,7 @@ static void checkMangoExpansion(){
  int carPage=-1;
  for(int i=1;i<ui::menuCount();i++)for(auto& it:ui::get(i).items)if(it.key=="Auto Repair"&&it.b)carPage=i;
  assert(carPage>0);*named(carPage,"Auto Repair").b=true;testRepair();
- for(float health:{1.f,.998f,.98f}){testGarageFX(0,health);vehicles::tick(now+=1);assert(!testRepair());}
+ for(float health:{1.f,.998f,.98f}){testGarageFX(0,health);vehicles::tick(now+=1);assert(testRepair()==(health==.998f ? 0u : 16u));}
  testGarageFX(0,.84f);vehicles::tick(now+=1);assert(testRepair()==31);
  *named(carPage,"Indestructible").b=true;vehicles::tick(now+=1);assert(testGarageFX(3,0)==0);
  testCar(1);vehicles::tick(now+=1);assert(testGarageFX(3,0)==1);

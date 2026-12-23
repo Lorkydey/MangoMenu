@@ -1305,7 +1305,7 @@ static const char* const kStr[] = {
     "Kendricks 55 Baseball Jersey",
     "White & Navy",
     "Kenny Brewster Parrot T-Shirt",
-    "Kerosene Tuesday Cropped Tank",
+    "Tuesday Cropped Tank",
     "Honey",
     "Key Lento Palms T-Shirt",
     "Faded Blue",
@@ -5199,6 +5199,7 @@ static const char* const kStr[] = {
     "Gold Canine Panels",
     "Hairy Chest",
     "Shaved Chest",
+    "Chapter 2 Hair (Lucia, story)",
 };
 // {item, category, name, variant, gender (0 any, 1 men, 2 women), flags (1 locked behind an award, 2 given by an award, 4 sold in no shop, 8 in a story outfit, 16 never unlocked),
 //  the category it takes off and replaces as (its game type: differs from the category for the audit's moves)}
@@ -10074,6 +10075,7 @@ static const CatItem kItems[] = {
     {0x1DB87671u, 31, 4074, 0, 1, 0, 31},
     {0x6324C736u, 31, 4075, 0, 1, 8, 31},
     {0xAE3555CFu, 31, 4076, 0, 2, 1, 31},
+    {0xA187DEC1u, 31, 5152, 0, 2, 4, 31},
     {0x78A96960u, 31, 4077, 0, 2, 1, 31},
     {0x5063C02Au, 31, 4078, 0, 2, 0, 31},
     {0x4C3B26B0u, 31, 4079, 0, 2, 0, 31},

@@ -828,7 +828,7 @@ DWORD WINAPI overlayThread(void*) {
     int drawFails = 0;
     WorkshopClock clock;
     intro::Clock startup;
-    intro::Sound startupSound;
+    intro::FrameWait startupWait;
     VehicleStandby standby;
     vehicleStandby=&standby;
     preview_cache::Job previewJob;
@@ -837,7 +837,7 @@ DWORD WINAPI overlayThread(void*) {
     vhLog("overlay: ready, covering the window in front (per-monitor DPI %s)", perMonitor ? "on" : "off");
 
     for (;;) {
-        WaitForSingleObject(g_wake,std::min(clock.delay(),startup.delay()));
+        startupWait.wait(g_wake,clock.delay(),startup.next);
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
         bool newList;
@@ -866,7 +866,11 @@ DWORD WINAPI overlayThread(void*) {
         Why why = Why::NothingToDraw;
         HWND want = items.empty() ? nullptr : pickTarget(target, &why);
         if (!want) {
-            clock={};startup={};
+            clock={};
+            // Stop waking for invisible frames. Keep the epoch so returning
+            // to the same cue cannot replay the sound or freeze the picture.
+            startup.next=0;
+            startup.priming=false;
             if (shown) ShowWindow(overlay, SW_HIDE);
             shown = false;
             // Say why the menu can't be seen, once per reason and window in front. Another program being in front is
@@ -936,7 +940,7 @@ DWORD WINAPI overlayThread(void*) {
         // Repaint on a new list, on coming back into view, or when the window moved or resized.
         bool moved = org.x != lastOrg.x || org.y != lastOrg.y || w != dibW || h != dibH;
         lastOrg = org;
-        const bool welcomeChanged=startup.advance(items,newList);
+        const bool welcomeChanged=startup.advance(items,newList || !shown);
         if(clock.advance(items,target,newList) || welcomeChanged)newList=true;
         if (!newList && shown && !moved && !repaintAll) {
             // Keep it above the game: a window made topmost after this one (a scaler's picture) would otherwise cover it.
@@ -1053,7 +1057,8 @@ DWORD WINAPI overlayThread(void*) {
             shown = true;
             lastWhy = Why::Ok;
         }
-        if (SUCCEEDED(drawn) && startupSound.take(startup)) {
+        if (SUCCEEDED(drawn) && startup.priming && startup.presented(perfMs())) {
+            intro::presentedAt.store(startup.start*.001,std::memory_order_relaxed);
             // The resource stays in this module for the full asynchronous playback.
             if (!PlaySoundW(MAKEINTRESOURCEW(103), reinterpret_cast<HMODULE>(&__ImageBase),
                             SND_RESOURCE | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP))
@@ -1155,6 +1160,9 @@ VH_API BOOL mangoViewReady(int id){
 
 // Keep the menu command stable across game ticks. Movement is sampled by
 // the overlay even while the game is loading or running below display rate.
+VH_API double mangoStartupPresented(){
+    return intro::presentedAt.load(std::memory_order_relaxed);
+}
 VH_API void mangoStartup(int fruit,const char* key,double started,BOOL raised){
     if(!std::isfinite(started) || !key || strnlen(key,64)>=64)return;
     Item msg{MANGO_STARTUP_,0,raised?.768f:.919f,0,0,0,fruit,{}};

@@ -27,7 +27,7 @@ struct BuildData {
 
     // Natives whose SDK wrapper is wrong for this build: the hook's id, called by hand.
     struct {
-        uint64_t getPlayerWantedLevel = 0;  // (int player) -> int
+        uint64_t getPlayerWantedLevel = 0;  // (Ped playerPed) -> int
     } vicehook;
 
     BuildData() {

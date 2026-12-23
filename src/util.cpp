@@ -529,7 +529,7 @@ bool util::padState(Pad* out) {
     }
     if (hid.buttons && !saidHid) {
         saidHid = true;
-        log("pads: menu buttons come from Kerosene's own HID reader (%s pad)", hidFamily == 2 ? "Switch Pro" : "PlayStation");
+        log("pads: menu buttons come from Mango Menu's own HID reader (%s pad)", hidFamily == 2 ? "Switch Pro" : "PlayStation");
     }
     if (any) pads::padSeen();
     return any;

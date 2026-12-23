@@ -127,13 +127,16 @@ void checkout(double now){
 Product classify(uint32_t hash){
     if(!hash || hash==0x5595784Fu)return None;
     const auto g=WEAPON::GET_WEAPONTYPE_GROUP(hash);
-    static const std::pair<uint32_t,Product> types[]={
-        {util::joaat("GROUP_RIFLE"),Rifle},{util::joaat("GROUP_REPEATER"),Rifle},
-        {util::joaat("GROUP_MG"),Heavy},{util::joaat("GROUP_HEAVY"),Heavy},
-        {util::joaat("GROUP_SHOTGUN"),Shells},{util::joaat("GROUP_SMG"),Smg},
-        {util::joaat("GROUP_SNIPER"),Sniper},{util::joaat("GROUP_THROWN"),Throw}
-    };
-    for(auto& pair:types)if(g==pair.first)return pair.second;
+    namespace family = weapons::groups;
+    switch (family::display(hash,g)) {
+        case family::AssaultRifles: case family::Rifles: return Rifle;
+        case family::MachineGuns: case family::Launchers: return Heavy;
+        case family::Shotguns: return Shells;
+        case family::Smgs: return Smg;
+        case family::Snipers: return Sniper;
+        case family::Throwables: return Throw;
+        default: break;
+    }
     // Unclassified items stay free. A few known rifle IDs for builds without groups.
     if(!g && (hash==0x5DD5E66Du || hash==0x298D4E30u || hash==0xA13BCF8Eu))return Rifle;
     return None;

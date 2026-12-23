@@ -1,4 +1,4 @@
-// Kerosene - coordinate bookmarks: named X, Y, Z spots saved to Kerosene\bookmarks.txt.
+// Mango Menu coordinate bookmarks, saved in the menu's bookmarks.txt.
 #include "kerosene.h"
 
 namespace bookmarks {
@@ -16,7 +16,7 @@ constexpr size_t kUndoDepth = 10;
 std::wstring path() { return util::dataDir() + L"bookmarks.txt"; }
 
 void save() {
-    std::string out = "# Kerosene bookmarks: name|x|y|z|heading (radians). Edit freely while the game is closed.\n";
+    std::string out = "# Mango Menu bookmarks: name|x|y|z|heading (radians). Edit freely while the game is closed.\n";
     for (const Mark& m : g_marks)
         out += util::fmt("%s|%.3f|%.3f|%.3f|%.4f\n", m.name.c_str(), m.pos.x, m.pos.y, m.pos.z, m.heading);
     if (!util::writeFile(path(), out)) util::notify("Couldn't save bookmarks.txt");
@@ -105,18 +105,25 @@ void forgetLastSpot() {
     if (!g_undo.empty()) g_undo.pop_back();
 }
 
+// A leading # can be part of a name. Validate the numeric fields instead
+// of treating every such line as a comment (upstream #205).
+static bool readNumber(const std::string& field, float& value) {
+    const auto text = util::trim(field);
+    char* end = nullptr;
+    value = strtof(text.c_str(), &end);
+    return !text.empty() && end == text.c_str() + text.size() && std::isfinite(value);
+}
+
 void load() {
     g_marks.clear();
+    g_deleteArmed = 0;
     for (const std::string& raw : util::readLines(path())) {
-        std::string l = util::trim(raw);
-        if (l.empty() || l[0] == '#') continue;
-        std::vector<std::string> p = util::split(l, '|');
+        const auto p = util::split(util::trim(raw), '|');
         if (p.size() < 4) continue;
-        Mark m;
-        m.name = util::trim(p[0]);
-        m.pos = game::vec(strtof(p[1].c_str(), nullptr), strtof(p[2].c_str(), nullptr), strtof(p[3].c_str(), nullptr));
-        m.heading = p.size() > 4 ? strtof(p[4].c_str(), nullptr) : 0.f;
-        g_marks.push_back(m);
+        float x, y, z, heading = 0.f;
+        if (!readNumber(p[1], x) || !readNumber(p[2], y) || !readNumber(p[3], z)) continue;
+        if (p.size() > 4 && !util::trim(p[4]).empty() && !readNumber(p[4], heading)) continue;
+        g_marks.push_back({util::trim(p[0]), game::vec(x, y, z), heading});
     }
     util::log("bookmarks: %zu loaded", g_marks.size());
 }
@@ -188,7 +195,10 @@ int buildMenu() {
             int idx = int(i);
             const Mark& mk = g_marks[i];
             float d = game::dist(here, mk.pos);
-            m.link(mk.name, g_markMenu, util::fmt("%.1f, %.1f, %.1f", mk.pos.x, mk.pos.y, mk.pos.z), [idx] { g_sel = idx; })
+            m.link(mk.name, g_markMenu, util::fmt("%.1f, %.1f, %.1f", mk.pos.x, mk.pos.y, mk.pos.z), [idx] {
+                g_sel = idx;
+                g_deleteArmed = 0;
+            })
                 .val([d] { return d < 1000.f ? util::fmt("%.0f m", d) : util::fmt("%.1f km", d / 1000.f); });
         }
     };
@@ -216,7 +226,7 @@ int buildMenu() {
             })
             .action("Delete", "Press twice to delete this bookmark.", [] {
                 double t = util::now();
-                if (t > g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
+                if (t >= g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
                 g_deleteArmed = 0;
                 std::string n = g_marks[size_t(g_sel)].name;
                 g_marks.erase(g_marks.begin() + g_sel);

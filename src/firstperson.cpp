@@ -122,6 +122,9 @@ uint8_t* allocNear(uint64_t at) {
         for (int sgn = 0; sgn < 2; ++sgn) {
             const uint64_t a = sgn ? ((at + d) & ~(gran - 1)) : ((at - d) & ~(gran - 1));
             if (a < lo || a > hi) continue;
+            // check() already verified the full loaded image. Its occupied
+            // range costs thousands of redundant queries on the first toggle.
+            if (a >= g_base && a - g_base < kImageSize) continue;
             MEMORY_BASIC_INFORMATION mi;
             if (!VirtualQuery(reinterpret_cast<void*>(a), &mi, sizeof(mi)) || mi.State != MEM_FREE) continue;
             void* p = VirtualAlloc(reinterpret_cast<void*>(a), 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
@@ -288,7 +291,7 @@ void saveSettings() {
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
     ini.seti("first_person_vehicles", g_inVehicles ? 1 : 0);
-    ini.save(util::dataDir() + L"settings.ini", "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n");
+    ini.save(util::dataDir() + L"settings.ini", "# Mango Menu settings (written by the menu; safe to edit while the game is closed)\n");
 }
 
 // Why First Person shouldn't be forced right now ("" = go ahead).

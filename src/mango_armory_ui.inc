@@ -75,11 +75,18 @@ struct BenchUI {
         applyClick=buttonHeld && wasDown && !p.down && inside;
         if(!p.down)buttonHeld=false;
         wasDown=p.down;
-        if(keyPressed(VK_TAB) || keyPressed('R')){
+        const bool recenter=keyPressed(VK_TAB) || keyPressed('R') || padTap(0x0080);
+        if(recenter){
             p.drag={};yaw=pitch=0;resetting=true;panning=false;
             zoom=target=1;panX=panY=destX=destY=0;motion=now;
         }
         if(!p.pan && !p.down)resetting=false;
+        const bool analog=g_padFront && !g_capturing && !recenter && !p.pan && !p.down;
+        if(analog){
+            const auto travel=[](int v){return std::max(0,v-40)/215.f;};
+            const float scale=travel(g_menuPad.rightTrigger)-travel(g_menuPad.leftTrigger);
+            if(scale)target=std::clamp(target*std::exp(dt*1.35f*scale),.68f,2.1f);
+        }
         if(p.wheel)target=std::clamp(target*std::exp(p.wheel*.115f),.68f,2.1f);
         if(p.pan && !resetting){
             p.drag.stop();
@@ -95,6 +102,17 @@ struct BenchUI {
         };
         follow(zoom,target,20);follow(panX,destX,39);follow(panY,destY,39);
         p.drag.move(p.down && !buttonHeld && !resetting,p.raw.x,p.raw.y,p.raw.height,dt);
+        if(analog){
+            const float x=padAxis(g_menuPad.rx),y=padAxis(g_menuPad.ry);
+            if(x || y){
+                p.drag.stop();
+                if(padHeld(0x0100)){
+                    destX=std::clamp(destX+x*dt*.42f,-.28f,.28f);
+                    destY=std::clamp(destY-y*dt*.55f,-.36f,.36f);
+                }else p.drag.spin(x*155.f*dt,-y*105.f*dt);
+                motion=now;
+            }
+        }
         const bool left=keyPressed(VK_PRIOR),right=keyPressed(VK_NEXT);
         if(left || right || (now>=nextKey && (keyDown(VK_PRIOR)||keyDown(VK_NEXT)))){
             p.drag.stop();p.drag.spin((left || keyDown(VK_PRIOR))?-5.f:5.f,0);
@@ -118,7 +136,7 @@ bool armoryInput(Frame& f,double now){
         else pop();
         return true;
     }
-    if(b.applyClick && b.apply>=0){
+    if((b.applyClick || padTap(0x8000)) && b.apply>=0){
         if(*rows[b.apply].applyPending)return true;
         // Staging may rebuild every row. Keep the action and socket alive
         // across refresh and never fall back to the old draft on failure.
@@ -132,7 +150,7 @@ bool armoryInput(Frame& f,double now){
         activate(action);
         return true;
     }
-    if(keyPressed(VK_SPACE) && b.tool){
+    if((keyPressed(VK_SPACE) || padTap(0x4000)) && b.tool){
         if(b.page==BenchUI::Tools)b.show(BenchUI::Parts,b.slot,f,rows);
         else b.show(BenchUI::Tools,0,f,rows);
         return true;
@@ -153,7 +171,7 @@ bool armoryInput(Frame& f,double now){
             b.show(BenchUI::Options,rows[b.slot].socket->staged,f,rows);
         if(b.page==BenchUI::Options)turn(horizontal);
     }
-    if(b.page==BenchUI::Parts && b.index<b.tool && keyPressed('N')){
+    if(b.page==BenchUI::Parts && b.index<b.tool && (keyPressed('N') || padTap(0x0040))){
         auto rename=rows[b.slot].onRight;
         if(rename)rename();
         return true;
@@ -221,7 +239,7 @@ bool drawArmory(Frame& f,double now){
         b.lastPose=pose;b.lastKit=build.kit;b.motion=now;
     }
     const bool settled=!live && now-b.motion>.17 && !drag.held;
-    int id=entry?viewTexture(illustration(build,false,true),pose+(settled?mango_scene::Turn::fine:0)):-1;
+    int id=entry?viewTexture(illustration(build,false,entry),pose+(settled?mango_scene::Turn::fine:0)):-1;
     const bool direct=id>=0 && !entry->similar;
     if(id<0)id=viewTexture(illustration(build,false),pose);
     mango_inspect::Sheet spec{};
@@ -256,7 +274,8 @@ bool drawArmory(Frame& f,double now){
         const bool busy=*action.applyPending;
         const auto bg=busy?0x253343F5u:b.buttonHeld?0xE19932FFu:b.overApply()?0xFFDA98FFu:amber;
         rect(left,b.buttonTop,width,b.buttonH,bg);
-        text(busy?"Applying...":"Apply",left+.5f*width,b.buttonTop+.5f*b.buttonH,.019f*s,
+        const std::string actionName=busy?"Applying...":g_usingPad?padButtonName(0x8000)+"  Apply":"Apply";
+        text(fit(actionName,width*.9f,.019f*s),left+.5f*width,b.buttonTop+.5f*b.buttonH,.019f*s,
              busy?white:0x101722FF,1);
     }
     // A compact rail stays fixed while the model moves.
@@ -296,7 +315,7 @@ bool drawArmory(Frame& f,double now){
                 auto& action=rows[b.apply];
                 detail=action.value?action.value():"";
             }
-            else{title="Tools";detail="Space";}
+            else{title="Tools";detail=g_usingPad?padButtonName(0x4000):"Space";}
         }else if(options){
             const auto& socket=*row.socket;
             title=socket.options[i].label;
@@ -321,8 +340,10 @@ bool drawArmory(Frame& f,double now){
     rect(x,end,w,.088f,0x101722EC);line(end);
     std::string hint=options?"Enter   Select     /     Back   Cancel":
         partFocus?"← →   Preview     /     Enter   Open":"Enter   Select     /     Back   Return";
+    if(g_usingPad)hint=padButtonName(0x1000)+"  Select    /    "+padButtonName(0x2000)+"  Back    /    "+padButtonName(0x4000)+"  Tools";
     label(hint,end+.024f,.0146f,white);
     if(options && !spec.socket)label("No 3D preview for this part",end+.061f,.0143f,amber);
+    else if(g_usingPad)label("R-stick  Rotate    "+padButtonName(kPadLT)+"/"+padButtonName(kPadRT)+"  Zoom    "+padButtonName(0x0080)+"  Reset",end+.061f,.013f,muted);
     else label("LMB Rotate    RMB Pan    Wheel Zoom    Tab Reset",end+.061f,.013f,muted);
     return true;
 }

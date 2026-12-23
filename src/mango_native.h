@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string_view>
+#include "mango_game_paths.h"
 #include "../third_party/miniz/miniz_tinfl.h"
 
 namespace mango_native {
@@ -64,48 +65,40 @@ struct Archive {
     }
 };
 inline fs::path locate() {
-    std::vector<fs::path> roots;
-    wchar_t buf[32768];
-    // The title selected for this launch takes priority over inherited paths.
+    mango_game_paths::Launch launch;
+    std::vector<wchar_t> buf(32768);
     int argc=0;
     if(auto argv=CommandLineToArgvW(GetCommandLineW(),&argc)) {
-        for(int i=1;i<argc;++i) {
-            std::wstring arg=argv[i];
-            if(arg==L"--game-dir" && i+1<argc)roots.emplace_back(argv[++i]);
-            else if(arg.rfind(L"--game-dir=",0)==0)roots.emplace_back(arg.substr(11));
-            else if(_wcsicmp(fs::path(arg).filename().c_str(),L"game_scarlett_master.exe")==0)
-                roots.push_back(fs::path(arg).parent_path());
-            else if(i>1 && !wcscmp(argv[i-1],L"run") && !arg.empty() && arg.front()!=L'-')roots.emplace_back(arg);
-        }
+        for(int i=1;i<argc;++i)launch.args.emplace_back(argv[i]);
         LocalFree(argv);
-    }
-    for(auto name:{L"LARP_GAME_DIR",L"VODKA_GAME_DIR"}) {
-        DWORD n=GetEnvironmentVariableW(name,buf,DWORD(std::size(buf)));
-        if(n && n<std::size(buf))roots.emplace_back(buf);
     }
     HMODULE self=nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&locate),&self);
-    for(HMODULE m:{self,HMODULE(nullptr)}) {
-        auto n=GetModuleFileNameW(m,buf,DWORD(std::size(buf)));
-        if(n && n<std::size(buf))roots.push_back(fs::path(buf).parent_path());
-    }
+    auto directory=[&](HMODULE m){
+        const auto n=GetModuleFileNameW(m,buf.data(),DWORD(buf.size()));
+        return n && n<buf.size()?fs::path(buf.data()).parent_path():fs::path{};
+    };
+    launch.module=directory(self);
+    launch.host=directory(nullptr);
     std::error_code ec;
-    roots.push_back(fs::current_path(ec));
-    std::set<fs::path> tried;
-    for(auto p:roots) {
-        if(p.empty())continue;
-        if(_wcsicmp(p.filename().c_str(),L"game_scarlett_master.exe")==0)p=p.parent_path();
-        if(p.empty())continue;
-        p=fs::absolute(p,ec).lexically_normal();
-        if(ec || p.native().size()<3 || p.native()[1]!=L':' || GetDriveTypeW(p.root_path().c_str())==DRIVE_REMOTE)continue;
-        for(int i=0;i<5 && !p.empty();++i,p=p.parent_path()) {
-            if(!tried.insert(p).second)continue;
-            if(Archive(p,false) && Archive(p,true))return p;
-            if(p==p.root_path())break;
-        }
-    }
-    return {};
+    launch.cwd=fs::current_path(ec);
+    auto readEnv=[&](const wchar_t* key){
+        const auto n=GetEnvironmentVariableW(key,buf.data(),DWORD(buf.size()));
+        return n && n<buf.size()?std::wstring(buf.data(),n):std::wstring{};
+    };
+    const auto& port = mango_ports::current();
+    return mango_game_paths::find(launch,port.family,readEnv,[](const fs::path& p){
+        const bool local=mango_game_paths::localPair(p,[](const fs::path& drive){
+            const auto type=GetDriveTypeW(drive.c_str());
+            return type==DRIVE_FIXED || type==DRIVE_REMOVABLE || type==DRIVE_RAMDISK || type==DRIVE_CDROM;
+        },[](const fs::path& path,bool dir){
+            const auto a=GetFileAttributesW(path.c_str());
+            return a!=INVALID_FILE_ATTRIBUTES && !(a&FILE_ATTRIBUTE_REPARSE_POINT) &&
+                   bool(a&FILE_ATTRIBUTE_DIRECTORY)==dir;
+        });
+        return local && Archive(p,false) && Archive(p,true);
+    },port.gameDir);
 }
 inline const fs::path& root() {
     static const fs::path directory=locate();

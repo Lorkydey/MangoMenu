@@ -108,6 +108,9 @@ void trackAim(double now);                     // every frame: remembers the las
 Ped recentAimedPed(double maxAge);             // the ped you're aiming at, or aimed at within maxAge seconds
 std::vector<Ped> nearbyPeds(float radius, int max);
 std::vector<Vehicle> nearbyVehicles(float radius, int max);
+// Used by the live self-test to distinguish a quiet area from a failed read.
+std::vector<Ped> nearbyPeds(float radius, int max, bool& managed);
+std::vector<Vehicle> nearbyVehicles(float radius, int max, bool& managed);
 std::vector<Ped> pedsNear(const Ped& who, int max);           // that ped's own nearby list (not you, no players)
 std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in that ped's nearby list (not yours)
 
@@ -358,6 +361,7 @@ bool read(const Vehicle& v, float* capacity, float* level);
 std::string status(const Vehicle& v);  // "73%", "?" (can't read), "" (no vehicle)
 bool refuel(const Vehicle& v);
 bool& infinite();                      // Vehicle > Fuel & Keys > Infinite Fuel
+void reset();                          // Release the fuel minimum immediately, even before unload.
 void tick(double now);
 }  // namespace vfuel
 // Police Siren (siren.cpp, 0.11.0, from Gamen0ut's #70; Vehicle > Vehicle Modifications): the four parts every police
@@ -595,6 +599,7 @@ std::string status();
 }  // namespace updates
 namespace remember {
 bool restoring();         // automatic startup callbacks only
+void stopPendingToggles(); // honor an explicit master reset during startup
 bool& enabled();          // Settings > Remember Options
 void setEnabled(bool on);
 void load();              // settings.ini, before the menus are built
@@ -620,6 +625,7 @@ float runSpeed();
 void landed(Vector3 at);
 }
 namespace weapons  {
+void resetEffects();                    // Ammo and impact effects only, never inventory or loadouts.
 bool aimPoint(Vector3* at);
 bool aimPoint(Vector3 origin, Vector3 direction, Vector3* at);
 int buildMenu();

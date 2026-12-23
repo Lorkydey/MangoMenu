@@ -298,7 +298,7 @@ void art(ui::Item& row,const Preset& p) {
     auto w=find(p.weapon);
     if(!w)return;
     row.mangoImage=artwork(p.weapon);
-    row.mangoFamily=groupName(w->group);
+    row.mangoFamily=groups::names[w->family];
     row.storeRow=true;
     row.studioTitle=shownName(p.weapon);
     // Only draw recognizable categories. Unnamed parts are shown by ID

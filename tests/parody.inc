@@ -37,7 +37,7 @@ static void checkParody() {
     frame();key(VK_RETURN);assert(!p.fire && testCopy(L"FREE TRIAL ACTIVE"));
     frame(60);assert(!p.fire && empty());
     frame(32);assert(p.fire);
-    p.weapon=999;p.group=util::joaat("GROUP_HEAVY");
+    p.weapon=0x7115D13Au;p.group=util::joaat("GROUP_LAUNCHER");
     frame();frame(.5);assert(testCopy(L"Heavy Metal Pass") && p.fire);
     p.weapon=0;p.group=0;frame();assert(empty() && !p.fire);
     testCar(2);frame();assert(empty() && !p.muted); // honest ride

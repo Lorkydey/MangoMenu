@@ -1,4 +1,4 @@
-// Kerosene - menu engine: theme, drawing, navigation, input, text entry.
+// Mango Menu - menu engine: theme, drawing, navigation, input, text entry.
 //
 // Input comes from ViceHook's keyboard handler, not GetAsyncKeyState: while a plugin blocks the game's
 // input, ViceHook's GetAsyncKeyState hook answers "nothing pressed" to every caller except ViceHook
@@ -8,10 +8,12 @@
 // Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "mango_ports.h"
 #include "mango_credit.h"
 #include "mango_startup.h"
 #include "mango_models.h"
 #include "mango_catalog.h"
+#include "dpad_axis.h"
 #include <cstring>
 #include <iterator>
 #include <sstream>
@@ -711,8 +713,7 @@ bool isModifier(int vk) {
            vk == VK_RMENU || vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT;
 }
 bool g_usingPad = false;
-DWORD g_pollPressAt[256] = {};      // when the direct pad poll counted a press (GetTickCount)
-DWORD g_handlerPressAt[256] = {};   // when ViceHook's keyboard handler counted one
+bool g_padHandler[256]{}, g_padPulse[256]{};
 
 enum Btn { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_SELECT, B_BACK, B_TOGGLE, B_COUNT };
 struct BtnState { bool down = false, pressed = false, fired = false; double downAt = 0, nextAt = 0; };
@@ -802,83 +803,23 @@ WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0;
 WORD g_capFirst = 0;        // capturing: the first pad button held (a combo is it and the next one pressed)
 bool g_capLone = false;     // capturing: a single button was pressed and let go (the row says to hold it)
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
-constexpr WORD kPadNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // what the open menu moves with
+constexpr WORD kPadNav = 0xF00F | 0x00C0 | 0x0C00; // directions, face buttons, stick clicks and triggers
 }  // namespace
 
-// The program the game runs in: its file name (no folder), and the folder it is in (ending in a slash).
-static void programPath(std::wstring& folder, std::wstring& name) {
-    std::wstring path(32768, L'\0');  // long paths too: a cut-off path would name the wrong program
-    const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
-    if (length == 0 || length >= path.size()) return;
-    path.resize(length);
-    const size_t slash = path.find_last_of(L"\\/");
-    folder = slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1);
-    name = path.substr(slash == std::wstring::npos ? 0 : slash + 1);
-}
-// MiniXS: a fork of larp (MiniXS.exe, beside the game's own files; its mods in %LOCALAPPDATA%\larp\mods). Its
-// settings are larp's (LARP_* variables, F7 its first-person view, F10 its menu) plus F1 for the same menu and F3 for
-// its performance panel (read in its settings.ini, 2026-12-10).
-bool underMiniXS() {
-    static const bool detected = [] {
-        std::wstring folder, name;
-        programPath(folder, name);
-        return _wcsnicmp(name.c_str(), L"minixs", 6) == 0;
-    }();
-    return detected;
-}
-// bandaid (dasidk/bandaid): a fork of larp built from source, bandaid.exe in its target\release folder. Its keys are
-// larp's (LARP_* switches, F10 its settings menu and the mouse release, F9 its performance panel, F7 its optional
-// first-person view; read in its README, 2026-12-10).
-static bool underBandaid() {
-    static const bool detected = [] {
-        std::wstring folder, name;
-        programPath(folder, name);
-        return _wcsnicmp(name.c_str(), L"bandaid", 7) == 0;
-    }();
-    return detected;
-}
-// Nerr: larp.exe in Nerr-Windows-x64\runtime\bin, with "Nerr Launcher.exe" two folders up.
-static bool underNerr() {
-    static const bool detected = [] {
-        std::wstring folder, name;
-        programPath(folder, name);
-        if (folder.empty() || _wcsnicmp(name.c_str(), L"larp", 4) != 0) return false;
-        const DWORD a = GetFileAttributesW((folder + L"..\\..\\Nerr Launcher.exe").c_str());
-        return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
-    }();
-    return detected;
-}
-// The layer, by the name of the program the game runs in: vodka*.exe (Vodka), darner*.exe, larp*.exe (listed as
-// CNF), minixs*.exe (MiniXS) and bandaid*.exe (bandaid; both forks of larp: larp's keys), else VIctory. Vodka is a fork of larp, and its releases
-// before the rename shipped the runtime as larp.exe: a larp*.exe with vodka-launcher.exe beside it is Vodka (it has
-// Vodka's keys, not larp's).
+bool underMiniXS() { return mango_ports::is("minixs"); }
+static bool underNerr() { return mango_ports::is("nerr"); }
 Layer layer() {
-    static const Layer detected = [] {
-        std::wstring folder, nameBuf;
-        programPath(folder, nameBuf);
-        if (nameBuf.empty()) return Layer::Victory;
-        const wchar_t* name = nameBuf.c_str();
-        if (_wcsnicmp(name, L"vodka", 5) == 0) return Layer::Vodka;
-        if (_wcsnicmp(name, L"darner", 6) == 0) return Layer::Darner;
-        if (_wcsnicmp(name, L"minixs", 6) == 0) return Layer::Larp;
-        if (_wcsnicmp(name, L"bandaid", 7) == 0) return Layer::Larp;
-        if (_wcsnicmp(name, L"larp", 4) == 0) {
-            const DWORD a = GetFileAttributesW((folder + L"vodka-launcher.exe").c_str());
-            return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY) ? Layer::Vodka : Layer::Larp;
-        }
-        return Layer::Victory;
-    }();
-    return detected;
-}
-bool underDarner() { return layer() == Layer::Darner; }
-const char* layerName() {
-    switch (layer()) {
-        case Layer::Darner: return "darner";
-        case Layer::Larp: return underMiniXS() ? "MiniXS (larp)" : underBandaid() ? "bandaid (larp)" : underNerr() ? "Nerr (larp)" : "larp (CNF)";
-        case Layer::Vodka: return "Vodka";
-        default: return "VIctory";
+    using mango_ports::Family;
+    switch (mango_ports::current().family) {
+        case Family::Victory: return Layer::Victory;
+        case Family::Darner: return Layer::Darner;
+        case Family::Larp: return Layer::Larp;
+        case Family::Vodka: return Layer::Vodka;
+        default: return Layer::Generic;
     }
 }
+bool underDarner() { return layer() == Layer::Darner; }
+const char* layerName() { return mango_ports::current().label; }
 std::string keyName(int vk) {
     for (const KeyName& k : kKeyNames) if (k.vk == vk) return k.name;
     return "";
@@ -893,6 +834,18 @@ int keyFromName(const std::string& name) {
     return 0;
 }
 bool reservedKey(int vk, std::string* who) {
+    if (mango_ports::is("shadder") && ((vk >= VK_F5 && vk <= VK_F11) || vk == VK_OEM_4 || vk == VK_OEM_6)) {
+        if (who) *who = vk == VK_F11 ? "SHADDER fullscreen" : "SHADDER controls";
+        return true;
+    }
+    if (vk == VK_F12 && mango_ports::is("larp-more-better")) {
+        if (who) *who = "larp-more-better shortcut";
+        return true;
+    }
+    if (vk == VK_F1 && mango_ports::is("ocean-drive")) {
+        if (who) *who = "Ocean Drive controls";
+        return true;
+    }
     if (layer() == Layer::Vodka && vk >= VK_F5 && vk <= VK_F10) {
         static const char* const actions[] = {
             "Vodka's Force On-Foot toggle", "Vodka's cursor lock", "Vodka's first-person view",
@@ -910,7 +863,7 @@ bool reservedKey(int vk, std::string* who) {
                       : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
         return true;
     }
-    if (layer() == Layer::Larp) {
+    if (layer() == Layer::Larp && !mango_ports::is("shadder")) {
         struct Taken { int vk; const char* who; };
         static const Taken kLarp[] = {
             {VK_F2, "the mouse release in GIMZZY's larp"}, {VK_F5, "larp's force on-foot toggle"},
@@ -990,6 +943,12 @@ bool vhReload() {
 // A key you picked that Kerosene keeps: one it can use, and not one the emulator has (it would do both).
 static bool pickedKey(int vk) { return vk && !keyName(vk).empty() && !reservedKey(vk, nullptr); }
 int autoHotkey(Hotkey h) {
+    if (mango_ports::is("shadder")) {
+        if (h == Hotkey::Menu) return VK_F4;
+        if (h == Hotkey::Noclip) return VK_HOME;
+        return kAutoVodka[int(h)];
+    }
+    if (h == Hotkey::FirstPerson && mango_ports::is("larp-more-better")) return VK_END;
     if (h == Hotkey::Menu) return VK_F11;
     if (h == Hotkey::Noclip) return underNerr() ? VK_F5 : VK_F4;
     switch (layer()) {
@@ -1004,21 +963,37 @@ int autoHotkey(Hotkey h) {
 int hotkey(Hotkey h) {
     if (h == Hotkey::ReloadPlugins) return vhKey(1);  // ViceHook's own key (Insert unless changed), 0 for none
     const int i = int(h);
+    if (i >= int(Hotkey::Count)) return 0;
     if (settings.keys[i] < 0) return 0;  // no key (0.11.0: Esc on its row)
     if (pickedKey(settings.keys[i])) return settings.keys[i];
-    int used[int(Hotkey::Count)] = {}, n = 0;
-    for (int j = 0; j < int(Hotkey::Count); ++j)
-        if (j != i && j != int(Hotkey::ReloadPlugins) && pickedKey(settings.keys[j])) used[n++] = settings.keys[j];
-    for (int j = 0; j < i; ++j)
-        if (!pickedKey(settings.keys[j])) used[n++] = hotkey(Hotkey(j));
-    const auto free = [&](int vk) {
-        for (int k = 0; k < n; ++k) if (used[k] == vk) return false;
-        return !reservedKey(vk, nullptr);
-    };
-    const int a = autoHotkey(h);
-    if (!a || free(a)) return a;  // 0: no automatic key (Teleport to Waypoint, Undo Last Teleport, Auto Drive), none picked
-    for (int vk : kSpare) if (free(vk)) return vk;
-    return a;
+    const int automatic = autoHotkey(h);
+    if (!automatic) return 0;  // unbound actions cannot conflict with other keys
+
+    // Reserve all explicit bindings first. Resolve the automatic prefix only
+    // once per lookup so later hotkeys don't recursively recompute every subset.
+    // Local state also reflects changes to settings and ViceHook keys immediately.
+    bool used[256] = {};
+    bool manual[int(Hotkey::Count)] = {};
+    for (int j = 0; j < int(Hotkey::Count); ++j) {
+        if (j == i || j == int(Hotkey::ReloadPlugins) || settings.keys[j] <= 0) continue;
+        if (pickedKey(settings.keys[j])) {
+            manual[j] = true;
+            used[settings.keys[j]] = true;
+        }
+    }
+    const auto free = [&](int vk) { return !used[vk] && !reservedKey(vk, nullptr); };
+    for (int j = 0; j <= i; ++j) {
+        if (manual[j] || settings.keys[j] < 0 || j == int(Hotkey::ReloadPlugins)) continue;
+        int key = j == i ? automatic : autoHotkey(Hotkey(j));
+        if (!key) continue;
+        if (!free(key)) {
+            for (int vk : kSpare)
+                if (free(vk)) { key = vk; break; }
+        }
+        if (j == i) return key;
+        used[key] = true;
+    }
+    return 0;
 }
 const char* hotkeyLabel(Hotkey h) { return kHotkeyLabels[int(h)]; }
 const char* hotkeyIniKey(Hotkey h) { return kHotkeyIni[int(h)]; }
@@ -1102,7 +1077,7 @@ int padCombo(Hotkey h) {
     return h == Hotkey::Menu ? kMenuPadAuto : 0;
 }
 std::string padComboName(int combo, bool forIni) {
-    if (!validCombo(combo)) return std::string();
+    if (!validCombo(combo) && (forIni || combo <= 0 || combo > 0xffff || bitCount(combo) != 1)) return {};
     const int fam = util::padFamily();
     std::string out;
     for (const PadButton& b : kPadButtons) {
@@ -1138,8 +1113,7 @@ bool reservedPad(int combo, std::string* who) {
 bool captureLonePad() { return g_capturing && g_capLone; }
 bool padComboHeld(int combo) { return validCombo(combo) && (WORD(g_padNow & ~g_padSwallow) & combo) == combo; }
 bool padComboPressed(int combo) { return !textInputActive() && !g_capturing && comboPressed(combo); }
-// A hotkey's key, or its pad combo, went down this frame. A combo with a button the open menu moves with (the d-pad, A,
-// B) waits until the menu is closed, so it never moves the menu as well.
+// Combos involving menu controls wait until the menu closes.
 bool hotkeyPressed(Hotkey h) {
     if (textInputActive() || g_capturing) return false;
     if (h != Hotkey::ReloadPlugins && keyPressed(hotkey(h))) return true;  // ViceHook runs its own reload key
@@ -1151,9 +1125,16 @@ bool hotkeyPressed(Hotkey h) {
 // Keyboard handler (script thread). While a key is being captured, key presses go to the capture, not the menu.
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) {
     if (key >= 256) return;
+    // Merge the bridge and direct samples once in pollPad. A time-based duplicate
+    // filter can swallow legitimate rapid taps and the last release on disconnect.
+    if (isPadKey(int(key))) {
+        if (!isUp && !wasDown && !g_padHandler[key]) g_padPulse[key] = true;
+        g_padHandler[key] = !isUp;
+        return;
+    }
     if (g_capturing && !isUp) {
-        if (isPadKey(int(key)) || isModifier(int(key))) {  // pad buttons: held, for a combo (when only this handler sees
-            g_down[key] = true;                          // the pad), never a press; Ctrl / Alt / Shift: held for Alt+E
+        if (isModifier(int(key))) {
+            g_down[key] = true;
             return;
         }
         if (wasDown || g_captured >= 0) return;  // auto-repeat (the Enter that started it); one key per capture
@@ -1179,14 +1160,9 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) 
     }
     g_down[key] = !isUp;
     if (!isUp) {
-        if (isPadKey(int(key))) {
-            const DWORD t = GetTickCount();
-            if (t - g_pollPressAt[key] < 300) return;  // the poll already counted this press
-            g_handlerPressAt[key] = t;
-        }
         ++g_presses[key];
         g_pressMods[key] = modsFrom(alt);
-        g_usingPad = isPadKey(int(key));
+        g_usingPad = false;
     }
 }
 
@@ -1244,13 +1220,13 @@ std::string modsName(int mods) {
 // gameInView) while another program is in front but the game is in plain view, nothing of that program over it:
 // Discord on the other monitor. ViceHook keeps the menu shown then. The keyboard still needs the game in front: keys
 // are typed into the program in front.
-static bool gameInFront() {
+bool gameInFront() {
     HWND fg = GetForegroundWindow();
     DWORD pid = 0;
     if (fg) GetWindowThreadProcessId(fg, &pid);
     return fg && pid == GetCurrentProcessId();
 }
-static bool padReachesMenu() {
+bool padReachesMenu() {
     if (gameInFront()) return true;
     using InView = BOOL (*)();
     static const InView inView = [] {
@@ -1260,56 +1236,7 @@ static bool padReachesMenu() {
     return inView && inView() != FALSE;
 }
 
-// Every button of every pad (0.11.0, for pad combos): util::padState (XInput, the layer's SDL through ViceHook, HID
-// pads), the triggers as LT / RT (on past half way, off under a quarter, so a resting finger doesn't flicker), and,
-// when padState has no pad at all, the pad buttons ViceHook passed to the keyboard handler.
-static WORD padBits(const util::Pad& pad, bool any) {
-    static bool lt = false, rt = false;
-    lt = pad.leftTrigger > (lt ? 64 : 128);
-    rt = pad.rightTrigger > (rt ? 64 : 128);
-    WORD b = WORD((any ? pad.buttons : 0) & ~(kPadLT | kPadRT));
-    if (lt) b |= kPadLT;
-    if (rt) b |= kPadRT;
-    if (!any) {
-        static const struct { int vk; WORD bit; } kKeys[] = {
-            {VK_GAMEPAD_A, 0x1000}, {VK_GAMEPAD_B, 0x2000}, {VK_GAMEPAD_X, 0x4000}, {VK_GAMEPAD_Y, 0x8000},
-            {VK_GAMEPAD_LEFT_SHOULDER, 0x0100}, {VK_GAMEPAD_RIGHT_SHOULDER, 0x0200}, {VK_GAMEPAD_LEFT_TRIGGER, kPadLT},
-            {VK_GAMEPAD_RIGHT_TRIGGER, kPadRT}, {VK_GAMEPAD_DPAD_UP, 0x0001}, {VK_GAMEPAD_DPAD_DOWN, 0x0002},
-            {VK_GAMEPAD_DPAD_LEFT, 0x0004}, {VK_GAMEPAD_DPAD_RIGHT, 0x0008}, {VK_GAMEPAD_MENU, 0x0010},
-            {VK_GAMEPAD_VIEW, 0x0020}, {VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, 0x0040}, {VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON, 0x0080}};
-        for (const auto& k : kKeys) if (g_down[k.vk]) b |= k.bit;
-    }
-    return b;
-}
-
-static void pollPad() {
-    static const struct { WORD bit; int vk; } kMap[] = {
-        {0x0001, VK_GAMEPAD_DPAD_UP}, {0x0002, VK_GAMEPAD_DPAD_DOWN}, {0x0004, VK_GAMEPAD_DPAD_LEFT},
-        {0x0008, VK_GAMEPAD_DPAD_RIGHT}, {0x0200, VK_GAMEPAD_RIGHT_SHOULDER}, {0x1000, VK_GAMEPAD_A},
-        {0x2000, VK_GAMEPAD_B},
-    };
-    static WORD s_last = 0;
-    util::Pad pad{};
-    const bool front = padReachesMenu();
-    const bool any = util::padState(&pad) && front;
-    g_padPrev = g_padNow;
-    g_padNow = front ? padBits(pad, any) : 0;
-    g_padSwallow &= g_padNow;  // a swallowed button counts again once it's been let go
-    const WORD now = (any && !g_capturing) ? WORD(pad.buttons & ~g_padSwallow) : 0;
-    for (const auto& m : kMap) {
-        const bool was = (s_last & m.bit) != 0, is = (now & m.bit) != 0;
-        if (is && !was) {
-            g_down[m.vk] = true;
-            const DWORD t = GetTickCount();
-            if (t - g_handlerPressAt[m.vk] >= 300) {  // not already counted by the handler: one press, one step
-                ++g_presses[m.vk];
-                g_usingPad = true;
-                g_pollPressAt[m.vk] = t;
-            }
-        } else if (!is && was) g_down[m.vk] = false;
-    }
-    s_last = now;
-}
+#include "mango_pad.inc"
 
 // ViceHook's overlay window ("ViceHookOverlay", this process), kept once found and checked with IsWindow; while there is
 // none, looked for at most once a second (0.11.1: both callers listed every window on the desktop, one of them every frame).
@@ -1364,7 +1291,7 @@ static void overlayWatch(double now, bool open) {
     const bool fills = wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom;
     HWND owner = f.hwnd ? GetWindow(f.hwnd, GW_OWNER) : nullptr;
     util::log("menu open but ViceHook's overlay isn't showing: game window %p (class %ls, %ldx%ld%s, style 0x%08lX), "
-              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest Kerosene download (its log has "
+              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest Mango Menu download (its log has "
               "an \"overlay: ready\" line); with it, the overlay: lines above say why the menu is hidden.",
               (void*)fg, cls, wr.right - wr.left, wr.bottom - wr.top, fills ? ", fills the screen" : "",
               (unsigned long)GetWindowLongW(fg, GWL_STYLE), f.hwnd ? "exists" : "not created", (void*)owner,
@@ -1383,9 +1310,17 @@ static void updateInput(double now) {
     // it is the combo, not a step (RB + Left closes the menu without moving a value first).
     const int menuPad = padCombo(Hotkey::Menu);
     const WORD livePad = WORD(g_padNow & ~g_padSwallow);
+    // Keep a thumb roll on the d-pad from paging a list or changing a slider.
+    // The opening combo, the keyboard and Mango's analog stick are independent.
+    static dpad::AxisLock axis;
+    const bool directions[] = {g_down[VK_GAMEPAD_DPAD_UP], g_down[VK_GAMEPAD_DPAD_DOWN],
+                               g_down[VK_GAMEPAD_DPAD_LEFT], g_down[VK_GAMEPAD_DPAD_RIGHT]};
+    if (g_padFront && !g_capturing && (g_open || textInputActive())) axis.frame(directions);
+    else axis.clear();
     auto navPad = [&](int vk, WORD bit) -> std::pair<bool, bool> {
         if ((menuPad & bit) && (livePad & (menuPad & ~bit))) return {false, false};
-        return {g_down[vk], g_pressedNow[vk]};
+        const bool ok = axis.allowed(vk - VK_GAMEPAD_DPAD_UP);
+        return {(ok && g_down[vk]) || (g_stick & bit), (ok && g_pressedNow[vk]) || (g_stick & ~g_prevStick & bit)};
     };
     auto raw = [&](int b) -> std::pair<bool, bool> {  // {held, pressed this frame}
         auto any = [&](std::initializer_list<int> vks, int padVk, WORD padBit) {
@@ -1464,8 +1399,18 @@ char charFor(int vk, bool shift) {
     return 0;
 }
 
+#include "mango_pad_text.inc"
 void textInputFrame() {
     if (!g_text.active) return;
+    if (g_usingPad) {
+        const auto result = g_btn[B_TOGGLE].pressed ? PadKeyboard::Cancel : padKeyboard.input();
+        if (result == PadKeyboard::Wait) return;
+        g_text.active = false;
+        auto cb = std::move(g_text.done);
+        if (result == PadKeyboard::Submit && cb) cb(util::trim(g_text.value));
+        if (g_btn[B_TOGGLE].pressed && g_open) close();
+        return;
+    }
     const bool shift = g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
     for (int vk = 1; vk < 256; ++vk) {
         if (!g_pressedNow[vk]) continue;
@@ -1491,6 +1436,7 @@ void textInputFrame() {
 }  // namespace
 
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done) {
+    padKeyboard.reset();
     g_text.active = true;
     g_text.prompt = i18n::tr(prompt);
     g_text.value = initial;
@@ -1731,7 +1677,7 @@ int logoTex() {
         const float pw = be32(16), ph = be32(20);  // PNG IHDR
         if (pw > 0.f && ph > 0.f) g_logoAspect = pw / ph;
         else g_logo = -1;
-        util::log(g_logo >= 0 ? "banner.png loaded" : "Kerosene\\banner.png not found: drawing the wordmark");
+        util::log(g_logo >= 0 ? "banner.png loaded" : "MangoMenu\\banner.png not found: drawing the wordmark");
     }
     return g_logo;
 }
@@ -1780,7 +1726,7 @@ bool ready() {
         }
     }
     if (glyphs >= 90) g_state = 1;
-    else util::log("Kerosene\\pricedown\\ letters missing: headings use the overlay font");
+    else util::log("MangoMenu\\pricedown\\ letters missing: headings use the overlay font");
     return g_state > 0;
 }
 
@@ -2303,7 +2249,7 @@ const Sprites& sprites() {
     s.cap = load("snowcap");
     s.stripe = load("stripe");
     s.ok = missing == 0;
-    util::log(s.ok ? "xmas: the holiday banner's pictures loaded" : "xmas: %d picture(s) missing from Kerosene\\xmas: plain snow", missing);
+    util::log(s.ok ? "xmas: the holiday banner's pictures loaded" : "xmas: %d picture(s) missing from MangoMenu\\xmas: plain snow", missing);
     return s;
 }
 bool fancy() { return sprites().ok; }
@@ -2424,6 +2370,9 @@ void edges(float x, float y, float w, float bh) {
 #include "mango_preview.inc"
 #include "mango_pointer.inc"
 #include "mango_armory_ui.inc"
+#define MANGO_PAD_TEXT_RENDER
+#include "mango_pad_text.inc"
+#undef MANGO_PAD_TEXT_RENDER
 #include "mango_vitals.inc"
 void drawMenu(double frameTime) {
     if (g_nav.empty()) return;
@@ -2650,6 +2599,9 @@ void drawMenu(double frameTime) {
     if (jobs::busy()) desc=i18n::tr(jobs::current())+"...";
     if (desc.empty() && cur) desc=cur->label;
     if (draft.active) desc = util::fmt("Scale %d%%   /   PgUp  PgDn     •     Tab  Snap     •     Home  Reset", draft.zoom);
+    if (draft.active && g_usingPad) desc = util::fmt("Scale %d%%   %s / %s     •     %s  Snap     •     %s  Reset",
+        draft.zoom,padButtonName(kPadLT).c_str(),padButtonName(kPadRT).c_str(),
+        padButtonName(0x4000).c_str(),padButtonName(0x8000).c_str());
     static bool detailed=false;
     static std::string s_descKey;
     static float s_descW = -1.f, s_descRoom = -1.f, s_descSize = 0.f;
@@ -2698,7 +2650,7 @@ void drawMenu(double frameTime) {
         adj = adj || cars;
         bool page = !cars && !adj && !alternate && n > visibleLimit();
         const auto carLabel=[&](bool pad)->std::string{
-            if(carRow(*cur))return (pad?"X   ":"Space   ")+i18n::tr(rightHint);
+            if(carRow(*cur))return (pad?padButtonName(0x4000)+"   ":"Space   ")+i18n::tr(rightHint);
             return std::string(pad?"D-Pad L/R   ":"← →   ")+(cur->partSlot || cur->focusSlot?"Preview":"Browse");
         };
         float fh = th::FooterRowH;
@@ -2708,9 +2660,9 @@ void drawMenu(double frameTime) {
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (draft.active) {
             footerCell("↑ ↓ ← →   Move",x,w*.5f,r1,true);
-            footerCell("Shift   Fine",x+w*.5f,w*.5f,r1,true);
-            footerCell(g_usingPad ? "A   Save" : "Enter   Save",x,w*.5f,r2,true);
-            footerCell(g_usingPad ? "B   Cancel" : "Backspace   Cancel",x+w*.5f,w*.5f,r2,true);
+            footerCell((g_usingPad ? padButtonName(0x0100)+"   Fine" : "Shift   Fine").c_str(),x+w*.5f,w*.5f,r1,true);
+            footerCell((g_usingPad ? padButtonName(0x1000)+"   Save" : "Enter   Save").c_str(),x,w*.5f,r2,true);
+            footerCell((g_usingPad ? padButtonName(0x2000)+"   Cancel" : "Backspace   Cancel").c_str(),x+w*.5f,w*.5f,r2,true);
         } else if (!g_usingPad) {
             footerCell(cars && alternate?"← →   Browse":"↑ ↓   Browse", x, w * 0.5f, r1, true);
             footerCell((cars ? carLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : std::string(page ? "← →   Page" : "← →   Adjust")).c_str(),
@@ -2719,7 +2671,7 @@ void drawMenu(double frameTime) {
             footerCell("⌫   Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + "   Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
-            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
+            footerCell("L-stick / D-pad", x, w * 0.5f, r1, true);
             footerCell((cars ? carLabel(true) : alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
@@ -2764,7 +2716,8 @@ void drawMenu(double frameTime) {
         }
     }
     // 7. Text entry box over the list
-    if (g_text.active) {
+    if (g_text.active && g_usingPad) padKeyboard.draw();
+    else if (g_text.active) {
         float bw = w - PX(24), bh = PY(84), bx = x + PX(12), by = menuTop + th::BannerH + th::TitleH + PY(40);
         rect(bx - PX(2), by - PY(2), bw + PX(4), bh + PY(4), acc);
         rect(bx, by, bw, bh, 0x0B0814FA);
@@ -2869,8 +2822,16 @@ void Startup::tick(double now){
 }
 void Startup::present(double now,bool visible){
     if(done)return;
-    if(settings.cleanMode || isOpen() || (since>=0 && now-since>=mango_startup::duration)){
+    if(settings.cleanMode || isOpen()){
         done=true;return;
+    }
+    if(since>=0 && now-since>=mango_startup::duration){
+        using Presented=double (*)();
+        static const auto presented=reinterpret_cast<Presented>(
+            GetProcAddress(GetModuleHandleW(L"ViceHook.dll"),"mangoStartupPresented"));
+        if(mango_startup::expired(now,since,presented ? presented() : -1.)){
+            done=true;return;
+        }
     }
     if(!visible || DLC::GET_IS_LOADING_SCREEN_ACTIVE()){
         candidate={};
@@ -2924,6 +2885,8 @@ void tick(double now, float dt) {
         }
     }
 
+    if ((g_open || g_text.active) && (g_usingPad || g_capturing) && g_padFront)
+        pads::keepCameraPad(true);
     if(!g_open || g_nav.empty() || get(g_nav.back().menu).image!="weapon_workbench")
         releaseArmory();
     // Animation

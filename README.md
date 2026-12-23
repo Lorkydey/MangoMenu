@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.25/MangoMenu-1.1.0-beta.25-win64.zip"><strong>Download beta 25 (ZIP)</strong></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.26/MangoMenu-1.1.0-beta.26-win64.zip"><strong>Download beta 26 (ZIP)</strong></a> ·
   <a href="INSTALL.md">Install</a> ·
   <a href="INSTALL.md#upgrading-from-an-earlier-beta">Upgrade</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -30,7 +30,7 @@
 
 ## Start here
 
-Mango is an unofficial beta for **offline story mode only**. You need your own copy of GTA VI for Xbox Series (build **1.0.2.1**) and **VODKA** with native mods enabled on Windows x64.
+Mango is an unofficial beta for **offline story mode only**. You need your own copy of GTA VI for Xbox Series (build **1.0.2.1**) and a Windows x64 runtime with ViceHook and ASI support. See [Windows profiles](INSTALL.md#windows-profiles) for launcher folders, keys and test coverage.
 
 **Back up your saves first.** Money, inventory and character changes can persist after you remove Mango.
 
@@ -38,8 +38,8 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 <summary><strong>Install or upgrade</strong> · Files, settings and troubleshooting</summary>
 
 1. Close the game and back up your existing `mods` folder. In VODKA, choose **Mods → Open folder**.
-2. Extract the Windows ZIP from [GitHub Releases](https://github.com/Lorkydey/MangoMenu/releases). Copy the **contents** of its `mods` folder into VODKA’s `mods` folder. Keep only one copy each of `ViceHook.dll` and `MangoMenu.asi`.
-3. Start story mode and press **F11** once you control your character.
+2. Extract the Windows ZIP from [GitHub Releases](https://github.com/Lorkydey/MangoMenu/releases). Copy the **contents** of its `mods` folder into your launcher’s active `mods` folder. Keep only one copy each of `ViceHook.dll` and `MangoMenu.asi`.
+3. Start story mode and press **F11** (**F4** on SHADDER) once you control your character.
 
 **Upgrading?** Replace both files from the same ZIP and merge the `MangoMenu` folder, including `MangoPreviewCache.exe`. Keep your `settings.ini`, loadouts, presets, gallery and scenes. [Upgrade guide](INSTALL.md#upgrading-from-an-earlier-beta)
 
@@ -48,15 +48,16 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 </details>
 
 <details>
-<summary><strong>What’s new in beta 25</strong> · Rapid fire, hairstyles and saved attachments</summary>
+<summary><strong>What’s new in beta 26</strong> · Playground, patrols and controller support</summary>
 
-- **FUN → Insanely Rapid Fire** adds automatic fire, unlimited ammo and no reload while enabled.
-- **No Trackers** checks Mango vehicles again after their parts load.
-- Secondary weapons keep their saved attachments more reliably when you equip a loadout.
-- **Hairstyles** lets you preview a cut and save a different choice for each character.
-- Vehicle previews now build in the background. The startup animation plays when story mode is ready.
+- **FUN → Playground*- brings Tsunami, Extreme Traffic, Tornado and NPC Possession. Use **Restore Ocean*- to reset the flood or **Stop All*- to end active effects.
+- Go on patrol with **LSPDFR**. Pick a district, call in a partner and make traffic stops.
+- **Mango Community*- lets you browse packs and share builds. Create a timed run under **FUN → Challenges**.
+- Open the menu on Windows with **RB / R1 + D-pad Left**. Change the shortcut in **Settings → Hotkeys**.
+- Added 25 Windows launcher profiles, including one generic fallback. A profile handles paths and hotkeys. In-game support depends on the runtime.
+- Improved rapid fire, heavy weapon categories, the startup animation and garage recovery.
 
-[Beta 25 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.25) · [Full changelog](CHANGELOG.md)
+[Playground and water rendering](INSTALL.md#playground) · [Beta 26 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.26) · [Full changelog](CHANGELOG.md)
 
 </details>
 
@@ -131,7 +132,7 @@ Manage cars and accessory presets, save looks in **Outfit Studio** or share pack
 
 Choose **Become Atlas** or **Become Ember**, close the menu and face an empty parked car. Press **H** to lift it. Hold **H** again and release to throw, or use **Shift + H** to set it down.
 
-Try **Meteor Shower** outdoors. **Stop All** clears falling rocks and active powers. Damage already done stays in the world. [FUN controls and limits](INSTALL.md#fun)
+Open [Playground](INSTALL.md#playground) for Tsunami, Extreme Traffic, Tornado and NPC Possession. Try **Meteor Shower** outdoors. **Stop All** clears falling rocks and active powers. Damage already done stays in the world. [FUN controls and limits](INSTALL.md#fun)
 
 <p align="center">
   <img src="docs/fun.png" width="40%" alt="FUN with Atlas active and options for Meteor Shower, Jet Gun and Insanely Rapid Fire">

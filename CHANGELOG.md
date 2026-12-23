@@ -1,5 +1,16 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.26
+
+* **FUN → Playground** brings Tsunami, Extreme Traffic, Tornado and NPC Possession. Use **Restore Ocean** to reset the flood or **Stop All** to end active effects.
+* Go on patrol with **LSPDFR**. Pick a district, call in a partner and make traffic stops.
+* **Mango Community** lets you browse packs and share builds. Create a timed run under **FUN → Challenges**.
+* Open the menu on Windows with **RB / R1 + D-pad Left**. Change the shortcut in **Settings → Hotkeys**.
+* Added 25 Windows launcher profiles, including one generic fallback. A profile handles paths and hotkeys. In-game support depends on the runtime.
+* Improved rapid fire, heavy weapon categories, the startup animation and garage recovery.
+
+Tsunami uses native water and foam. The continuous 3D crest requires a separate custom renderer. See [Playground](INSTALL.md#playground).
+
 ## 1.1.0-beta.25
 
 * Added **FUN → Insanely Rapid Fire**. Hold the trigger for full auto, unlimited ammo and no reload. Turning it off preserves your manual ammo settings. Extra rounds use the equipped gun with fixed damage and a lower fire rate for heavy weapons.

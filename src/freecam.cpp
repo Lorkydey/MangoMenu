@@ -8,8 +8,8 @@
 // Fallback mode: when no script camera renders, the freecam flies an invisible, frozen, collision-free
 // player (ViceMenu's no-clip natives, tested in game) and puts you back where you started on exit.
 // Mouse look: the keyboard is blocked from the game while flying but the mouse isn't, so the gameplay
-// camera keeps turning with the mouse; the freecam follows its rotation changes. Pad sticks and triggers
-// are read through util::padState (ViceHook only blocks the d-pad, A and B).
+// camera keeps turning with the mouse; the freecam follows its rotation changes. Read the raw pad only
+// while the menu isn't using its sticks and triggers.
 #include "kerosene.h"
 
 namespace freecam {
@@ -39,7 +39,7 @@ void saveState(bool on) {
     ini.load(util::dataDir() + kStateFile);
     ini.seti("freecam_active", on ? 1 : 0);
     ini.seti("freecam_mode", int(g_mode));
-    ini.save(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.save(util::dataDir() + kStateFile, "# Mango Menu runtime state (used to recover after a hot reload)\n");
 }
 
 float toGame(float deg) { return game::rotIsDegrees() ? deg : deg * 0.01745329252f; }
@@ -162,7 +162,7 @@ void move(float dt) {
         if (ui::keyDown('X')) g_fov = std::min(120.f, g_fov + 40.f * dt);
     }
     util::Pad pad;
-    if (util::padState(&pad)) {
+    if (!ui::isOpen() && !typing && util::padState(&pad)) {
         fwd += stick(pad.ly);
         side += stick(pad.lx);
         up += float(pad.rightTrigger) / 255.f - float(pad.leftTrigger) / 255.f;

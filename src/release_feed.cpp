@@ -65,6 +65,10 @@ bool openPage(std::string_view tag) {
     return !url.empty() && openBrowser(url.c_str());
 }
 
+bool openCommunity(){
+    return openBrowser(L"https://github.com/Lorkydey/MangoMenu/issues/new?title=%5BCommunity%5D%20");
+}
+
 bool openContact(std::wstring_view url) {
     // Only the two compiled destinations may reach the shell.
     static ULONGLONG nextOpen[std::size(mango::contacts)]{};

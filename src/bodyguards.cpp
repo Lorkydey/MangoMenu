@@ -378,7 +378,7 @@ void save() {
     ini.set("bg_station_patrol", util::fmt("%d", g_stationPatrol));
     ini.set("bg_station_radius", util::fmt("%d", g_stationRadius));
     ini.set("bg_station_leash", util::fmt("%d", g_stationLeash));
-    ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.save(util::dataDir() + L"state.ini", "# Mango Menu runtime state (used to recover after a hot reload)\n");
 }
 
 bool isGuard(const Handle& e) {

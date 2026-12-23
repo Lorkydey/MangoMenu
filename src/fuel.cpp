@@ -55,6 +55,13 @@ bool refuel(const Vehicle& v) {
 
 bool& infinite() { return g_infinite; }
 
+void reset() {
+    g_infinite = false;
+    if (g_held.valid()) setMinimum(g_held, 0.f);
+    g_held = {};
+    g_next = g_reassert = 0;
+}
+
 void tick(double now) {
     if ((!g_infinite && !g_held.valid()) || now < g_next) return;  // off, and nothing to put back: no work
     g_next = now + kCheckEvery;

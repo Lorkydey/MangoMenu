@@ -2,6 +2,8 @@
 #include "kerosene.h"
 #include "mango_motion.h"
 #include "mango_rapid.h"
+#include "mango_world.h"
+#include "mango_weapon_groups.h"
 #include <array>
 #include <cstdlib>
 #include <algorithm>
@@ -23,6 +25,8 @@ struct Options {
 struct Run {
     Ped owner{};
     Burst burst{};
+    bool triggerDown = false, rapidClockSet = false;
+    uint32_t rapidClock = 0;
     unsigned rainIndex=0;
     bool shooting = false, melee = false;
     double nextShot = 0, nextRain = 0, nextTraffic = 0, nextPunch = 0, followUp = 0;
@@ -86,11 +90,14 @@ struct Shot {
     Vector3 eye{}, direction{}, hit{};
     bool aimed=false, contact=false;
 };
+bool aiming() {
+    return (game::nativeOk(0x46F61F889670BA90ull) && CAM::IS_AIM_CAM_ACTIVE()) ||
+        (game::nativeOk(0xB4913DED09CECB3Aull) && CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE()) ||
+        (game::nativeOk(0xB41E31626C906982ull) && PLAYER::IS_PLAYER_FREE_AIMING(game::player()));
+}
 Shot sightLine(Vector3 player, bool aimCamera, bool meteor, bool trace = true) {
     Shot s;
-    s.aimed=aimCamera && ((game::nativeOk(0x46F61F889670BA90ull) && CAM::IS_AIM_CAM_ACTIVE()) ||
-        (game::nativeOk(0xB4913DED09CECB3Aull) && CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE()) ||
-        (game::nativeOk(0xB41E31626C906982ull) && PLAYER::IS_PLAYER_FREE_AIMING(game::player())));
+    s.aimed=aimCamera && aiming();
     // Sample the final shoulder/scope camera once at trigger time, not after
     // the asynchronous spawn. Hip fire keeps its original gameplay camera.
     if(s.aimed) {
@@ -273,44 +280,71 @@ void ride(double now) {
     auto channel = [now](float k) { return int(128.f + 126.f * std::sin(float(std::fmod(now, 60.0))*4.18879f + k)); };
     light(game::coords(car), channel(0), channel(2.0944f), channel(4.1888f), 6.f, 4.f);
 }
-void stopRapid() {
+void clearTrigger() {
     run.burst = {};
+    run.triggerDown = false;
+}
+void stopRapid() {
+    clearTrigger();
+    run.rapidClockSet = false;
     weapons::rapidAmmo();
 }
 
-bool triggerHeld(bool inVehicle) {
+bool attackAction(bool inVehicle) {
+    if (!game::nativeOk(0x6A8DA5B50C5DE432ull)) return false;
     static const auto attack = util::joaat("INPUT_ATTACK"), alt = util::joaat("INPUT_ATTACK2");
-    static const auto driveBy = util::joaat("INPUT_VEH_ATTACK");
-    if (game::nativeOk(0x6A8DA5B50C5DE432ull) &&
-        (PAD::IS_CONTROL_PRESSED(0, attack) || PAD::IS_CONTROL_PRESSED(0, alt) ||
-         (inVehicle && PAD::IS_CONTROL_PRESSED(0, driveBy)))) return true;
-    // Hosts without the action hashes still report the physical button. Never
-    // interpret the accelerator as a trigger, or a click in another window.
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    if (pid != GetCurrentProcessId()) return false;
+    static const auto driveBy = util::joaat("INPUT_VEH_ATTACK"), car = util::joaat("INPUT_VEH_CAR_ATTACK"),
+                      boat = util::joaat("INPUT_VEH_BOAT_ATTACK");
+    // On VODKA foot attack shares RT with vehicle throttle. Check only
+    // the vehicle-specific attack bindings while seated.
+    if (inVehicle)
+        return PAD::IS_CONTROL_PRESSED(0, driveBy) || PAD::IS_CONTROL_PRESSED(0, car) ||
+               PAD::IS_CONTROL_PRESSED(0, boat);
+    return PAD::IS_CONTROL_PRESSED(0, attack) || PAD::IS_CONTROL_PRESSED(0, alt);
+}
+bool physicalAttack(bool inVehicle) {
+    if (!ui::gameInFront()) { run.triggerDown = false; return false; }
     if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) return true;
     util::Pad pad{};
-    return !inVehicle && util::padState(&pad) && pad.rightTrigger > 60;
+    run.triggerDown = !inVehicle && util::padState(&pad) && rapidTrigger(pad.rightTrigger, run.triggerDown);
+    return run.triggerDown;
 }
 
 void rapidFire(Ped p, Vector3 at, double now) {
     const auto owner = toHandle(p);
     const uint32_t gun = engine::weapon::held(owner);
-    if (!engine::weapon::isGun(gun)) { stopRapid(); return; }
+    if (!gun || gun == 0x5595784Fu) { stopRapid(); return; }
+    using namespace weapons::groups;
+    const auto family = display(gun, WEAPON::GET_WEAPONTYPE_GROUP(gun));
+    if (family == Tools || family == Sports || family == Melee || family == Throwables) {
+        stopRapid(); return;
+    }
     weapons::rapidAmmo(p, gun);
     if (ui::isOpen() || ui::textInputActive() || ui::editingLayout() || ui::capturingKey() ||
         spooner::active() || CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
+        !ui::padReachesMenu() || (game::nativeOk(0x93551A734004CA67ull) && !PLAYER::IS_PLAYER_PLAYING(game::player())) ||
         !game::nativeOk(0x389F90D37989AB34ull)) {
-        run.burst = {};
+        clearTrigger();
         return;
     }
+    if (game::nativeOk(0x582C0998B0981713ull)) {
+        const auto ms = uint32_t(MISC::GET_GAME_TIMER());
+        const bool paused = run.rapidClockSet && ms == run.rapidClock;
+        run.rapidClockSet = true;
+        run.rapidClock = ms;
+        if (paused) { clearTrigger(); return; }
+    }
     const bool fired = PED::IS_PED_SHOOTING(p) != FALSE;
-    if (!run.burst.gun && !fired) return;
     const bool seated = PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) != FALSE;
-    static const auto heavyGroup = util::joaat("GROUP_HEAVY");
-    const bool heavy = WEAPON::GET_WEAPONTYPE_GROUP(gun) == heavyGroup;
-    const int count = run.burst.rounds(gun, seated, triggerHeld(seated), fired, heavy, now);
+    if (run.burst.gun != gun || run.burst.vehicle != seated) clearTrigger();
+    const bool action = attackAction(seated);
+    const bool held = action || physicalAttack(seated);
+    // Do not require the brief native shooting flag on every weapon. A raw
+    // mouse or pad alone must never start a burst from an unrelated click.
+    const bool ready = held && !fired && !run.burst.active && (action || aiming()) &&
+                       game::nativeOk(0x0D0D98B647F35D6Bull) && WEAPON::IS_PED_WEAPON_READY_TO_SHOOT(p);
+    const bool heavy = family == Launchers;
+    const int count = run.burst.rounds(gun, seated, held, fired, heavy || family == SpecialGuns, now, ready);
     if (!count) return;
 
     // Share one camera sample across this frame. Start just ahead of the
@@ -488,7 +522,7 @@ int buildMenu() {
      .action("Stop All", "Clear all effects, passes and ads.", [] {
          reset();mx::funReset();
          util::notify("FUN off");
-     }).val([] { return util::fmt("%d active", opt.count()); });
+     }).val([] { return util::fmt("%d active", opt.count()+playground::activeCount()); });
     return page;
 }
 } // namespace fun

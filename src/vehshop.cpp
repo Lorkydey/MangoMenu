@@ -1,4 +1,4 @@
-// Kerosene - Mod Shop and Wheels & Tires (0.11.1): every slot the vehicle you're in has, every part the game lists for
+// Mango Menu - Mod Shop and Wheels & Tires (0.11.1): every slot the vehicle you're in has, every part the game lists for
 // it, the parts its other kits carry, and every part in the game for a slot.
 //
 // The base is Gamen0ut's pull request #133 (issue #128 by fraustiz; the method from menyoo-dx12, MIT): the game lists a
@@ -80,7 +80,7 @@ void load() {
               g_parts.size(), g_kits.size());
     if (g_slots.empty()) {
         g_missing = true;
-        util::notify("Kerosene\\vehicle_parts.txt is missing: copy Kerosene's whole data folder, not only Kerosene.asi "
+        util::notify("MangoMenu\\vehicle_parts.txt is missing: copy Mango Menu's whole data folder, not only MangoMenu.asi "
                      "(the Mod Shop can't name or group anything without it)");
     }
 }
@@ -376,7 +376,7 @@ void backToStock() {
     if (!v.valid()) return;
     Stock* s = stockOf(v, false);
     if(std::find(protectedTanks.begin(),protectedTanks.end(),v)!=protectedTanks.end())protectTank(v,false);
-    if (!s || s->items.empty()) return util::notify("Kerosene hasn't changed this vehicle's parts");
+    if (!s || s->items.empty()) return util::notify("Mango Menu hasn't changed this vehicle's parts");
     const std::map<uint32_t, uint32_t> items = s->items;
     beginBatch(i18n::tr("Back to Stock"));
     int n = 0;
@@ -661,7 +661,7 @@ void buildSlot(ui::Menu& m) {
         if (s->items.count(g_slot)) {
             const uint32_t own = s->items[g_slot];
             m.action(util::fmt(i18n::tr("Stock: %s").c_str(), itemName(own).c_str()), "What this vehicle had in this slot before "
-                     "Kerosene changed it.", [own] {
+                     "Mango Menu changed it.", [own] {
                 const Vehicle v = needCar();
                 bay::restore();if (v.valid() && v==g_car.v) fit(v, g_slot, own, true);
             });
@@ -915,7 +915,7 @@ void buildRoot(ui::Menu& m) {
         return;
     }
     if (g_missing)
-        m.info("vehicle_parts.txt is missing", "Copy Kerosene's whole data folder into mods\\Kerosene (not only Kerosene.asi): "
+        m.info("vehicle_parts.txt is missing", "Copy Mango Menu's whole data folder into mods\\MangoMenu (not only MangoMenu.asi): "
                "without it the Mod Shop can't name or group the parts.");
     if(c.readable)m.title+="   /   "+carName();
     else m.info(carName(),"Limited part data. See Advanced for more options.");

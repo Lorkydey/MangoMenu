@@ -19,6 +19,8 @@ link /nologo /DLL out\obj\*.obj out\hook\ViceHook.lib user32.lib gdi32.lib /OUT:
 
 cl %CXX% /Foout\test\ /Feout\test\release-feed-test.exe tests\release_feed.cpp out\obj\release_feed.obj || exit /b 1
 out\test\release-feed-test.exe || exit /b 1
+cl %CXX% /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Foout\test\ /Feout\test\game-paths-test.exe tests\game_paths.cpp || exit /b 1
+out\test\game-paths-test.exe || exit /b 1
 cl /nologo /O2 /MT /std:c++17 /EHsc /utf-8 /W4 /Itests\tracker_stubs /Foout\test\ /Feout\test\trackers-test.exe tests\trackers.cpp || exit /b 1
 out\test\trackers-test.exe || exit /b 1
 cl %CXX% /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Foout\test\ /Feout\test\gallery-test.exe tests\gallery.cpp out\hook\miniz_tinfl.obj shell32.lib || exit /b 1

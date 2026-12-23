@@ -1,4 +1,4 @@
-# Kerosene vehicle parts (0.11.1), from the game files (tools/re/gen_vehicle_data.py; build 1.0.2.1).
+# Mango Menu vehicle parts, from the game files (tools/re/gen_vehicle_data.py; build 1.0.2.1).
 # S|slot hash|group|name: a mod slot (the hash is joaat of its name in _common/modtypes)
 # P|item hash|name: a part (catalog English names; wheel and tyre steps; a model's own part files)
 # K|model|kit|name|presets: a model's mod kits (the first is its own) and each kit's presets

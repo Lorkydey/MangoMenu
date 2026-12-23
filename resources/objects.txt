@@ -1,4 +1,4 @@
-# Kerosene Spooner objects: category|model name (64-bit key = MurmurHash3 lo64 of the lower-case name, as vehicles.txt).
+# Mango Menu Spooner objects: category|model name (64-bit key = MurmurHash3 lo64 of the lower-case name, as vehicles.txt).
 # Optional third column overrides the key: category|name|0x0123456789ABCDEF
 # NOT EVERY OBJECT IN THE GAME. GTA VI's archive listings are obfuscated, so there is no full list of model names: these
 # were read from a running GTA VI 1.0.2.1 while flying and teleporting across the map (2026-12-10/11), each one

@@ -1,9 +1,11 @@
 #include "../src/main.cpp"
+#include "../src/mango_ports.h"
 #include "../src/release_feed.h"
 #include "../src/mango_wallet.h"
 #include "../src/mango_unlocks.h"
 #include "../src/mango_hair.h"
 #include <cassert>
+#include "hotkey_resolution.inc"
 #include "../src/mango_models.h"
 #include "../src/mango_motion.h"
 #include "atlas.inc"
@@ -13,6 +15,8 @@
 // Offline counterparts for release checks and all browser launches.
 namespace releases {
 static int opens = 0;
+static int communityOpens = 0;
+bool openCommunity(){++communityOpens;return true;}
 static std::string opened;
 static std::vector<std::wstring> openedContacts;
 bool openContact(std::wstring_view url) {
@@ -21,7 +25,7 @@ bool openContact(std::wstring_view url) {
 }
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.26"};
+    return {Status::Newer, "v1.1.0-beta.27"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -53,6 +57,7 @@ void capture(const wchar_t* stem) {
     std::wstring name=std::wstring(stem)+L".png";
     assert(testSave(name.c_str(),1920,1080));
 }
+#include "controller.inc"
 void enterRow(int page,int row) {
     const auto item=ui::get(page).items.at(row);
     assert(item.type==ui::Type::Link && item.target>=0);
@@ -239,12 +244,12 @@ void checkLayout(){
     tap(VK_RETURN);assert(prefs.zoom==75 && testInBounds());
     tap(VK_RETURN);tap(VK_HOME);tap(VK_RETURN);
     assert(prefs.zoom==100 && prefs.x==.027f && prefs.y==.055f);
-    tap(VK_RETURN);tap(VK_TAB);tap(VK_F11);
+    tap(VK_RETURN);tap(VK_TAB);tap(ui::hotkey(ui::Hotkey::Menu));
     assert(!ui::isOpen() && !ui::editingLayout() && prefs.x==.027f);
-    tap(VK_F11);assert(ui::isOpen());
+    tap(ui::hotkey(ui::Hotkey::Menu));assert(ui::isOpen());
     prefs=start;
     settingsm::save();
-    puts("PASS layout move, zoom, cancel, save/reload, docks, edge scrolling, reset, F11");
+    puts("PASS layout move, zoom, cancel, save/reload, docks, edge scrolling, reset, menu key");
 }
 extern "C" __declspec(dllimport) uint32_t testStore(unsigned op,uint64_t value);
 extern "C" __declspec(dllimport) uint32_t testRim(unsigned op,uint32_t value);
@@ -712,7 +717,7 @@ static void checkStore(int garage,int weapons) {
         jobs::runNext();
         assert(!jobs::busy() && ui::isOpen()==!manual);
         if(manual){
-            tap(VK_F11);
+            tap(ui::hotkey(ui::Hotkey::Menu));
             assert(ui::isOpen() && ui::currentMenu()==menu);
         }
     };
@@ -745,7 +750,13 @@ static void checkStore(int garage,int weapons) {
     tap(VK_UP);tap(VK_UP); // wrap to Tools, then Apply
     assert(ui::focused()->applyPending);tap(VK_RETURN);assert(!ui::isOpen());drain();
     assert(testStore(0,0)==3);
-    puts("PASS mouse and keyboard Apply close Mango, finish fitting and reopen on F11");
+    puts("PASS mouse and keyboard Apply close Mango, finish fitting and reopen on menu key");
+    testStore(9,0);
+    padTest::hit(padTest::y);
+    assert(!ui::isOpen() && jobs::queued()==1);
+    padTest::detach();drain();
+    assert(testStore(0,0)==3);
+    puts("PASS controller Apply closes once and keeps equipped parts");
     auto inspect=byName("Live Inspect");assert(inspect.b && !*inspect.b);
     *inspect.b=true;inspect.fn();assert(*inspect.b);
     byName("Optic").fn();assert(testStore(0,0)==1);
@@ -783,7 +794,7 @@ static void checkStore(int garage,int weapons) {
     assert(ui::focused()->partChoice==0x669A40E5 && !testStore(0,0));
     capture(L"Workbench3D");
     assert(testWorkshop(0)==1 && testWorkshop(2)==100);
-    if(_wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(1)==0x1301CC6F);
+    if(_wgetenv(L"MANGO_EXPECT_PREVIEWS") || _wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(1)==0x1301CC6F);
     tap(VK_SPACE);assert(ui::focused()->key=="Apply");
     capture(L"WorkbenchTools");
     tap(VK_SPACE);assert(ui::focused()->partChoice==0x669A40E5);
@@ -796,7 +807,7 @@ static void checkStore(int garage,int weapons) {
     step();step();step();
     assert(testWorkshop(4)==holoView && testStore(11,0)==initialWrites);
     tap(VK_BACK);step();step();step();
-    if(_wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(4)!=holoView);
+    if(_wgetenv(L"MANGO_EXPECT_PREVIEWS") || _wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(4)!=holoView);
     assert(byName("Apply").kit=="02ABC0627DDBD62F9113FF9A");
     tap(VK_RIGHT);tap(VK_RETURN); // quick preview and stage
     assert(byName("Apply").kit=="02ABC0627DDBD62F5C42CB37");
@@ -831,10 +842,11 @@ static void checkStore(int garage,int weapons) {
     testStore(1,0x298D4E30);
     byName("Equipped Weapon").fn();capture(L"WorkbenchRifle");
     assert(testWorkshop(0)==1 && testWorkshop(2)==100);
-    if(_wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(1)!=0);
+    if(_wgetenv(L"MANGO_EXPECT_PREVIEWS") || _wgetenv(L"VODKA_GAME_DIR"))assert(testWorkshop(1)!=0);
+    padTest::workshop();
     for(int k=0;k<65;++k)step();
     capture(L"WorkbenchClean");
-    if(_wgetenv(L"VODKA_GAME_DIR"))capture(L"WorkbenchDrag");
+    if(_wgetenv(L"MANGO_EXPECT_PREVIEWS") || _wgetenv(L"VODKA_GAME_DIR"))capture(L"WorkbenchDrag");
     assert(testWorkshop(0)==1 && testWorkshop(3)>0);
     tap(VK_DOWN);assert(testWorkshop(3)>0);
     for(int i=1;i<9;++i)tap(VK_DOWN);
@@ -1153,6 +1165,11 @@ static void checkStore(int garage,int weapons) {
         assert(!selected && !secondary);
         tap(VK_SPACE);assert(!selected && secondary==1);
         tap(VK_RETURN);assert(selected==1 && secondary==1);
+        padTest::hit(padTest::right);assert(ui::focused()->key=="lazer");
+        padTest::hit(padTest::x);assert(selected==1 && secondary==2);
+        padTest::hit(padTest::a);assert(selected==2 && secondary==2);
+        padTest::detach();
+        puts("PASS controller car browsing, versions and selection");
         ui::pop();ui::get(picker).items.clear();ui::get(picker).rebuild={};
         puts("PASS horizontal vehicle wrap, quick arrows and separate secondary action");
     }
@@ -1757,6 +1774,7 @@ static void checkLoadouts(){
     assert(util::writeFile(file,"# offline fixture\n"));
     puts("PASS loadouts: legacy, incompatible parts, snapshot, wheel, builder, character switch");
 }
+#include "weapon_groups.inc"
 #include "rocks.h"
 extern "C" __declspec(dllimport) RockScene* testRocks();
 extern "C" __declspec(dllimport) int testStreet(int,uint64_t=0);
@@ -1769,7 +1787,9 @@ static void checkFun() {
     testStreet(0,key);
     enterRow(0,5);
     auto& menu=ui::get(ui::currentMenu());
-    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==18);
+    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==20);
+    assert(menu.items.front().key=="Playground" && menu.items.back().key=="Stop All");
+    tap(VK_DOWN); // Become Atlas
     auto active=[] {return byName("Stop All").value();};
     assert(active()=="0 active");
     const auto before=player::state();
@@ -1798,7 +1818,8 @@ static void checkFun() {
     fun::landed(game::vec(0,0,0));assert(testStreet(7)==2);
     fun::tick(util::now()+.31);assert(testStreet(7)==3);
     assert(!testStreet(8));
-    tap(VK_UP);tap(VK_UP);tap(VK_RETURN);
+    tap(VK_UP);tap(VK_UP);tap(VK_UP);
+    assert(ui::focused()->key=="Stop All");tap(VK_RETURN);
     assert(active()=="0 active" && !fun::jumpHeight() && fun::runSpeed()==1);
     assert(before.superJump==player::state().superJump && before.runSpeed==player::state().runSpeed &&
            before.jumpHeight==player::state().jumpHeight);
@@ -1878,7 +1899,7 @@ static void checkFun() {
     assert(fun::colossus()==1);
     avatar();fun::tick(t);assert(!fun::colossus());
     avatar();fun::tick(t);
-    enterRow(ui::currentMenu(),2);
+    ui::push(mangoTarget(ui::currentMenu(),"Colossus Powers"));
     assert(byName("Form").value()=="Atlas" && byName("Charge").value()=="100 / 100");
     capture(L"Powers");
     auto grab=byName("Lift / Throw").fn, ultimate=byName("Rift / Flare").fn;
@@ -1935,13 +1956,13 @@ static void checkFun() {
         ui::onKeyboard(vk,1,0,FALSE,FALSE,TRUE,TRUE);step();fun::tick(t);
     };
     keyInGame('H');assert(!testStreet(16)); // never activates in menus
-    tap(VK_F11);assert(!ui::isOpen());
+    tap(ui::hotkey(ui::Hotkey::Menu));assert(!ui::isOpen());
     keyInGame('H');t+=.51;fun::tick(t);assert(testStreet(16)>0);
     keyInGame('H');assert(!testStreet(17));
     t+=1.15;fun::tick(t);t+=.23;fun::tick(t);assert(testStreet(17)==1);
-    tap(VK_F11);assert(ui::isOpen());
+    tap(ui::hotkey(ui::Hotkey::Menu));assert(ui::isOpen());
     stop();testStreet(0,key);
-    toggle("Meteor Gun");tap(VK_F11);assert(!ui::isOpen());
+    toggle("Meteor Gun");tap(ui::hotkey(ui::Hotkey::Menu));assert(!ui::isOpen());
     double skyStart=util::now()+1.;
     auto frameAt=[&](double dt){
         testBegin();fun::tick(skyStart+dt);
@@ -1961,7 +1982,7 @@ static void checkFun() {
     frameAt(1.5);frameAt(1.6);
     assert(testStreet(5)==1 && rocks.removed==1 && !rocks.live && rocks.doused==1);
     assert(rocks.blast.y==30.f && rocks.blast.z==1.f);
-    tap(VK_F11);stop();testStreet(0,key);toggle("Meteor Shower");tap(VK_F11);
+    tap(ui::hotkey(ui::Hotkey::Menu));stop();testStreet(0,key);toggle("Meteor Shower");tap(ui::hotkey(ui::Hotkey::Menu));
     frameAt(2);
     assert(rocks.live==1 && rock.pos.y>180 && rock.pos.z>=110);
     const float top=rock.pos.z;
@@ -1973,7 +1994,7 @@ static void checkFun() {
         if(frame<62)assert(testStreet(5)==0);
     }
     assert(testStreet(5)==1 && rocks.ignited>=3 && rocks.sweeps>0);
-    tap(VK_F11);assert(ui::isOpen());
+    tap(ui::hotkey(ui::Hotkey::Menu));assert(ui::isOpen());
     const int moves=rocks.moves;
     testBegin();ui::tick(skyStart+9.75,.05f);
     assert(rocks.moves==moves && testStreet(5)==1);
@@ -2013,6 +2034,11 @@ static void checkFun() {
 }
 #include "../src/mango_share.h"
 #include "quick.inc"
+#include "garage_recovery.inc"
+#include "world_reset.inc"
+#include "upstream_fixes.inc"
+#include "ward_sync.inc"
+#include "playground.inc"
 #include "instance_coexistence.inc"
 static void checkStartup(){
     using P=StartupPhase;
@@ -2090,21 +2116,40 @@ int main(){
     g_module=GetModuleHandleW(nullptr);
     checkInstanceCoexistence();
     settingsm::load(); models::load(); buildMenus();
+    checkHotkeyResolution();
     checkStartup();
     printf("layer %s\n",ui::layerName());
-    assert(ui::hotkey(ui::Hotkey::Menu)==VK_F11);
-    for (int n=0;n<int(ui::Hotkey::Count);n++){
-        auto h=ui::Hotkey(n);
-        if(h!=ui::Hotkey::Menu)assert(ui::hotkey(h)!=VK_F11);
-        if(h!=ui::Hotkey::Noclip)assert(ui::hotkey(h)!=VK_F4);
+    if (const char* expected = std::getenv("MANGO_EXPECT_PORT")) {
+        if (!mango_ports::is(expected)) {
+            fprintf(stderr, "Expected %s, detected %s\n", expected, mango_ports::current().id);
+            return 1;
+        }
+        printf("PASS port %s\n",expected);
     }
-    assert(ui::hotkey(ui::Hotkey::Noclip)==VK_F4);
+    const bool shadder = mango_ports::is("shadder");
+    const int menuKey = shadder ? VK_F4 : VK_F11;
+    const int noclipKey = shadder ? VK_HOME : mango_ports::is("nerr") ? VK_F5 : VK_F4;
+    assert(ui::hotkey(ui::Hotkey::Menu) == menuKey);
+    assert(ui::hotkey(ui::Hotkey::Noclip) == noclipKey);
+    bool taken[256] = {};
+    for (int n=0; n<int(ui::Hotkey::Count); ++n) {
+        auto h=ui::Hotkey(n);
+        int key=ui::hotkey(h);
+        if (!key) continue;
+        assert(key>0 && key<256 && !taken[key]);
+        assert(h==ui::Hotkey::ReloadPlugins || !ui::reservedKey(key,nullptr));
+        taken[key]=true;
+    }
+    if (shadder) assert(ui::reservedKey(VK_F11,nullptr));
+    if (mango_ports::is("ocean-drive")) assert(ui::reservedKey(VK_F1,nullptr));
+    if (mango_ports::is("larp-more-better")) assert(ui::hotkey(ui::Hotkey::FirstPerson)==VK_END);
     assert(i18n::language()=="en-US");
     assert(updates::enabled());
     assert(updates::status()=="Not checked");
     assert(ui::themeFile(ui::settings.accent)=="mango.ini");
     assert(!ui::isOpen());
-    tap(VK_F11);assert(ui::isOpen());assert(ui::currentMenu()==0);
+    padTest::check();
+    tap(ui::hotkey(ui::Hotkey::Menu));assert(ui::isOpen());assert(ui::currentMenu()==0);
     const int updatePage=mangoTarget(mangoTarget(0,"Settings"),"Updates");
     assert(updatePage>=0 && ui::get(updatePage).items.size()==4);
     auto& check=ui::get(updatePage).items[3];
@@ -2131,9 +2176,11 @@ int main(){
     assert(quick.items[3].b==ui::get(inventory).items[2].b);
     assert(quick.items[1].b==&player::state().god);
     checkFun();
+    checkPlayground();
     checkStore(home.items.at(1).target,inventory);
     checkModAll(inventory);
     checkLoadouts();
+    checkGarageRecovery();
     capture(L"Accueil");
     tap(VK_UP);assert(ui::currentMenu()==0);capture(L"Signature");
     tap(VK_RETURN);assert(ui::currentMenu()==home.items.back().target);
@@ -2263,6 +2310,7 @@ int main(){
     for (const auto& key : gallery) { assert(key.rfind("cars/",0)==0 && key.find("..")==std::string::npos); }
     ui::pop();ui::pop();enterRow(0,2);assert(ui::currentMenu()==inventory);enterRow(inventory,0);
     int offer=ui::currentMenu();
+    checkWeaponGroups(inventory,offer);
     for(size_t i=0;i<ui::get(offer).items.size();i++)if(ui::get(offer).items[i].type==ui::Type::Link){enterRow(offer,(int)i);break;}
     assert(ui::currentMenu()!=offer);auto& catitems=ui::get(ui::currentMenu()).items;
     assert(catitems.size()==3);for(const auto& row:catitems)assert(row.mangoImage.size()==14);
@@ -2304,11 +2352,14 @@ int main(){
     puts("PASS release alerts only, saved opt-out and no install controls");
     vnokey::setEnabled(true);
     vnokey::watch(Vehicle{101,0});
-    auto& storm=ui::get(mangoTarget(0,"FUN")).items.at(3);
+    auto& storm=named(mangoTarget(0,"FUN"),"Meteor Shower");
     *storm.b=true;
     invoke("Turn Everything Off");assert(!vnokey::enabled() && !*storm.b);
     vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
     printf("PASS master switch stops automatic car access\n");
+    checkWorldReset();
+    checkUpstreamFixes();
+    testWardSync();
     checkLayout(); checkStudio(); checkOrbit(); checkStreaming();
     while (ui::currentMenu()!=0) ui::pop();
     tap(VK_UP); // Vehicles -> Player
@@ -2323,29 +2374,29 @@ int main(){
     assert(updates::hasAlert() && home.items.size()==10);
     assert(testToasts()==0); // Keep the new version in F11 without a startup popup.
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.26" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.27" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
     tap(VK_BACK);tap(VK_UP);
-    tap(VK_F11);tap(VK_F11);
+    tap(ui::hotkey(ui::Hotkey::Menu));tap(ui::hotkey(ui::Hotkey::Menu));
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.26");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.27");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);
     assert(!updates::hasAlert() && home.items.size()==9);
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage);
     tap(VK_BACK);updates::enabled()=true;
-    puts("PASS F11 release link, focus, manual activation, duplicate guard and opt-out");
-    tap(VK_F11);assert(!ui::isOpen());
+    puts("PASS menu release link, focus, manual activation, duplicate guard and opt-out");
+    tap(ui::hotkey(ui::Hotkey::Menu));assert(!ui::isOpen());
     checkMangoExpansion();
     mango::Debit d;
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
     assert(!d.confirm(300,100,6,20000));assert(!d.confirm(300,200,7,20000));
     assert(!d.confirm(200,100,8,20000));assert(d.confirm(200,100,9,20000));assert(!d.confirm(200,100,10,20000));
-    printf("PASS F11 open + close, F4, EN, 8 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    printf("PASS menu open + close, Noclip, EN, 9 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
     return 0;
 }

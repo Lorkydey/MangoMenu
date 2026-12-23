@@ -58,7 +58,7 @@ namespace util {
 std::string fmt(const char* f, ...);
 void notify(const char* f, ...);  // corner notification (skipped in clean recording mode) + one log line
 void toast(const char* f, ...);   // corner notification only: for when the same event already has its own log line
-void log(const char* f, ...);     // ViceHook.log, prefixed "[Kerosene]"
+void log(const char* f, ...);     // ViceHook.log, prefixed "[MangoMenu]"
 std::string upper(std::string s);
 std::string lower(std::string s);
 std::string trim(const std::string& s);
@@ -300,6 +300,8 @@ void pop();
 void open();
 void close();
 bool isOpen();
+bool gameInFront();
+bool padReachesMenu();
 struct Startup {
     double since=-1;
     bool done=false;
@@ -408,7 +410,7 @@ int vhKey(int which);
 bool vhKeysChangeable();                    // this ViceHook.dll can change them (and reload on request)
 bool vhSetKey(int which, int vk);           // false: this ViceHook can't, or refused it
 bool vhReload();                            // ViceHook reloads every plugin after this frame (Kerosene too); false: can't
-enum class Layer : uint8_t { Victory, Darner, Larp, Vodka };
+enum class Layer : uint8_t { Victory, Darner, Larp, Vodka, Generic };
 Layer layer();                              // the layer the game runs in, by its program's name
 bool underDarner();                         // the game runs in darner (not VIctory)
 bool underMiniXS();                         // the game runs in MiniXS (layer() is Larp then)

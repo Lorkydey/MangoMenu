@@ -10,7 +10,7 @@ enum class Travel { Foot, Bike, Vehicle };
 
 struct Vitals {
     float body = -1, engine = -1, tank = -1;
-    bool player = false, touch = false, mount = false;
+    bool player = false, touch = false, mount = false, downed = false;
 };
 
 // One history per nearby ped. A hold can briefly lose its game flags while switching animations.
@@ -79,10 +79,16 @@ inline bool landed(const Sample* previous, const Sample& current, bool vehicle, 
         const bool newHit = fresh && !old.touch && !v.touch;
         return v.player && (lower || newHit || fell(old.body, v.body) || fell(old.engine, v.engine) || fell(old.tank, v.tank));
     }
-    if (!v.player || current.pair.blocked || now - previous->fired < 0.20) return false;
-    if (lower) return melee || target || (nearBody && !recentShot);
+    if (!v.player || !nearBody || recentShot || current.pair.blocked || now - previous->fired < 0.20) return false;
+    // A previous hit can still credit the player during a fall or recovery.
+    // A new hit can itself cause a fall on its first frame (#355).
+    if (!fresh && (old.downed || v.downed)) return false;
+    if (lower) {
+        if (travel == Travel::Bike) return fresh; // Bike kicks can lack a melee task.
+        return melee && (target || fresh);
+    }
     // A slap may register player damage without moving the health counter.
-    return fresh && current.lightStrike && current.hp == previous->hp && melee && target && nearBody && !recentShot;
+    return fresh && current.lightStrike && current.hp == previous->hp && melee && target;
 }
 
 }  // namespace punch

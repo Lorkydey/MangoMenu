@@ -1,6 +1,8 @@
 // Offline substitute for the game-facing API. Real ViceHook Direct2D overlay.
 #define wmain unused_overlaytest
+#define gameInView overlayRealGameInView
 #include "../third_party/vicehook/tests/overlaytest.cpp"
+#undef gameInView
 #undef wmain
 #include <filesystem>
 #include <map>
@@ -26,7 +28,18 @@ VH_API int testInBounds(){
 VH_API void keyboardHandlerRegister(KeyboardHandler){}
 VH_API void keyboardHandlerUnregister(KeyboardHandler){}
 VH_API void blockGameInput(uint32_t){}
-VH_API BOOL getPadState(VhPad* p){*p={};return FALSE;}
+// 0 restores the regular offline fixture, 1 simulates a connected pad in
+// focus, 2 unplugs it without making the game lose focus.
+static int padFixtureMode=0;
+static VhPad padFixture{};
+VH_API void testPad(int mode, WORD buttons, SHORT lx, SHORT ly, SHORT rx, SHORT ry, BYTE lt, BYTE rt){
+    padFixtureMode=mode;
+    padFixture={buttons,lt,rt,lx,ly,rx,ry};
+}
+VH_API BOOL getPadState(VhPad* p){
+    *p=padFixtureMode==1 ? padFixture : VhPad{};
+    return padFixtureMode==1;
+}
 VH_API uint32_t getGameVersion(){return 1794606036;}
 VH_API uint32_t getHookVersion(){return 0x304;}
 VH_API void logLine(const char* line){puts(line);}
@@ -113,9 +126,31 @@ VH_API BOOL spawnVehicle(uint64_t key,Vector3 pos,float,Vehicle* out){
 }
 VH_API BOOL spawnPed(uint64_t,Vector3,float,Ped*){return FALSE;}
 static uint64_t current=0,args[32]={}; static unsigned argcells=0;
+static struct SeaProbe {
+    bool on=false;
+    unsigned clock=0,sets=0;
+    float offset=0;
+    int scale=-1;
+    float calm=1.f;
+    bool dry=false;
+    unsigned foam=0;
+    float minY=1000000,maxY=-1000000;
+} sea;
+VH_API float testTide(int op,unsigned arg){
+    if(op==0){sea={};sea.on=arg!=0;}
+    if(op==1)sea.clock+=arg;
+    if(op==2)return float(sea.scale);
+    if(op==3)return float(sea.sets);
+    if(op==4)return sea.calm;
+    if(op==5)return float(sea.foam);
+    if(op==6)sea.dry=arg!=0;
+    if(op==7)return sea.maxY-sea.minY;
+    return sea.offset;
+}
 VH_API void nativeInit(uint64_t id){ current=id; argcells=0; }
 VH_API void nativePush64(uint64_t v){ if(argcells<32)args[argcells++]=v; }
-static unsigned weatherHash=0, clockHour=99;
+static unsigned weatherHash=0, clockHour=99,clockPaused=0;
+static float timeScale=1.f;
 // No chapter or unlock flags are supplied. Simulate an entry animation followed
 // by the driver's seat, a passenger, a deleted car and a separate spawned car.
 static unsigned carPhase=0, doorCalls=0, startA=0, startB=0;
@@ -131,7 +166,7 @@ VH_API unsigned testCar(unsigned phase) {
     carPhase=phase;
     return doorCalls==startA && startA==startB ? doorCalls : ~0u;
 }
-VH_API uint32_t testTime(int id) {return id==0?clockHour:weatherHash;}
+VH_API uint32_t testTime(int id) {return id==0?clockHour:id==2?clockPaused:id==3?uint32_t(timeScale*100+.5f):weatherHash;}
 static unsigned care=0;
 VH_API unsigned testCare(){unsigned mask=care;care=0;return mask;}
 // Model inventory and two independent copies of one vehicle for store tests.
@@ -769,6 +804,7 @@ VH_API int testFocus(int cap,int value){
 #include "parody.h"
 static SpoofGame spoof{};
 VH_API SpoofGame* testSpoof(){return &spoof;}
+VH_API BOOL gameInView(){return padFixtureMode ? TRUE : spoof.active ? !spoof.background : overlayRealGameInView();}
 VH_API bool testCopy(const wchar_t* text){
     for(auto& obj:g_building)if(obj.kind==TEXT_ && obj.str.find(text)!=std::wstring::npos)return true;
     return false;
@@ -819,6 +855,41 @@ VH_API void testStartupState(StartupPhase phase,uint32_t ms){
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
+    if(sea.on){
+        if(current==0x582C0998B0981713ull){r[0]=sea.clock;return r;}
+        if(current==0x0E6AB09603F21411ull){
+            assert(argcells==1);
+            memcpy(&sea.offset,args,sizeof(float));
+            assert(sea.offset>=-9 && sea.offset<=180);
+            ++sea.sets;return r;
+        }
+        if(current==0x077EC09603F21411ull){
+            assert(argcells==2);sea.scale=int(args[0]);
+            assert(sea.scale>=-1&&sea.scale<=12 && int(args[1])==(sea.scale>=0));
+            return r;
+        }
+        if(current==0x72311B09CC69CACFull){
+            assert(argcells==1);
+            memcpy(&sea.calm,args,sizeof(float));
+            assert(sea.calm>=1 && sea.calm<=2.701f);
+            return r;
+        }
+        if(current==0x6EC70A299A448D0Dull){r[0]=1;return r;}
+        if(current==0xAEF262DAD70A4BA1ull){
+            assert(argcells==11 && !sea.dry && args[0]);
+            Vector3 at{}; memcpy(&at,&args[1],sizeof(at));
+            // The crest must track the simulated choppy surface, not the mean.
+            assert(std::abs(at.z-sea.offset-1.12f)<.01f);
+            sea.minY=std::min(sea.minY,at.y);sea.maxY=std::max(sea.maxY,at.y);
+            ++sea.foam;return r;
+        }
+        if(current==0x5D9D3FC0230C96F5ull || current==0xD77EC09603574DC0ull){
+            assert(argcells==3 && args[2]);
+            if(sea.dry)return r;
+            *reinterpret_cast<float*>(args[2])=sea.offset+(current==0xD77EC09603574DC0ull?1.f:0.f);
+            r[0]=1;return r;
+        }
+    }
     if(introPhase!=StartupPhase::Off){
         using P=StartupPhase;
         const auto p=introPhase;
@@ -1041,8 +1112,10 @@ VH_API uint64_t* nativeCall(){
     if(current==0x92E8F3C3EA28A89Full)r[0]=100;
     if(current==0x8A0D044446E8FB87ull){float f=55.f;memcpy(r,&f,sizeof(f));}
     if(current==0x9B2B5774602469A3ull){float f=100.f;memcpy(r,&f,sizeof(f));}
-    if(current==0xF6740262543ACD06ull)r[0]=2;
+    if(current==0xF6740262543ACD06ull)r[0]=args[0]==42?2:0;
     if(current==0x04D21127C5AD3A60ull)clockHour=(unsigned)args[0];
+    if(current==0xAF7AB7A9697D509Full)memcpy(&timeScale,args,sizeof(float));
+    if(current==0x6D40C881B2E5A6F3ull)clockPaused=(unsigned)args[0];
     if(current==0x01F6A4A5A6E8B0E5ull && args[1]==1 && args[2]==1)weatherHash=(unsigned)args[0];
     if(current==0x09D5557CAEFDE2C9ull || current==0x4358CD16B414BD51ull)r[0]=weatherHash;
     if(current==0xA30CCB4C6C838EE9ULL) r[0]=slot(uint32_t(args[0]))<std::size(wheel);
@@ -1157,6 +1230,14 @@ VH_API uint64_t* nativeCall(){
         }
     }
     if(spoof.active){
+        if(current==0x93551A734004CA67ull)r[0]=!spoof.inactive;
+        if(current==0x582C0998B0981713ull)r[0]=spoof.gameMs;
+        if(current==0xE2DA35F466854298ull && args[0]==42)r[0]=spoof.seated;
+        if(current==0x0D0D98B647F35D6Bull && args[0]==42)r[0]=spoof.ready;
+        if(current==0x543FAA0BF5D54848ull && args[0]==42){
+            assert(street.refills>0);
+            ++spoof.primed;
+        }
         if(current==0x465FE2ABC5781BB4ull && args[0]==42){
             *reinterpret_cast<uint64_t*>(args[2])=spoof.weapon;r[0]=1;
         }
@@ -1208,29 +1289,53 @@ VH_API int testStartup(double now,const wchar_t* expected){
     if(g_building.size()!=1 || !g_toasts.empty())return 0;
     Item& it=g_building.front();
     if(it.kind!=MANGO_STARTUP_ || it.str!=expected || it.align<0)return 0;
-    intro::Clock clock;
-    clock.advance(g_building,true,now*1000.);
+    // testSave captures a still, independently of the clock exercises below.
+    it.x=float(std::clamp(now-it.introStart,0.,mango_startup::duration));
     for(auto res:{std::pair{1280,720},std::pair{1920,1080},std::pair{3440,1440},std::pair{3840,2160}}){
         auto b=intro::box(it,res.first,res.second);
         if(b.l<0 || b.t<res.second*.64f || b.r>res.first*.45f || b.b>res.second)return 0;
     }
     auto frames=g_building;
     const auto at=it.introStart*1000;
-    intro::Sound sound;
     intro::Clock shown;
-    if(sound.take(shown))return 0;
+    if(shown.presented(at))return 0;
+    // Cold start and a failed first draw. No animation time or sound is
+    // consumed before the first successful layered-window presentation.
     shown.advance(frames,true,at+12);
-    if(!sound.take(shown) || sound.take(shown))return 0;
-    shown={}; // Focus loss and repaint of the same notification.
-    shown.advance(frames,true,at+80);
-    if(sound.take(shown))return 0;
-    shown.advance(frames,true,at+3500);
-    if(intro::Sound{}.take(shown))return 0;
+    shown.advance(frames,true,at+310);
+    if(frames[0].x!=0 || !shown.priming)return 0;
+    const double base=at+425;
+    if(!shown.presented(base) || shown.presented(base+5))return 0;
+    if(mango_startup::expired(it.introStart+4.3,it.introStart,base*.001) ||
+       !mango_startup::expired(it.introStart+4.7,it.introStart,base*.001))return 0;
+    if(!shown.advance(frames,false,base+16) || std::abs(frames[0].x-.016f)>.0001f)return 0;
+    const float prior=frames[0].x;
+    const double deadline=shown.next;
+    frames[0].x=0;
+    shown.advance(frames,true,base+18);
+    if(frames[0].x!=prior || shown.next!=deadline || shown.presented(base+19))return 0;
+    if(!shown.advance(frames,false,base+390) || frames[0].x-prior>.034f)return 0;
+    for(int ms=410;ms<=2400;ms+=16){
+        float before=frames[0].x;
+        shown.advance(frames,false,base+ms);
+        if(frames[0].x<before || frames[0].x-before>.034f || shown.presented(base+ms))return 0;
+    }
+    if(frames[0].x!=float(mango_startup::settled) || shown.advance(frames,false,base+2850))return 0;
+    shown.next=0; // Return from Alt+Tab with the same published list.
+    shown.advance(frames,true,base+3000);
+    if(shown.presented(base+3000) || std::abs(shown.next-(base+3480))>.01)return 0;
+    if(!shown.advance(frames,false,base+3600) || !shown.advance(frames,false,base+4300) || shown.next!=0)return 0;
+    shown.advance(frames,true,base+4800);
+    if(shown.presented(base+4800) || frames[0].x!=float(mango_startup::duration))return 0;
+    intro::Clock missed;
+    missed.advance(frames,true,at+3500);
+    if(missed.presented(at+3500) || missed.next!=0)return 0;
+    intro::Clock cancelled;
+    cancelled.advance(frames,true,at);
+    frames.clear();
+    cancelled.advance(frames,true,at+8);
+    if(cancelled.next!=0 || cancelled.presented(at+10))return 0;
     if(!FindResourceW(reinterpret_cast<HMODULE>(&__ImageBase),MAKEINTRESOURCEW(103),L"WAVE"))return 0;
-    clock.advance(frames,true,at+200);
-    if(!clock.advance(frames,false,at+260) || frames[0].x<.25f)return 0;
-    if(!clock.advance(frames,false,at+1750) || clock.advance(frames,false,at+2470))return 0;
-    if(!clock.advance(frames,false,at+3600) || !clock.advance(frames,false,at+4300) || clock.next!=0)return 0;
     return 1;
 }
 VH_API int testWorkshop(int field){
@@ -1351,7 +1456,7 @@ VH_API int testSave(const wchar_t* file, int w, int h){
     const bool wide=wcsstr(file,L"Workbench")||wcsstr(file,L"VehicleShop")||wcsstr(file,L"Garage")||wcsstr(file,L"Inventaire")||wcsstr(file,L"Melee")||
                     wcsstr(file,L"Aircraft")||wcsstr(file,L"Counter")||wcsstr(file,L"Heli")||wcsstr(file,L"SpecialBuilds");
     WICRect area={26,33,wide ? 1230 : 550, wcsstr(file,L"Lorkydey") ? 478 : (wcsstr(file,L"Accueil")||wcsstr(file,L"Signature")) ? 622 : (wcsstr(file,L"Fun.") ? 795 : wcsstr(file,L"Powers.") ? 716 : 965)};
-    if(wcsstr(file,L"Workbench")||wcsstr(file,L"Spoof"))area={0,0,w,h};
+    if(wcsstr(file,L"Workbench")||wcsstr(file,L"Spoof")||wcsstr(file,L"PadKeyboard"))area={0,0,w,h};
     if(wcsstr(file,L"VehicleShop"))area={26,33,1214,760};
     if(wcsstr(file,L"ModAll"))area={26,33,1214,637};
     if(wcsstr(file,L"ModAllParts"))area={26,33,1214,588};

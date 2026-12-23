@@ -282,7 +282,7 @@ void flushValues(Addon& a) {
     a.valuesAt = util::now();
     CreateDirectoryW((util::dataDir() + L"addons\\").c_str(), nullptr);
     CreateDirectoryW(addonDirW(a).c_str(), nullptr);
-    if (!a.values.save(addonDirW(a) + L"values.ini", "# Kerosene: values this addon asked to keep (page/label = value)\n"))
+    if (!a.values.save(addonDirW(a) + L"values.ini", "# Mango Menu: values this addon asked to keep (page/label = value)\n"))
         util::log("addon %s: could not write values.ini", a.info.id);
 }
 
@@ -938,7 +938,7 @@ bool activate(Addon& a, uint32_t reason) {
     if (!ok || r != KEROSENE_OK) {
         if (ok) a.lastError = util::fmt("init returned %d", int(r));
         if (a.state == State::Active) retire(a, State::Rejected);
-        util::log("addon %s: kerosene_addon_init %s, so it is switched off", a.info.id, ok ? util::fmt("returned %d", int(r)).c_str() : "faulted");
+        util::log("addon %s: initialization %s, so it is switched off", a.info.id, ok ? util::fmt("returned %d", int(r)).c_str() : "faulted");
         return false;
     }
     util::log("addon %s %s (%s): loaded, %d page(s)", a.info.id, a.info.version, a.mod.file.c_str(), int(a.menus.size()));
@@ -993,7 +993,7 @@ int g_settingsId = -1, g_limitsId = -1;
 void rebuildPage(ui::Menu& m) {
     const std::vector<Addon*> list = listed();
     if (list.empty()) {
-        m.info("No addons loaded", "An addon is a plugin in the mods folder that uses Kerosene's addon API. It is found within a "
+        m.info("No addons loaded", "An addon is a plugin in the mods folder that uses Mango Menu's addon API. It is found within a "
                "couple of minutes of the game starting. Settings > Advanced > Addon Settings rescans for it.");
         return;
     }
@@ -1023,8 +1023,8 @@ void rebuildLimits(ui::Menu& m) {
 
 void rebuildSettings(ui::Menu& m) {
     m.toggle("Addons Enabled", &g_cfg.enabled, "Master switch. Off: every addon is stopped and none is started.", [] { setMaster(); });
-    m.toggle("Save Addon Values", &g_cfg.saveValues, "Remember the values an addon asked to keep (in its folder under mods\\Kerosene\\addons), and give them back next time. Off: they start from the addon's own defaults.", [] { settingsm::save(); });
-    m.action("Rescan Addons", "Look for newly loaded addons now (otherwise Kerosene looks a few times after the game starts, then every 2 minutes).", [] {
+    m.toggle("Save Addon Values", &g_cfg.saveValues, "Remember the values an addon asked to keep (in its folder under mods\\MangoMenu\\addons), and give them back next time. Off: they start from the addon's own defaults.", [] { settingsm::save(); });
+    m.action("Rescan Addons", "Look for newly loaded addons now (otherwise Mango Menu looks a few times after the game starts, then every 2 minutes).", [] {
         const size_t before = g_addons.size();
         instance::rescan();
         util::notify("Rescan done: %d new addon(s)", int(g_addons.size() - before));
@@ -1111,11 +1111,11 @@ bool load(const Module& mod) {
     info.name[KEROSENE_MAX_LABEL] = 0;
     info.version[32] = 0;
     if (r != KEROSENE_OK || !validId(info.id)) {
-        util::log("addon %s: rejected (kerosene_addon_info failed or gave no valid id)", mod.file.c_str());
+        util::log("addon %s: rejected (metadata query failed or gave no valid id)", mod.file.c_str());
         return false;
     }
     if (info.abi_major != KEROSENE_ADDON_ABI_MAJOR || info.abi_minor > KEROSENE_ADDON_ABI_MINOR) {
-        util::log("addon %s: rejected (built for addon API %u.%u, this Kerosene has %u.%u)", info.id, info.abi_major, info.abi_minor,
+        util::log("addon %s: rejected (built for addon API %u.%u, Mango Menu has %u.%u)", info.id, info.abi_major, info.abi_minor,
                   KEROSENE_ADDON_ABI_MAJOR, KEROSENE_ADDON_ABI_MINOR);
         return false;
     }
@@ -1342,7 +1342,7 @@ void found(HMODULE m, const std::wstring& path) {
     mod.shutdown = reinterpret_cast<KeroseneAddonShutdownFn>(GetProcAddress(m, "kerosene_addon_shutdown"));
     mod.base = reinterpret_cast<uint64_t>(m);
     if (!mod.info) {
-        util::log("addon %s: exports kerosene_addon_init but not kerosene_addon_info, so it is ignored", mod.file.c_str());
+        util::log("addon %s: exports initialization but no metadata, so it is ignored", mod.file.c_str());
         return;
     }
     load(mod);

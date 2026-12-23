@@ -266,6 +266,62 @@ void releaseWeather() {
     g_gameHash = 0;
 }
 
+// Temporary storm for Playground. Do not write the weather selection back to
+// the user's settings, and don't undo a new selection made during the storm.
+void tornadoWeather(bool start) {
+    struct Prior {
+        bool running = false, rain = false, wind = false;
+        int type = -1, selectedWind = 0;
+        uint32_t weather = 0, module = 0;
+        float strength = 1.f;
+    };
+    static Prior prev;
+    if (start == prev.running) return;
+    if (start) {
+        const int thunder = indexOf("am_thunder_storm");
+        if (thunder < 0 || !game::nativeOk(kSetWeather) || !game::nativeOk(0x09D5557CAEFDE2C9ull) ||
+            !game::nativeOk(0xECE1B51627A201A3ull)) return;
+        prev.running = true;
+        prev.type = g_cur;
+        prev.selectedWind = g_wind;
+        prev.module = g_tcHash;
+        prev.strength = g_tcStrength;
+        const int selection = g_sel;
+        apply(thunder);
+        g_sel = selection;
+        prev.weather = g_hash;
+        if (game::nativeOk(0x23FB56602FF3D27Dull)) {
+            MISC::SET_WIND_SPEED(kWind[5]);
+            prev.wind = true;
+        }
+        // Never take a mission's timecycle slot. Thunderstorm still has its
+        // own precipitation if the slot belongs to a different script.
+        if (game::nativeOk(kTcTransition)) {
+            const int slot = GRAPHICS::GET_TIMECYCLE_MODIFIER_INDEX();
+            if (slot < 0 || (g_tcHash && slot == g_tcIndex)) {
+                tcSet(kRainMods[5], 1.f);
+                prev.rain = true;
+            }
+        }
+        return;
+    }
+    const auto old = prev;
+    prev = {};
+    if (old.wind && g_wind == old.selectedWind) MISC::SET_WIND_SPEED(kWind[g_wind]);
+    if (old.rain && g_tcHash == util::joaat(kRainMods[5])) {
+        const bool stillOurs = GRAPHICS::GET_TIMECYCLE_MODIFIER_INDEX() == g_tcIndex;
+        tcClear();
+        if (old.module && stillOurs) {
+            g_tcHash = old.module;
+            g_tcStrength = old.strength;
+            tcApply(0.5f);
+        }
+    }
+    if (g_cur < 0 || g_hash != old.weather) return;
+    if (old.type >= 0) apply(old.type);
+    else releaseWeather();
+}
+
 void snowOff() {
     g_snowSel = 0;
     if (!g_snow) return;

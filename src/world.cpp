@@ -1,4 +1,4 @@
-// Kerosene - World controls, Time & Weather, Mission.
+// Mango Menu - World controls, Time & Weather, Mission.
 #include "kerosene.h"
 #include <algorithm>
 
@@ -40,7 +40,7 @@ void saveTrafficSuppression(bool off) {
     util::Ini ini;
     ini.load(path);
     ini.set("traffic_none_session", off ? session : "");
-    ini.save(path, "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.save(path, "# Mango Menu runtime state (used to recover after a hot reload)\n");
 }
 
 void suppressTraffic(bool off) {
@@ -139,7 +139,7 @@ std::string census(const std::vector<Entity>& all) {
     for (int t = 0; t < 16; ++t)
         if (types[t]) s += util::fmt(" %d:%d", t, types[t]);
     if (other) s += util::fmt(" other:%d", other);
-    return s + util::fmt(", mission-entity flag %d, Kerosene's %d", mission, ours);
+    return s + util::fmt(", mission-entity flag %d, Mango Menu's %d", mission, ours);
 }
 
 // ---- Clear Area ----
@@ -253,9 +253,8 @@ void revealMap() {
         return util::notify("Press Reveal Map again to clear the fog from the whole map. It can't be undone");
     }
     g_revealAsked = -100;
-    g_revealing = true;
-    util::notify("Revealing the map...");
-    jobs::post("Revealing the map", [] {
+    // A full queue rejects the request. Let the player confirm again later.
+    g_revealing = jobs::post("Revealing the map", [] {
         const double started = util::now();
         int sent = 0, frames = 0;
         double sliceEnd = util::now() + kFrameBudget;
@@ -274,11 +273,17 @@ void revealMap() {
         util::notify("Map revealed: open the pause map");
         g_revealing = false;
     });
+    if (g_revealing) util::notify("Revealing the map...");
 }
 
 // ---- time & weather ----
 float g_speed = 1.0f;
 int g_speedPreset = 0;
+// Based on #336 (Holacarlely). Keep the player's normal speed separate.
+int g_menuSpeed = 0;
+constexpr float kMenuSpeeds[] = {1.f, .01f, .1f, .25f, .5f};
+const char* const kMenuSpeedNames[] = {"Off", "0.01x", "0.1x", "0.25x", "0.5x"};
+bool g_slowed = false;
 const float kSpeeds[] = {1.0f, 0.5f, 0.25f, 0.1f};
 const char* const kSpeedNames[] = {"1.0x (normal)", "0.5x", "0.25x", "0.1x"};
 int g_hour = 12, g_minute = 0;
@@ -292,6 +297,16 @@ void unfreezeAll() {
     for (Entity& e : g_frozen)
         if (game::exists(e)) ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
     g_frozen.clear();
+}
+
+// A frozen pedestrian or parked car can become the player's between sweeps.
+// Only undo a freeze we actually applied.
+void releaseControlled(const Entity& e) {
+    if (!e.valid()) return;
+    const auto it = std::find(g_frozen.begin(),g_frozen.end(),e);
+    if (it == g_frozen.end()) return;
+    if (game::exists(e)) ENTITY::FREEZE_ENTITY_POSITION(e,FALSE);
+    g_frozen.erase(it);
 }
 
 void stopRiot() {
@@ -315,7 +330,12 @@ void reset() {
     suppressTraffic(false);  // Turn Everything Off, Reset and Unload
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
-    if (std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); }
+    if (g_clockFrozen) { g_clockFrozen = false; CLOCK::PAUSE_CLOCK(FALSE, FALSE); }
+    g_speedPreset = 0;
+    g_menuSpeed = 0;
+    if (g_slowed || std::fabs(g_speed - 1.f) > 0.001f) MISC::SET_TIME_SCALE(1.0f);
+    g_slowed = false;
+    g_speed = 1.f;
     weather::reset();
 }
 
@@ -329,7 +349,7 @@ int buildWorld(int timeM) {
     ui::get(popM).rememberAs = "world";
     ui::get(clearM)
         .action("Clear Area",
-                "Removes the peds and vehicles around you, also the ones you spawned with Kerosene. Keeps you, your "
+                "Removes the peds and vehicles around you, also the ones you spawned with Mango Menu. Keeps you, your "
                 "bodyguards, anyone riding with you and your current and last vehicle. The notification says how many "
                 "went. New ones keep arriving: set the densities to None to keep it empty.",
                 [] { clearNow(); })
@@ -348,12 +368,12 @@ int buildWorld(int timeM) {
         .list("Traffic Density", &g_traffic, names(kDensityNames),
               "How many new cars the game creates (moving and parked), held every frame. Cars already there stay: use "
               "Clear Area. None goes further: no trains or boats, and every second the traffic within 100 m is removed "
-              "(never your cars or anything Kerosene spawned). Above Normal the game may cap it.")
+              "(never your cars or anything Mango Menu spawned). Above Normal the game may cap it.")
         .exp()
         .list("Pedestrian Density", &g_peds, names(kDensityNames),
               "How many new people the game creates (walking, ambient and scenario), held every frame. People already "
               "there stay: use Clear Area. None goes further: every second the people within 100 m are removed (never "
-              "people in cars, your bodyguards, story characters or anyone Kerosene spawned). Above Normal the game may cap it.")
+              "people in cars, your bodyguards, story characters or anyone Mango Menu spawned). Above Normal the game may cap it.")
         .exp()
         .toggle("Peds Flee From You", &g_flee, "Every ambient ped runs from you (held every frame).")
         .exp()
@@ -422,6 +442,8 @@ int buildTime() {
         .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
         .noSave();
     weather::addItems(id);
+    ui::get(id).list("Menu Slow Motion", &g_menuSpeed, names(kMenuSpeedNames),
+        "Slow the game while Mango Menu is open. Close it to resume your previous speed.");
     // Keep daylight, night, sunshine, rain, storms and restore on the first screen.
     auto& rows = ui::get(id).items;
     std::rotate(rows.begin(), rows.begin() + 2, rows.end());
@@ -456,11 +478,11 @@ int buildMission() {
 
 void tick(double now) {
     Ped me = game::me();
+    const bool hold = ui::isOpen() && g_menuSpeed > 0 && g_menuSpeed < int(std::size(kMenuSpeeds));
+    const float scale = !me.valid() ? 1.f : hold ? kMenuSpeeds[g_menuSpeed] : g_speed;
+    if (std::fabs(scale - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(scale); g_slowed = true; }
+    else if (g_slowed) { MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
     if (!me.valid()) return;
-    // Every frame. SET_TIME_SCALE is held while slowed (as ViceMenu does) and set back to 1.0 once.
-    static bool s_slowed = false;
-    if (std::fabs(g_speed - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(g_speed); s_slowed = true; }
-    else if (s_slowed) { MISC::SET_TIME_SCALE(1.0f); s_slowed = false; }
 
     if (g_traffic != 4) {
         VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_traffic]);
@@ -495,25 +517,33 @@ void tick(double now) {
 
     weather::tick(now);
 
+    if (g_freeze && !g_frozen.empty()) {
+        releaseControlled(me);
+        releaseControlled(game::vehicle());
+    }
     // Freeze traffic & peds: once a second, freeze whatever is new around you.
     if (g_freeze && now >= g_nextFreeze) {
         g_nextFreeze = now + 1.0;
         auto add = [](const Entity& e) {
             for (const Entity& f : g_frozen) if (f == e) return;
+            if (game::nativeOk(0xA848BFF0F7C2B682ull) && ENTITY::_IS_ENTITY_FROZEN(e)) return;
             ENTITY::FREEZE_ENTITY_POSITION(e, TRUE);
             g_frozen.push_back(e);
         };
         const Area a = gather(80.f, 96, 8);
         const Vehicle mine = game::vehicle();
-        for (const Ped& p : a.peds)
-            if (!yours(p, mine) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) add(p);
+        for (const Ped& p : a.peds) {
+            if (yours(p, mine)) releaseControlled(p);
+            else if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) add(p);
+        }
         for (const Vehicle& v : a.vehs) {
             bool carriesYours = false;
             for (int seat = -1; seat < 3 && !carriesYours; ++seat) {
                 const Ped occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
                 carriesYours = occ.valid() && game::exists(occ) && yours(occ, mine);
             }
-            if (!carriesYours) add(v);
+            if (v == mine || carriesYours) releaseControlled(v);
+            else add(v);
         }
         g_frozen.erase(std::remove_if(g_frozen.begin(), g_frozen.end(), [](const Entity& e) { return !game::exists(e); }), g_frozen.end());
     }
