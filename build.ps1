@@ -32,6 +32,7 @@ try {
         & .\scripts\compile.cmd
     } finally { $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags }
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
+    & .\scripts\test-language.ps1
     & .\scripts\test-ports.ps1
 
     Copy-Item -LiteralPath 'out\bin\ViceHook.dll','out\bin\MangoMenu.asi' -Destination 'out\package\mods'
@@ -44,7 +45,7 @@ try {
     Copy-Item -LiteralPath 'tools\preview-materials\THIRD_PARTY_NOTICES.md' -Destination 'out\package\licenses\Preview-Notices.md'
     Copy-Item -LiteralPath 'LICENSE','INSTALL.md','NOTICE.md' -Destination 'out\package'
     & .\scripts\verify.ps1
-    $archive = Join-Path $PSScriptRoot 'out\MangoMenu-1.1.0-beta.26-win64.zip'
+    $archive = Join-Path $PSScriptRoot 'out\MangoMenu-1.1.0-beta.27-win64.zip'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'out\package').Path, $archive)
     $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()

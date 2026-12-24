@@ -25,7 +25,7 @@ bool openContact(std::wstring_view url) {
 }
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.27"};
+    return {Status::Newer, "v1.1.0-beta.28"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -2111,11 +2111,73 @@ static void checkStartup(){
     puts("PASS lower-left startup at story shot or above radar in gameplay, fades, stable player, running clock, focus, sound, clean mode and expiry");
 }
 
+// Exercise the real key handling, settings writer and rendered strings, not just the INI keys.
+static void checkMenuLanguage(bool cold) {
+    const auto code = [](const char* locale) {
+        assert(i18n::language() == locale && ui::settings.language == locale);
+        util::Ini file;
+        assert(file.load(util::dataDir()+L"settings.ini") && file.get("language")==locale);
+    };
+    tap(ui::hotkey(ui::Hotkey::Menu));
+    assert(ui::isOpen() && ui::currentMenu()==0);
+    const int page=mangoTarget(0,"Settings");
+    const int player=mangoTarget(0,"Player");
+    assert(page>0 && player>0);
+    auto selectLanguage=[&] {
+        ui::push(page);
+        for (size_t i=0; i<ui::get(page).items.size() && ui::focused()->key!="Language"; ++i) tap(VK_DOWN);
+        assert(ui::focused()->key=="Language" && !ui::focused()->remember);
+    };
+    if (!cold) {
+        selectLanguage();
+        assert(i18n::language()=="en-US");
+        tap(VK_RIGHT);
+        assert(i18n::language()=="zh-CN");
+        tap(VK_RIGHT);
+        code("fr-FR");
+        assert(ui::focused()->key=="Language");
+        capture(L"Mango-FR-Settings");
+        assert(testCopy(L"Langue") && testCopy(L"Français") && testCopy(L"Apparence"));
+        assert(testCopy(L"PARAMÈTRES") && !testCopy(L"Restart to apply") && !testCopy(L"Kerosene"));
+        assert(testCopy(L"Manette") && testCopy(L"Mises à jour") && testCopy(L"Fermer"));
+        ui::pop();
+    } else code("fr-FR");
+    if (!cold) checkConflictUi(page,true);
+    capture(L"Mango-FR-Home");
+    assert(testCopy(L"Joueur") && testCopy(L"Véhicules") && testCopy(L"Armes") && testCopy(L"Paramètres"));
+    assert(testCopy(L"Accès rapide") && !testCopy(L"Settings") && testInBounds());
+    ui::push(player);
+    capture(L"Mango-FR-Player");
+    assert(testCopy(L"Voler") && testCopy(L"Munitions infinies") && testCopy(L"Endurance infinie"));
+    ui::pop();
+    ui::push(mangoTarget(0,"Vehicles"));
+    capture(L"Mango-FR-Vehicles");
+    assert(testCopy(L"Réparation instantanée") && testCopy(L"Performances maximales"));
+    ui::pop();
+    if (cold) {
+        selectLanguage();
+        tap(VK_LEFT); tap(VK_LEFT);
+        code("en-US");
+        capture(L"Mango-EN-Settings");
+        assert(testCopy(L"Language") && testCopy(L"Appearance") && !testCopy(L"Apparence"));
+        ui::pop();
+        capture(L"Mango-EN-Home");
+        assert(testCopy(L"Player") && testCopy(L"Vehicles") && testCopy(L"Settings"));
+        assert(!i18n::setLanguage("invalid") && i18n::language()=="en-US");
+        checkConflictUi(page,false);
+    }
+    puts("PASS live language, translated redraw, stable row keys, persistence and menu brand");
+}
+
 int main(){
     setbuf(stdout,nullptr); CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     g_module=GetModuleHandleW(nullptr);
     checkInstanceCoexistence();
     settingsm::load(); models::load(); buildMenus();
+    if (const char* localeTest=std::getenv("MANGO_TEST_MENU_LANGUAGE")) {
+        checkMenuLanguage(std::string(localeTest)=="cold");
+        return 0;
+    }
     checkHotkeyResolution();
     checkStartup();
     printf("layer %s\n",ui::layerName());
@@ -2374,7 +2436,7 @@ int main(){
     assert(updates::hasAlert() && home.items.size()==10);
     assert(testToasts()==0); // Keep the new version in F11 without a startup popup.
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.27" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.28" && home.items[1].key=="Player");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -2383,7 +2445,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.27");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.28");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);

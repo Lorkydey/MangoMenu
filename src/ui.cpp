@@ -384,8 +384,10 @@ static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
     Item& it = m.items.back();
     it.type = t;
     it.key = label;
-    it.label = i18n::tr(label);
-    it.desc = i18n::tr(desc);
+    // Resolve only the visible rows at draw time. Stored keys, bindings and favorites
+    // must not change when moving between languages, including copied shortcuts.
+    it.label = std::move(label);
+    it.desc = std::move(desc);
     return it;
 }
 Menu& Menu::action(std::string l, std::string d, std::function<void()> fn) {
@@ -661,6 +663,7 @@ void refreshHome() {
     if (currentMenu() == 0) g_snap = true;
 }
 void open() {
+    instance::checkMenuConflict();
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
@@ -747,12 +750,12 @@ const KeyName kKeyNames[] = {
 };
 const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode", "Ghost Observer", "Noclip", "First Person",
                                      "Teleport to Waypoint", "Undo Last Teleport", "Auto Drive to Waypoint", "Vehicle Jump",
-                                     "Restore Original Character", "Reload Plugins"};
+                                     "Restore Original Character", "Reload Plugins", "Favorites Wheel"};
 const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key", "waypoint_key",
                                   "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key",
-                                  "reload_plugins_key"};  // the last one isn't written: ViceHook keeps its key (ViceHook.ini)
-const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0};
-const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0};
+                                  "reload_plugins_key", "favorites_wheel_key"};  // ViceHook owns reload_plugins_key
+const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0, 0};
 // larp and its forks (0.10.2, PR #49 by Marek-Codex; issues #43 and #39). larp uses F6 (lets the mouse go, in its
 // mouse-and-keyboard mode), F7 (its first-person view, since 4.3), F9 (its performance panel) and F10 (its settings
 // menu); GIMZZY's build F2 (lets the mouse go). Read in larp-amd's source, 2026-12-06 (crates/larp-hle/src/modules/
@@ -761,21 +764,21 @@ const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0
 // forks (LarpCity, MiniXS, Vodka, bandaid) have them too: Kerosene's menu on F5 flipped force on-foot with every
 // opening, so W and S stopped driving after an odd number (#43, #39). So under larp the menu is F4, clean recording F3,
 // Ghost Observer F1, and F5 and F8 are larp's. Applies to larp, GIMZZY's build, larp-amd, LarpCity and bandaid.
-const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0};
+const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0, 0};
 // Nerr (larp one folder down, runtime\bin\larp.exe beside "Nerr Launcher.exe") keeps F1 to F4 (settings, FPS advisor,
 // performance and pipeline panels), F7 (Menyoo) and F9 (the mouse) itself, so larp's F4 / F3 / F1 can't be its keys:
 // the menu stays on F5 there (tested on Nerr 4.0 r5 in 0.10.1; its larp has no force on-foot key: no such text in its
 // larp.exe, 2026-12-10), clean recording F8, Ghost Observer Home.
-const int kAutoNerr[] = {VK_F5, VK_F8, VK_HOME, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0};
+const int kAutoNerr[] = {VK_F5, VK_F8, VK_HOME, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0, 0};
 // MiniXS (Androtim/MiniXS, read 2026-12-10: crates/larp-hle/src/modules/gameinput.rs, gameinput/mouse.rs) uses F1 and
 // F10 (its menu), F3 (its performance panel), F5 (force on-foot), F6 (mouse capture), F7 (first person), F8 (vehicle
 // camera auto-center) and F12 (screenshots); F9 it leaves to PresentMon.
-const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0, 0};
+const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0, 0, 0};
 // Vodka (skuza's fork of larp) uses F5 (force on-foot), F6 (cursor lock), F7 (first person), F8 (vehicle camera
 // auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
 // Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
 // Its default bindings.ini has no F1-F4, F11 or F12.
-const int kAutoVodka[] = {VK_F4, VK_F3, VK_F2, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0};
+const int kAutoVodka[] = {VK_F4, VK_F3, VK_F2, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
 // Character (0.11.0, issue #41) have no automatic key (0 above) on any layer: a stray press would move you, take the
@@ -1768,7 +1771,7 @@ void draw(const std::string& s, float x, float cy, float capH, Set set, float op
 namespace {
 bool gateExperimental(const Item& it) {
     if (it.badge == Badge::NA) {
-        util::notify("%s: not available in this game build", it.label.c_str());
+        util::notify("%s: not available in this game build", i18n::tr(it.label).c_str());
         return false;
     }
     if (it.badge == Badge::Exp && !settings.experimental) {
@@ -1985,7 +1988,7 @@ bool runRow(int menu, int index) {
     if (index < 0 || index >= int(items.size())) return false;
     Item& it = items[size_t(index)];
     if (!runnable(it)) return false;
-    const std::string label = it.label, key = it.key;
+    const std::string label = i18n::tr(it.label), key = it.key;
     const size_t navBefore = g_nav.size();
     // The value after a change, read from the row as it is then (a change can rebuild its page).
     auto valueNow = [&]() -> std::string {
@@ -2066,7 +2069,7 @@ std::string valueText(const Item& it) {
     case Type::Int: return util::fmt(it.fmt ? it.fmt : "%d", *it.i);
     case Type::Float: return util::fmt(it.fmt ? it.fmt : "%.2f", *it.f);
     case Type::List: return it.opts.empty() ? "-" : i18n::tr(it.opts[size_t(*it.i) % it.opts.size()]);
-    default: return it.value ? it.value() : std::string();
+    default: return it.value ? i18n::tr(it.value()) : std::string();
     }
 }
 float fraction(const Item& it) {
@@ -2129,7 +2132,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     case Type::Link: {
         text(">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
         end = right - PX(18);
-        std::string v = it.value ? it.value() : std::string();
+        std::string v = valueText(it);
         if (!v.empty()) {
             text(v, end, cy, th::TextSmall, th::TextMuted, 2);
             end -= estW(v, th::TextSmall) + PX(8);
@@ -2138,7 +2141,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     }
     case Type::Action:
     case Type::Info: {
-        std::string v = it.value ? it.value() : std::string();
+        std::string v = valueText(it);
         if (!v.empty()) {
             v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
             text(v, right, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
@@ -2171,7 +2174,7 @@ std::string breadcrumb(float maxW) {
 }
 
 void footerCell(const char* t, float x, float w, float cy, bool active) {
-    text(t, x + w * 0.5f, cy, th::TextFooter, active ? th::TextDim : WithA(th::TextMuted, 0x70), 1);
+    text(fit(i18n::tr(t), w - PX(6), th::TextFooter), x + w * 0.5f, cy, th::TextFooter, active ? th::TextDim : WithA(th::TextMuted, 0x70), 1);
 }
 
 // ---- Christmas (Limited) -------------------------------------------------------------------
@@ -2466,12 +2469,12 @@ void drawMenu(double frameTime) {
         rect(x, y + PY(8), PX(3), th::TitleH - PY(16), acc2);
     }
     float tcy = y + th::TitleH * 0.5f;
-    int tt = g_look.pageTitles ? titleTex(m) : -1;
+    int tt = g_look.pageTitles && i18n::language()=="en-US" ? titleTex(m) : -1;
     if (tt >= 0) {
         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
         menuImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
-        std::string title = g_nav.size() == 1 ? std::string("Story Mode") : i18n::heading(m.title);
+        std::string title = g_nav.size() == 1 ? i18n::tr("Story Mode") : i18n::heading(m.title);
         if (pd::ready() && !hasNonAscii(title)) {
             float cap = th::TitleH * 0.50f;
             const float tw = pd::width(title, cap), room = w * 0.68f;
@@ -2487,6 +2490,21 @@ void drawMenu(double frameTime) {
     else if (!hasCredit || f.sel<n-1)
         text(util::fmt("%d / %d",n>0?f.sel+1-int(hasAlert):0,pages),x+w-th::PadX,tcy,th::TextSmall,th::TextDim,2);
     y += th::TitleH;
+
+    if (box.warningH > 0.f) {
+        const float h = box.warningH;
+        rect(x,y,w,h,0x331D14FA);
+        rect(x,y,PX(3),h,0xFFAE38FF);
+        const auto line = [&](const char* source, float offset, uint32_t color) {
+            const auto label = i18n::tr(source);
+            const float room = w - 2.f*th::PadX;
+            const float size = th::TextSmall * std::min(1.f, room / std::max(.001f,estW(label,th::TextSmall)));
+            text(label, x+th::PadX, y+h*offset, size, color, 0);
+        };
+        line(instance::conflictTitle, .30f, 0xFFBF57FF);
+        line("Disable one menu and restart the game.", .70f, 0xFFF3EBFF);
+        y += h;
+    }
 
     if (g_nav.size()==1 || m.image=="player") {
         const float h=th::CrumbH*1.72f;
@@ -2522,6 +2540,7 @@ void drawMenu(double frameTime) {
         for (int i = 0; i < vis; ++i) {
             int idx = f.top + i;
             const Item& it = m.items[size_t(idx)];
+            const auto rowLabel = i18n::tr(it.label);
             bool sel = idx == f.sel;
             float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
             if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
@@ -2533,13 +2552,13 @@ void drawMenu(double frameTime) {
                 const auto tag=fit(it.value(),(right-nameX)*.36f,th::TextSmall);
                 badge(tag.c_str(),right,cy,acc,sel?th::TextSel:acc);
                 const float space=right-nameX-estW(tag,th::TextSmall)-PX(22);
-                const float font=estW(it.label,th::TextRow)>space ? th::TextSmall : th::TextRow;
-                text(fit(it.label,space,font),nameX,cy,font,sel?th::TextSel:acc,0);
+                const float font=estW(rowLabel,th::TextRow)>space ? th::TextSmall : th::TextRow;
+                text(fit(rowLabel,space,font),nameX,cy,font,sel?th::TextSel:acc,0);
                 continue;
             }
             if (hasCredit && idx==n-1) {
                 const float left=x+th::PadX+th::TextRow*1.88f/winAspect()+(sel?PX(4):0.f);
-                text(fit(it.label,right-left-PX(18),th::TextSmall),left,cy,th::TextSmall,sel?th::TextSel:th::TextMuted,0);
+                text(fit(rowLabel,right-left-PX(18),th::TextSmall),left,cy,th::TextSmall,sel?th::TextSel:th::TextMuted,0);
                 text(">",right,cy,th::TextSmall,sel?acc:th::TextMuted,2);
                 continue;
             }
@@ -2559,7 +2578,7 @@ void drawMenu(double frameTime) {
             static const std::string s_new = "NEW";
             const std::string newTxt = pill ? i18n::tr(s_new) : std::string();
             const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(10) + PX(6) : dot ? PX(11) : 0.f;
-            const std::string shown = fit(it.label, end - lx - tagW, th::TextRow);
+            const std::string shown = fit(rowLabel, end - lx - tagW, th::TextRow);
             text(shown, lx, cy, th::TextRow, col, 0);
             const float after = lx + estW(shown, th::TextRow) + PX(6);
             if (pill) badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);  // white on the selection
@@ -2580,24 +2599,24 @@ void drawMenu(double frameTime) {
     // 5. Description
     const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
     if (settings.previews && cur && !g_text.active && !draft.active && !vshop::inspecting()) mangoPreview(*cur,x,menuTop,w);
-    std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
+    std::string desc = cur ? i18n::tr(cur->desc) : i18n::tr("Nothing here yet.");
     // Compact hints for browsing. Keep the detailed help available in Settings.
     if (!settings.fullHelp && cur) {
         if (!cur->storeRow && !cur->mangoImage.empty() && cur->mangoImage.rfind("groups/",0)!=0) {
             desc = cur->mangoImage.rfind("cars/",0)==0 ?
-                "Enter to spawn. Use arrows to browse." :
-                "Enter to equip. Right to modify.";
+                i18n::tr("Enter to spawn. Use arrows to browse.") :
+                i18n::tr("Enter to equip. Right to modify.");
         } else if (cur->key=="Noclip") {
-            desc=keyName(hotkey(Hotkey::Noclip))+" Fly   •   Space up   •   Ctrl down   •   Shift boost";
+            desc=util::fmt("%s Fly   •   Space up   •   Ctrl down   •   Shift boost",keyName(hotkey(Hotkey::Noclip)).c_str());
         } else if (desc.size()>65) {
             const size_t end=desc.find(". ");
             if (end!=std::string::npos && end>=6) desc.resize(end+1);
         }
     }
-    if (cur && cur->badge==Badge::Exp && !settings.experimental) desc="Locked. Enable Experimental Options.";
-    if (cur && cur->badge==Badge::NA && !settings.fullHelp) desc="Unavailable right now.";
+    if (cur && cur->badge==Badge::Exp && !settings.experimental) desc=i18n::tr("Locked. Enable Experimental Options.");
+    if (cur && cur->badge==Badge::NA && !settings.fullHelp) desc=i18n::tr("Unavailable right now.");
     if (jobs::busy()) desc=i18n::tr(jobs::current())+"...";
-    if (desc.empty() && cur) desc=cur->label;
+    if (desc.empty() && cur) desc=i18n::tr(cur->label);
     if (draft.active) desc = util::fmt("Scale %d%%   /   PgUp  PgDn     •     Tab  Snap     •     Home  Reset", draft.zoom);
     if (draft.active && g_usingPad) desc = util::fmt("Scale %d%%   %s / %s     •     %s  Snap     •     %s  Reset",
         draft.zoom,padButtonName(kPadLT).c_str(),padButtonName(kPadRT).c_str(),
@@ -2650,8 +2669,8 @@ void drawMenu(double frameTime) {
         adj = adj || cars;
         bool page = !cars && !adj && !alternate && n > visibleLimit();
         const auto carLabel=[&](bool pad)->std::string{
-            if(carRow(*cur))return (pad?padButtonName(0x4000)+"   ":"Space   ")+i18n::tr(rightHint);
-            return std::string(pad?"D-Pad L/R   ":"← →   ")+(cur->partSlot || cur->focusSlot?"Preview":"Browse");
+            if(carRow(*cur))return (pad?padButtonName(0x4000)+"   ":i18n::tr("Space")+"   ")+i18n::tr(rightHint);
+            return std::string(pad?"D-Pad L/R   ":"← →   ")+i18n::tr(cur->partSlot || cur->focusSlot?"Preview":"Browse");
         };
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
@@ -2660,16 +2679,16 @@ void drawMenu(double frameTime) {
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (draft.active) {
             footerCell("↑ ↓ ← →   Move",x,w*.5f,r1,true);
-            footerCell((g_usingPad ? padButtonName(0x0100)+"   Fine" : "Shift   Fine").c_str(),x+w*.5f,w*.5f,r1,true);
-            footerCell((g_usingPad ? padButtonName(0x1000)+"   Save" : "Enter   Save").c_str(),x,w*.5f,r2,true);
-            footerCell((g_usingPad ? padButtonName(0x2000)+"   Cancel" : "Backspace   Cancel").c_str(),x+w*.5f,w*.5f,r2,true);
+            footerCell((g_usingPad ? padButtonName(0x0100)+"   "+i18n::tr("Fine") : "Shift   Fine").c_str(),x+w*.5f,w*.5f,r1,true);
+            footerCell((g_usingPad ? padButtonName(0x1000)+"   "+i18n::tr("Save") : "Enter   Save").c_str(),x,w*.5f,r2,true);
+            footerCell((g_usingPad ? padButtonName(0x2000)+"   "+i18n::tr("Cancel") : "Backspace   Cancel").c_str(),x+w*.5f,w*.5f,r2,true);
         } else if (!g_usingPad) {
             footerCell(cars && alternate?"← →   Browse":"↑ ↓   Browse", x, w * 0.5f, r1, true);
-            footerCell((cars ? carLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : std::string(page ? "← →   Page" : "← →   Adjust")).c_str(),
+            footerCell((cars ? carLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "← →   Page" : "← →   Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(g_pick ? "Enter   Bind" : creditLink ? "Enter   Open" : "Enter   Select", x, w / 3.f, r2, !creditPage || creditLink);
             footerCell("⌫   Back", x + w / 3.f, w / 3.f, r2, true);
-            footerCell((keyName(hotkey(Hotkey::Menu)) + "   Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            footerCell((keyName(hotkey(Hotkey::Menu)) + "   " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
             footerCell("L-stick / D-pad", x, w * 0.5f, r1, true);
             footerCell((cars ? carLabel(true) : alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
@@ -2854,6 +2873,44 @@ void Startup::present(double now,bool visible){
     submit(fruitTexture(),"",since,!openingShot);
 }
 
+// Draw from the first visible frame, independently of the story intro and F11.
+// Count visible time only, so loading stalls and Alt-Tab cannot consume the alert.
+static void drawConflictNotice(float dt) {
+    constexpr float duration = 7.f;
+    static float elapsed = 0.f;
+    if (!instance::menuConflict()) { elapsed = 0.f; return; }
+    if (elapsed >= duration || settings.cleanMode || !padReachesMenu()) return;
+
+    const auto title = i18n::tr(instance::conflictTitle);
+    const auto help = i18n::tr("Disable one menu and restart the game.");
+    const float aspect = winAspect();
+    const float scale = std::min(1.f, aspect * 1.6f);
+    const float u = scale / aspect;
+    const float w = .492f * u, h = .078f * scale;
+    const float x = .5f - w * .5f, y = .036f;
+    const float left = x + .077f * u, room = w - .095f * u;
+    const float alpha = std::min(1.f, (duration - elapsed) / .4f);
+    const float savedAlpha = g_alpha;
+    g_alpha = alpha;
+    rect(x, y + .003f*scale, w, h, 0x07040B7A);
+    rect(x, y, w, h, 0x1C1220F8);
+    rect(x, y, .004f*u, h, 0xFFB338FF);
+    const int icon = fruitTexture();
+    if (icon >= 0)
+        menuImage(icon, x+.016f*u, y+.014f*scale, .050f*u, .050f*scale, alpha);
+    else
+        text("!", x+.040f*u, y+.5f*h, .034f*scale, 0xFFB338FF, 1);
+    auto line = [&](const std::string& value, float offset, float size, uint32_t color) {
+        const float font = size * scale;
+        text(value, left, y + h*offset, font * std::min(1.f, room / std::max(.001f,estW(value,font))), color, 0);
+    };
+    line(title, .34f, .020f, 0xFFC35CFF);
+    line(help, .68f, .0165f, 0xFFF7F1FF);
+    rect(x, y+h, w*(1.f-elapsed/duration), .002f*scale, 0xFFB338FF);
+    g_alpha = savedAlpha;
+    elapsed += std::clamp(dt, 0.f, .1f);
+}
+
 void releaseArmory(){benchPointer.end();bench={};}
 void tick(double now, float dt) {
     displayCaptureTick(now);
@@ -2910,6 +2967,7 @@ void tick(double now, float dt) {
     }
     game::focusVehicle(focus,now);
     if (g_fade > 0.001f) drawMenu(now);
+    drawConflictNotice(dt);
 }
 
 }  // namespace ui

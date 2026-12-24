@@ -151,7 +151,7 @@ void mangoPreview(const Item& it, float x, float y, float width) {
         if(pic.id<0)return;
     }
     const bool baseOnly=it.galleryBase || (car && custom && it.studioDemo && it.studioFlags);
-    auto title=it.studioTitle.empty()?it.label:it.studioTitle;
+    auto title=i18n::tr(it.studioTitle.empty()?it.label:it.studioTitle);
     const float screen = 1.f/menuScale;
     const float gap = PX(12.f);
     const float side = std::max(x,screen-x-width) - gap - .009f;

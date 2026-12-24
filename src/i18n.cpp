@@ -21,6 +21,13 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <mutex>
+#include <shared_mutex>
+#include <sstream>
+
+#ifdef _WIN32
+extern HMODULE g_module;
+#endif
 
 namespace i18n {
 namespace {
@@ -40,6 +47,7 @@ constexpr Language kLanguages[] = {
     {"ru-RU", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"},  // Русский
     {"tr-TR", "T\xC3\xBCrk\xC3\xA7" "e"},                                   // Türkçe
 };
+std::shared_mutex g_lock;
 std::string g_language = "en-US";
 std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
 
@@ -58,24 +66,43 @@ std::string textKey(std::string_view source) {
     return b;
 }
 
-std::map<std::string, std::string> readLocale(const std::string& file) {
-    std::map<std::string, std::string> out;
-    const std::vector<std::string> lines = util::readLines(util::dataDir() + L"locales\\" + util::toWide(file));
-    for (const std::string& raw : lines) {
-        std::string line = raw;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        const std::string trimmed = util::trim(line);
-        if (trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';' || trimmed[0] == '[') continue;
-        const size_t eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        const std::string key = util::trim(line.substr(0, eq));
-        if (key.empty()) continue;
-        out[key] = line.substr(eq + 1);  // Preserve intentional leading spaces in format strings.
+using Entries = std::map<std::string, std::string>;
+void readLine(Entries& out, std::string line) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const auto trimmed = util::trim(line);
+    if (trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';' || trimmed[0] == '[') return;
+    const auto eq = line.find('=');
+    if (eq == std::string::npos) return;
+    const auto key = util::trim(line.substr(0, eq));
+    if (key.empty() || line.size() == eq + 1) return;
+    out[key] = line.substr(eq + 1);
+}
+
+// A partial update may have kept an older locale folder, or copied just the ASI.
+// Retain custom language packs. Fill their missing keys from this build.
+Entries readLocale(const std::string& file) {
+    Entries out;
+#ifdef _WIN32
+    const int id = file == "fr-FR.ini" ? 201 : file == "en-US.ini" ? 202 : 0;
+    if (id && g_module) {
+        HRSRC res = FindResourceW(g_module, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
+        if (res) {
+            HGLOBAL loaded = LoadResource(g_module, res);
+            const auto* data = loaded ? static_cast<const char*>(LockResource(loaded)) : nullptr;
+            if (data) {
+                std::istringstream input(std::string(data, SizeofResource(g_module, res)));
+                for (std::string line; std::getline(input, line);) readLine(out, std::move(line));
+            }
+        }
     }
+#endif
+    for (auto& line : util::readLines(util::dataDir() + L"locales\\" + util::toWide(file)))
+        readLine(out, std::move(line));
     return out;
 }
 
 std::string lookup(const std::string& key, std::string_view fallback) {
+    std::shared_lock guard(g_lock);
     auto it = g_active.find(key);
     return it == g_active.end() ? std::string(fallback) : it->second;
 }
@@ -126,7 +153,8 @@ bool hasPercentN(const std::string& s) {
 
 bool setLanguage(const std::string& requested) {
     const std::string selected = languageCode(languageIndex(requested));
-    g_active.clear();
+    if (!requested.empty() && selected != requested) return false;
+    Entries next;
     if (selected != "en-US") {
         const std::map<std::string, std::string> english = readLocale("en-US.ini");
         int dropped = 0;
@@ -141,12 +169,18 @@ bool setLanguage(const std::string& requested) {
                     continue;
                 }
             }
-            g_active[p.first] = p.second;
+            next[p.first] = p.second;
         }
-        util::log("i18n: %s loaded, %zu entries (%d dropped for a format mismatch)", selected.c_str(), g_active.size(), dropped);
+        if (next.empty()) {
+            util::log("i18n: %s unavailable, keeping current language", selected.c_str());
+            return false;
+        }
+        util::log("i18n: %s loaded, %zu entries (%d dropped for a format mismatch)", selected.c_str(), next.size(), dropped);
     }
+    std::unique_lock guard(g_lock);
     g_language = selected;
-    return selected == requested || requested.empty();
+    g_active.swap(next);
+    return true;
 }
 
 bool load() {
@@ -155,7 +189,7 @@ bool load() {
     return setLanguage(settings.get("language", "en-US"));
 }
 
-const std::string& language() { return g_language; }
+std::string language() { std::shared_lock guard(g_lock); return g_language; }
 
 std::vector<std::string> languages() {
     std::vector<std::string> names;
@@ -175,16 +209,17 @@ const char* languageCode(int index) {
 
 // The "s" of an English plural ("%d piece%s"): other languages get "", and write the word in a form that suits any
 // count ("pièce(s)", "Teil(e)"), since their plurals aren't an added "s".
-const char* plural(long long n) { return g_language == "en-US" && n != 1 ? "s" : ""; }
+const char* plural(long long n) { std::shared_lock guard(g_lock); return g_language == "en-US" && n != 1 ? "s" : ""; }
 
 // A page title in capitals, the way the selected language writes them: Windows' linguistic casing for that locale
 // (French and German accents, Cyrillic, Turkish i -> \xC4\xB0), ASCII only for English and Chinese.
 std::string heading(std::string_view source) {
     std::string title = tr(source);
 #ifdef _WIN32
-    if (g_language != "en-US" && g_language != "zh-CN" && !title.empty()) {
+    const auto code = language();
+    if (code != "en-US" && code != "zh-CN" && !title.empty()) {
         const std::wstring wide = util::toWide(title);
-        const std::wstring locale = util::toWide(g_language);
+        const std::wstring locale = util::toWide(code);
         const DWORD how = LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING;
         const int n = LCMapStringEx(locale.c_str(), how, wide.data(), int(wide.size()), nullptr, 0, nullptr, nullptr, 0);
         if (n > 0) {

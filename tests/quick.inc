@@ -5,6 +5,37 @@ static ui::Item& named(int id,const char* key){
  for(auto& row:rows)if(row.key==key)return row;
  printf("Missing %s on %s\n",key,ui::get(id).title.c_str());assert(false);return rows.at(0);
 }
+extern "C" __declspec(dllimport) bool testCopy(const wchar_t*);
+static void checkFavoritesWheel(bool& god){
+ using namespace padTest;
+ constexpr auto wheel=ui::Hotkey::FavoritesWheel;
+ const bool original=god;
+ assert(ui::padCombo(wheel)==0 && !ui::hotkey(wheel));
+ auto move=[&](WORD buttons,SHORT ry=0){
+  frame(buttons,0,0,0,ry);mx::tick(t);assert(!ui::isOpen());
+ };
+ // Issue #30: pressing either shoulder first, or both at once, must leave
+ // the game in control even with a favorite pinned and the stick deflected.
+ for(WORD first:{lb,rb,WORD(0)}){
+  move(first);move(lb|rb,31000);assert(!testCopy(L"Release to use"));
+  move(lb|rb,31000);move(lb);move();assert(god==original);
+ }
+ constexpr WORD pair=0x0040|rs;
+ ui::settings.pads[int(wheel)]=pair;
+ move(pair,31000);assert(testCopy(L"Release to use"));
+ move(pair|b);move(pair,31000);move();assert(god==original);
+ move(pair,31000);detach();mx::tick(t);assert(god==original);
+ move();move(pair,31000);move();move();assert(god!=original);
+ move(lb);move(lb|rb,31000);move();assert(god!=original);
+ ui::settings.pads[int(wheel)]=0;
+ detach();
+ auto press=[](int vk,bool release=false){
+  ui::onKeyboard(vk,1,0,FALSE,FALSE,release,release);step();mx::tick(t);
+ };
+ press(VK_MENU);press('X');press(VK_UP);assert(testCopy(L"Release to use"));
+ press(VK_UP,true);press('X',true);press(VK_MENU,true);assert(god==original);
+ puts("PASS mask controls, opt-in favorites wheel, cancel, disconnect and Alt+X");
+}
 static void checkMangoExpansion(){
  int home=0,quick=mangoTarget(home,"Quick Access"),vehicle=mangoTarget(home,"Vehicles"),worldPage=mangoTarget(home,"World");
  int shop=mangoTarget(vehicle,"Modify"),drive=mangoTarget(vehicle,"Driving"),creator=mangoTarget(worldPage,"Mango Creator");
@@ -48,6 +79,8 @@ static void checkMangoExpansion(){
   ui::onKeyboard(vk,1,0,FALSE,FALSE,TRUE,TRUE);ui::onKeyboard(VK_CONTROL,1,0,FALSE,FALSE,TRUE,TRUE);step();
  };
  assert(ui::focused()->b==&god);control('P');
+ ui::close();checkFavoritesWheel(god);
+ ui::open();assert(ui::currentMenu()==p);
  ui::pop();int pins=mangoTarget(quick,"Favorites");ui::push(pins);assert(ui::focused()&&ui::focused()->b==&god);control('P');
  assert(ui::get(pins).items.at(0).type==ui::Type::Info);
  control('F');assert(ui::currentMenu()==mangoTarget(quick,"Search All"));ui::pop();ui::pop();

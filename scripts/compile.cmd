@@ -15,7 +15,8 @@ link /nologo /DLL out\hook\*.obj out\hook\flight.res psapi.lib user32.lib gdi32.
 
 set "CXX=/nologo /O2 /MT /std:c++17 /EHsc /utf-8 /bigobj /W3 /D_CRT_SECURE_NO_WARNINGS /Ithird_party\menu-sdk /Isrc"
 cl %CXX% /MP4 /Foout\obj\ /c src\*.cpp || exit /b 1
-link /nologo /DLL out\obj\*.obj out\hook\ViceHook.lib user32.lib gdi32.lib /OUT:out\bin\MangoMenu.asi || exit /b 1
+rc /nologo /fo out\obj\menu_locales.res art\menu_locales.rc || exit /b 1
+link /nologo /DLL out\obj\*.obj out\obj\menu_locales.res out\hook\ViceHook.lib user32.lib gdi32.lib /OUT:out\bin\MangoMenu.asi || exit /b 1
 
 cl %CXX% /Foout\test\ /Feout\test\release-feed-test.exe tests\release_feed.cpp out\obj\release_feed.obj || exit /b 1
 out\test\release-feed-test.exe || exit /b 1
@@ -39,6 +40,6 @@ cl %CXX% /DaddStorageItem=offlineUnusedAddStorageItem /DslotOwners=offlineUnused
 pushd out\obj
 rem Simulate the release feed and the browser in menu tests.
 dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj vehmods.obj spawn.obj wallet.obj" >..\test\objects.txt
-link /nologo @..\test\objects.txt ..\test\menu.obj ..\test\vehmods.obj ..\test\spawn.obj ..\test\wallet.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
+link /nologo @..\test\objects.txt menu_locales.res ..\test\menu.obj ..\test\vehmods.obj ..\test\spawn.obj ..\test\wallet.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
 popd
 exit /b 0

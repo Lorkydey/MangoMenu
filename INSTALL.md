@@ -1,4 +1,4 @@
-# Mango Menu 1.1.0-beta.26
+# Mango Menu 1.1.0-beta.27
 
 Mango Menu for **offline story mode** on Windows x64. Requires your own GTA VI Xbox Series **1.0.2.1** and a runtime that can load ViceHook and ASI mods. Profile tests simulate launchers. They do not establish in-game compatibility with every release. This package has no native PS5 or Linux binary.
 
@@ -20,6 +20,14 @@ mods/
 ```
 
 4. Start your game normally with native mods enabled. Once you control your character, press **F11**, or **F4** on SHADDER. Throughout this guide, F11 refers to your menu key.
+
+## Mango Menu in French
+
+Use **F11 → Settings → Language → Français**. The labels change immediately. Mango remembers the selection in your profile. Switch back in **Paramètres → Langue**. French is also bundled in the ASI for partial upgrades.
+
+If a different menu appears, check the banner and **Settings → Updates → Installed**. Select the profile containing `MangoMenu.asi` and its `MangoMenu` folder. Disable the other trainer in that profile and restart. Keep your personal `settings.ini` and your saves.
+
+**En français** — Ouvre **F11 → Settings → Language**, puis choisis **Français** avec les flèches. Le changement est immédiat. Si tu vois une autre bannière que Mango, vérifie le dossier de mods actif et désactive l’autre menu dans ce profil avant de relancer. Sur SHADDER, utilise F4.
 
 ## Windows profiles
 
@@ -53,6 +61,13 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 27
+
+- **Controller** — L1 + R1 and LB + RB work for masks again. The Favorites Wheel is optional under **Settings → Hotkeys**. Alt+X still works.
+- **French** — Switch to Français in Settings and see the menu change immediately. The plugin also includes the translations for partial upgrades.
+- **Startup** — Mango warns you if it detects a conflicting menu in the same session.
+- **Tsunami** — Cross Map sends the crest inland. Flood Streets covers the full water grid on supported builds. The continuous 3D breaker still requires a compatible custom renderer.
 
 ## New in beta 26
 
@@ -146,7 +161,7 @@ Hold **RB** (PlayStation **R1**) and press **D-pad Left** to open or close Mango
 | Move & Resize, smaller / larger | LT / RT | L2 / R2 |
 | Move & Resize, snap / reset | X / Y | Square / Triangle |
 
-With the menu closed, hold both bumpers and use the right stick to pick a favorite. Release to use it or press **B** / **Circle** to cancel.
+**LB + RB / L1 + R1** stays free for masks. To use the Favorites Wheel on a controller, open **Settings → Hotkeys → Favorites Wheel** and assign two buttons. Pick a pair without **B / Circle** or the mask combo. Close Mango, hold your pair, aim with the right stick and release to use. Press **B / Circle** to cancel. On a keyboard, pin a row with **Ctrl+P** and hold **Alt+X** with the arrow keys to select.
 
 ## Car Hack
 
@@ -281,7 +296,8 @@ Use your own PNGs in `MangoMenu/gallery/cars/<model>.png` or `MangoMenu/gallery/
 Open **F11 → FUN → Playground** or use **RB + D-pad Left** with the default controller mapping. Start in free roam outdoors. The effects start off each session. **Stop All** ends the effects, including other FUN modes. It cannot undo collisions or story events.
 
 * **Tsunami** (FUN > Playground) raises the game's ocean. On foot, try **Go to Rooftop** or **Go to Coast** before starting. The sea retreats, then a single 70 m wave approaches from open water by default. Choose **Slow** for a longer approach. Change **Waves** (1-5), **Crest Height** (3-180 m), **Surge Speed**, **High Water** and **Sea State** before starting.
-  * **Flood Streets** is on by default. On 1.0.2.1, it uses 16 spare water cells to bring the ocean into a 2 km square that follows you. Beyond that area, inland terrain can stay dry. **Coverage** shows **Ocean only** when the table is unavailable. Avoid combining ocean mods.
+  * **Flood Streets** uses 16 spare water regions to cover the full 60 × 68 grid on 1.0.2.1. **Coverage** shows **Map + ocean** when active. Higher terrain can stay dry. If the grid is unavailable the mode falls back to **Ocean only**. Avoid combining ocean mods.
+  * **Cross Map** carries the moving crest inland from the starting shoreline to the far boundary. Each crossing can take several minutes. Turn it off before starting for a short beach break with the same map-wide high water.
   * Leave **Wave Front (Beta)** and **Flood Streets** on for the moving breaker. A continuous 3D crest requires a separate custom VODKA renderer with FSR and ambient estimation enabled and ray tracing off. The Windows ZIP includes the shader only. Hosts with this renderer accept the absolute path to `mods/MangoMenu/mango_breaker.hlsl` in `MANGO_BREAKER_SHADER` before launch. Look for **3D breaker** under **Water Renderer**. Other builds use the game's water and particle effects. The main flood rises behind the crest. Toggle **Breaking Foam**, **Vehicle Current** and **Flight Assist** during the event. In flight (F4 by default), you rise with the water. Hold descend to dive.
   * **Keep Flooded** pauses the high-water timer. **Restore Ocean** immediately releases the city cells, resets sea level and hands waves back to the weather. Use **Undo Last Teleport** to return from a viewing spot.
 * **Extreme Traffic** sets nearby occupied street traffic to your target speed immediately, including drivers waiting at red lights. The default is 500 km/h. Your vehicle, parked cars, mod spawns and cars already caught by the tornado are excluded.
@@ -304,7 +320,7 @@ Build your own timed run in **FUN → Challenges → Custom Challenge**. Pick an
 
 Open **FUN → Mango Community** or **Quick Access → Workshop**. **Refresh GitHub** requests the curated catalog. The last valid catalog and starter packs work offline. **Popular** sorts by the last recorded GitHub thumbs-up counts. Unranked entries appear last.
 
-Use **Share Preset** to make a local file, then open **Local Packs** to review it. To submit, choose **Submit Creation → Copy Pack → Open GitHub Draft** and paste the text. Review it before posting. No creations are sent automatically. See [the catalog guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.26/workshop/README.md).
+Use **Share Preset** to make a local file, then open **Local Packs** to review it. To submit, choose **Submit Creation → Copy Pack → Open GitHub Draft** and paste the text. Review it before posting. No creations are sent automatically. See [the catalog guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.27/workshop/README.md).
 
 ## Troubleshooting and removal
 
