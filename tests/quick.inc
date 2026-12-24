@@ -11,7 +11,7 @@ static void checkFavoritesWheel(bool& god){
  constexpr auto wheel=ui::Hotkey::FavoritesWheel;
  const bool original=god;
  assert(ui::padCombo(wheel)==0 && !ui::hotkey(wheel));
- auto move=[&](WORD buttons,SHORT ry=0){
+ auto move=[&](WORD buttons=0,SHORT ry=0){
   frame(buttons,0,0,0,ry);mx::tick(t);assert(!ui::isOpen());
  };
  // Issue #30: pressing either shoulder first, or both at once, must leave
