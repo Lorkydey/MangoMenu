@@ -222,8 +222,8 @@ void startAdd() {
         const ui::Item& it = m.items[size_t(index)];
         if (menu == g_menu || menu == g_editMenu) return util::notify("Key Bindings' own rows can't be bound");
         if (!ui::runnable(it) || it.key.empty())
-            return util::notify("%s can't be bound: it only shows something", it.label.c_str());
-        if (it.badge == ui::Badge::NA) return util::notify("%s: not available in this game build", it.label.c_str());
+            return util::notify("%s can't be bound: it only shows something", i18n::tr(it.label).c_str());
+        if (it.badge == ui::Badge::NA) return util::notify("%s: not available in this game build", i18n::tr(it.label).c_str());
         Binding b;
         b.page = ui::pageName(menu);
         b.title = m.title;

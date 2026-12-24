@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.26/MangoMenu-1.1.0-beta.26-win64.zip"><strong>Download beta 26 (ZIP)</strong></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.27/MangoMenu-1.1.0-beta.27-win64.zip"><strong>Download beta 27 (ZIP)</strong></a> ·
   <a href="INSTALL.md">Install</a> ·
   <a href="INSTALL.md#upgrading-from-an-earlier-beta">Upgrade</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -48,16 +48,14 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 </details>
 
 <details>
-<summary><strong>What’s new in beta 26</strong> · Playground, patrols and controller support</summary>
+<summary><strong>What’s new in beta 27</strong> · Controller fix, French and Tsunami</summary>
 
-- **FUN → Playground*- brings Tsunami, Extreme Traffic, Tornado and NPC Possession. Use **Restore Ocean*- to reset the flood or **Stop All*- to end active effects.
-- Go on patrol with **LSPDFR**. Pick a district, call in a partner and make traffic stops.
-- **Mango Community*- lets you browse packs and share builds. Create a timed run under **FUN → Challenges**.
-- Open the menu on Windows with **RB / R1 + D-pad Left**. Change the shortcut in **Settings → Hotkeys**.
-- Added 25 Windows launcher profiles, including one generic fallback. A profile handles paths and hotkeys. In-game support depends on the runtime.
-- Improved rapid fire, heavy weapon categories, the startup animation and garage recovery.
+- **Controller** — L1 + R1 and LB + RB work for masks again. The Favorites Wheel is optional under **Settings → Hotkeys**. Alt+X still works.
+- **French** — Switch to Français in Settings and see the menu change immediately. The plugin also includes the translations for partial upgrades.
+- **Startup** — Mango warns you if it detects a conflicting menu in the same session.
+- **Tsunami** — Cross Map sends the crest inland. Flood Streets covers the full water grid on supported builds. The continuous 3D breaker still requires a compatible custom renderer.
 
-[Playground and water rendering](INSTALL.md#playground) · [Beta 26 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.26) · [Full changelog](CHANGELOG.md)
+[Playground and water rendering](INSTALL.md#playground) · [Beta 27 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.27) · [Full changelog](CHANGELOG.md)
 
 </details>
 

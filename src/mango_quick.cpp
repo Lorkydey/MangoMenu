@@ -94,7 +94,7 @@ void fill(Menu& m,std::vector<Ref> entries,bool favorite){
   if(p<0){if(favorite)m.action(r.key,"Unavailable. Select to remove.",[r]{pin(r);});else m.info(r.key,"Unavailable.");}
   else{
    Item copy=get(p).items[i];if(p!=source)copy.quickOrigin=p;
-   if(favorite)copy.desc="Ctrl+P remove  /  Shift + Ctrl+P move to top. "+copy.desc;
+   if(favorite)copy.desc=i18n::tr("Ctrl+P remove  /  Shift + Ctrl+P move to top.")+" "+i18n::tr(copy.desc);
    m.items.push_back(std::move(copy));
   }
  }
@@ -109,8 +109,8 @@ void searchMenu(Menu& m){
   if(j!=0&&page.rebuild)continue;
   for(auto& row:page.items){
    if(!runnable(row)||row.socket||row.candidate||row.badge==Badge::NA||row.key.empty()||row.target==quick||
-      util::lower(row.label+" "+row.key).find(q)==std::string::npos||!seen.insert(pageName(j)+row.key).second)continue;
-   Item copy=row;copy.quickOrigin=j;copy.desc=page.title+" / "+row.desc;
+      util::lower(i18n::tr(row.label)+" "+row.label+" "+row.key).find(q)==std::string::npos||!seen.insert(pageName(j)+row.key).second)continue;
+   Item copy=row;copy.quickOrigin=j;copy.desc=i18n::tr(page.title)+" / "+i18n::tr(row.desc);
    m.items.push_back(std::move(copy));if(m.items.size()>=102)break;
   }
   if(m.items.size()>=102)break;
@@ -165,34 +165,44 @@ void buildProfiles(Menu& m){
  m.action("Undo Profile","Before the last profile switch.",[]{util::Ini f;if(f.load(util::dataDir()+L"profile_previous.ini"))util::notify("%d changes",remember::applyProfile(f));});
 }
 void wheel(){
- if(isOpen()||textInputActive()||hidden()||!game::me().valid()||spooner::active()){ring=false;chosen=-1;return;}
- util::Pad p{};
- const bool connected=ui::padReachesMenu() && util::padState(&p);
- const bool padHeld=connected&&(p.buttons&0x0300)==0x0300;
- static bool usingPad=false,cancelled=false;
- if(!ring){usingPad=false;cancelled=false;}
- if(padHeld)usingPad=true;
- if(usingPad && (!connected || (p.buttons & 0x2000)))cancelled=true;
- const bool held=((modsNow()&kModAlt)&&keyDown('X'))||padHeld;
- if(!held){
-  int k=chosen;chosen=-1;if(ring&&!cancelled&&k>=0&&size_t(k)<pins.size()){ring=false;use(pins[k]);}ring=false;return;
+ // Only the input that opened the wheel may steer it or confirm a selection.
+ static bool usingPad=false;
+ if(isOpen()||pins.empty()||textInputActive()||hidden()||!game::me().valid()||spooner::active()){
+  ring=false;chosen=-1;return;
  }
- if(padHeld)pads::keepCameraPad(true);  // Select a favorite without turning the gameplay camera.
- ring=true;
- if(cancelled){chosen=-1;return;}
- int x=int(keyDown(VK_RIGHT))-int(keyDown(VK_LEFT)),y=int(keyDown(VK_UP))-int(keyDown(VK_DOWN));
- if(x||y||std::abs(int(p.rx))>14000||std::abs(int(p.ry))>14000){
-  float a=x||y?atan2f(float(x),float(y)):atan2f(float(p.rx),float(p.ry));
+ const int combo=padCombo(Hotkey::FavoritesWheel);
+ const int key=hotkey(Hotkey::FavoritesWheel);
+ const bool altX=(modsNow()&kModAlt)&&keyDown('X');
+ if(!ring){
+  usingPad=combo && padComboPressed(combo);
+  if(!usingPad && !(altX&&(keyPressed('X')||keyPressed(VK_MENU))) && !keyPressed(key))return;
+  ring=true;
+ }
+ util::Pad p{};
+ if(keyDown(VK_ESCAPE) || (usingPad && (!padReachesMenu() || !util::padState(&p) || (p.buttons&0x2000)))){
+  ring=false;chosen=-1;return;
+ }
+ const bool held=usingPad ? padComboHeld(combo) : altX||keyDown(key);
+ if(!held){
+  int k=chosen;chosen=-1;ring=false;
+  if(k>=0&&size_t(k)<pins.size())use(pins[k]);
+  return;
+ }
+ if(usingPad)pads::keepCameraPad(true);
+ const int x=usingPad?int(p.rx):int(keyDown(VK_RIGHT))-int(keyDown(VK_LEFT));
+ const int y=usingPad?int(p.ry):int(keyDown(VK_UP))-int(keyDown(VK_DOWN));
+ const int deadzone=usingPad?14000:0;
+ if(std::abs(x)>deadzone||std::abs(y)>deadzone){
+  float a=atan2f(float(x),float(y));
   chosen=(int(std::lround(a/.78539816f))+8)%8;
  }
- if(keyDown(VK_ESCAPE))chosen=-1;
  for(int k=0;k<8;++k){
   float a=k*.78539816f,cx=.5f+.203f*sinf(a),cy=.5f-.215f*cosf(a);
   bool picked=k==chosen&&k<int(pins.size());
   rect(cx-.062f,cy-.021f,.124f,.042f,picked?accent():0x0C0916E8);
   text(k<int(pins.size())?fitText(pins[k].key,.115f,.0145f):"-",cx,cy,.0145f,0xFFFFFFFF,1);
  }
- const std::string hint=padHeld?"R-stick   Select     /     "+padButtonName(0x2000)+"   Cancel":"Ctrl+P to pin   /   Arrows to select";
+ const std::string hint=usingPad?"R-stick   Select     /     "+padButtonName(0x2000)+"   Cancel":"Ctrl+P to pin   /   Arrows to select";
  text(chosen>=0&&size_t(chosen)<pins.size()?"Release to use":hint,.5f,.5f,.016f,0xFFFFFFFF,1);
 }
 }
@@ -217,7 +227,7 @@ int quickMenu(){
  get(history).rebuild=[](Menu& m){fill(m,recent,false);};
  get(live).rebuild=activeMenu;get(results).rebuild=searchMenu;get(profile).rebuild=buildProfiles;
  get(quick).link("Search All",results,"Options, vehicles, weapons, peds and animations.")
- .link("Favorites",star,"Ctrl+P pins a row. Hold Alt+X and use arrows, or both bumpers and right stick.").val([]{return std::to_string(pins.size());})
+ .link("Favorites",star,"Ctrl+P pins a row. Hold Alt+X and use arrows. Set a controller shortcut in Hotkeys.").val([]{return std::to_string(pins.size());})
  .action("Pin an Option","Select a row with Enter or A.",[]{pickRow([](int j,int i){auto row=get(j).items.at(i);if(row.quickOrigin<0)row.quickOrigin=j;pin(refOf(row));});})
  .link("Recent",history,"Last 16 commands.")
  .action("Undo","Last reversible option change.",undoOne).val([]{return undo.empty()?std::string():undo.back().ref.key;})

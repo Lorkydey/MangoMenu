@@ -1,5 +1,12 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.27
+
+- **Controller** — L1 + R1 and LB + RB work for masks again. The Favorites Wheel is optional under **Settings → Hotkeys**. Alt+X still works.
+- **French** — Switch to Français in Settings and see the menu change immediately. The plugin also includes the translations for partial upgrades.
+- **Startup** — Mango warns you if it detects a conflicting menu in the same session.
+- **Tsunami** — Cross Map sends the crest inland. Flood Streets covers the full water grid on supported builds. The continuous 3D breaker still requires a compatible custom renderer.
+
 ## 1.1.0-beta.26
 
 * **FUN → Playground** brings Tsunami, Extreme Traffic, Tornado and NPC Possession. Use **Restore Ocean** to reset the flood or **Stop All** to end active effects.

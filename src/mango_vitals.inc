@@ -27,7 +27,7 @@ void mangoVitals(float x,float y,float w,float h) {
         const float font=std::min(th::TextSmall,span*winAspect()*.108f);
         const float cy=y+h*.36f;
         const std::string number=!live.valid?"--":std::to_string(value);
-        text(name,left,cy,font,th::TextDim,0);
+        text(fit(i18n::tr(name),span-estW(number,font)-PX(4),font),left,cy,font,th::TextDim,0);
         text(number,left+span,cy,font,color,2);
         const float thickness=std::max(PY(2),h*.075f);
         const float barY=y+h*.72f;

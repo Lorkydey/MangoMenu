@@ -20,7 +20,7 @@ constexpr wchar_t marker[]=L"MANGOMENU_STORY_OCEAN_OWNER";
 physics::Plan options{70,1,35,12,1};
 bool movingCrest=true;
 bool enabled=false,spray=true,drift=true,assist=true,hold=false;
-bool streets=true;
+bool streets=true,crossMap=true;
 // This optional part is specific to the water data in 1.0.2.1. The native
 // ocean continues to work independently if any of the layout checks fail.
 bool mapped(const void* ptr,size_t bytes,bool write=false){
@@ -65,18 +65,18 @@ struct Flood {
     void restore(){
         if(window.table)window.release(view());
     }
-    void update(Vector3 pos,float level,double time,ocean::Bore bore){
+    void update(Vector3 pos,float level,double time,ocean::Bore bore,float peak){
         if(!base||blocked||time<check)return;
-        check=time+(bore.valid()?.026:.10);
+        check=time+(bore.valid()?0.:.10);
         if(level<=.05f&&!bore.valid()){restore();return;}
         auto t=view();
         if(!t&&!window.table){check=time+1;return;}
         bool first=!window.table;
-        if(!window.cover(t,pos.x,pos.y,level,bore)){
+        if(!window.cover(t,pos.x,pos.y,level,bore,peak)){
             if(bore.valid() && level<=.05f && !window.table)return;
             blocked=true;
             util::log("Tsunami: local water unavailable, keeping ocean waves. Grid slots used %d",t?int(t->count):-1);
-        }else if(first)util::log("Tsunami: street flood active, %d sea cells",ocean::slots);
+        }else if(first)util::log("Tsunami: world flood active, %d tiles",ocean::columns*ocean::rows);
     }
 } flood;
 struct Event {
@@ -87,7 +87,7 @@ struct Event {
     double elapsed=0,wall=0,nextProbe=0,nextSpray=0,nextFlow=0;
     float offset=0,actual=0,scale=1.f;
     Vector3 origin{},seaward{};
-    int set=-1,strip=0;
+    int strip=0;
     bool running=false,clock=false,reading=false,swell=false,calm=false;
     bool mean=false,surface=false,fx=false,flow=false,held=false;
 } wave;
@@ -150,31 +150,32 @@ void start(){
     flood={};flood.init();
     if(wave.swell)vh::invoke<void>(kSea,wave.plan.swell,TRUE);
     // Find open water before the beach is exposed by drawdown.
-    beginFront(game::coords(p));wave.set=-1;
+    beginFront(game::coords(p));
+    if(crossMap && movingCrest && flood.view()){
+        const auto v=wave.seaward;
+        const float reach=v.x>0?wave.origin.x-ocean::west:
+                          v.x<0?ocean::west+ocean::span*ocean::columns-wave.origin.x:
+                          v.y>0?wave.origin.y-ocean::south:
+                                ocean::south+ocean::span*ocean::rows-wave.origin.y;
+        if(std::isfinite(reach) && reach>460.f && reach<=ocean::span*ocean::rows)
+            wave.plan.reach=reach;
+    }
     util::notify("Tsunami | %d waves | +%d m",wave.plan.waves,wave.plan.peak);
 }
 
 // Choose the most open water visible from the launch point. The direction
-// stays fixed as the camera turns. Re-anchor once for each successive breaker.
+// stays fixed as the camera turns. Later breakers use the same fixed impact line.
 void beginFront(const Vector3& here){
-    wave.origin=here;wave.set=wave.frame.index;wave.strip=0;
-    if(length(wave.seaward)>.9f)return;
+    wave.origin=here;wave.strip=0;
     auto f=game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));f.z=0;
     if(!sane(f)||length(f)<.05f)f={0,1,0};
     f=add({},f,1.f/length(f));
     float best=-100.f;
-    // The local water bounds are cardinal. At sea prefer a direction
-    // with an unobstructed approach. On land use the longest run-up.
-    const auto margin=[](float pos,int base){
-        const float k=std::fmod(pos-base,float(ocean::span));
-        return std::min(k,ocean::span-k);
-    };
+    // The full water grid no longer favors a direction near a cell boundary.
     for(Vector3 v:{Vector3{1,0,0},Vector3{-1,0,0},Vector3{0,1,0},Vector3{0,-1,0}}){
-        const float room=v.x!=0?margin(here.x,ocean::west):margin(here.y,ocean::south);
         const float facing=v.x*f.x+v.y*f.y;
-        float score=facing*.8f+std::min(room,210.f)/330.f,height=0;
-        if(room<60.f)score-=.45f;
-        for(float range:{32.f,70.f,131.f,187.f}){
+        float score=facing*.8f,height=0;
+        for(float range:{50.f,120.f,235.f,395.f}){
             const auto eye=add(here,v,range);
             if(water(eye,false,height)&&std::abs(height)<3.f)score+=1.25f;
         }
@@ -185,10 +186,10 @@ ocean::Bore profile(){
     const float h=physics::lift(wave.plan,wave.frame);
     if(h<=.1f)return {};
     const auto v=wave.seaward;
-    const auto p=add(wave.origin,v,physics::front(wave.frame.progress,0.f));
+    const auto p=add(wave.origin,v,physics::front(wave.frame,0.f));
     wchar_t ready[4]{};
     const bool continuous=GetEnvironmentVariableW(L"MANGO_BREAKER_READY",ready,4)==1 && ready[0]==L'1';
-    return {p.x,p.y,h,int(v.x+v.y*2),continuous};
+    return {p.x,p.y,h,int(v.x+v.y*2),continuous,wave.plan.reach>0};
 }
 constexpr wchar_t visualKey[]=L"MANGO_BREAKER_FRAME";
 bool projected=false;
@@ -211,7 +212,7 @@ bool drawFace(const ocean::Bore& bore){
     const auto local=[&](Vector3 p){return Vector3{p.x*v.x+p.y*v.y,p.y*v.x-p.x*v.y,p.z};};
     const Vector3 eye=local({cam.x-bore.x,cam.y-bore.y,cam.z-wave.offset-flood.window.pattern.z});
     const float h=flood.window.ridge;
-    if(h<.5f||eye.z<-.5f||std::abs(eye.y)>400.f)return false;
+    if(h<.25f||eye.z<-.5f)return false;
     float fov=CAM::GET_FINAL_RENDERED_CAM_FOV();
     if(!(fov>1.f&&fov<170.f))fov=55.f;
     float rad=game::rotIsDegrees()?.01745329252f:1.f;
@@ -228,10 +229,10 @@ bool drawFace(const ocean::Bore& bore){
     const auto sun=local({std::cos(angle),-.42f,.90f*std::sin(angle)});
     float daylight=unit(4.f*sun.z+.42f);
     const auto phase=wave.frame.progress;
-    float speed=(physics::front(phase-.001f,0)-physics::front(phase+.001f,0))*500.f/wave.plan.surge();
+    const float speed=wave.frame.velocity;
     const float data[24]={eye.x,eye.y,eye.z,h,dir.x,dir.y,dir.z,std::tan(fov*.00872664626f),
         right.x,right.y,right.z,float(wave.elapsed),up.x,up.y,up.z,phase,sun.x,sun.y,sun.z,daylight,
-        physics::ease(h/5.f),speed,245.f,spray?1.f:0.f};
+        physics::ease(h/3.f)*physics::ease((eye.z+.5f)*2.f),speed,40000.f,spray?1.f:0.f};
     char buf[640];
     auto p=std::to_chars(buf,buf+sizeof(buf),GetTickCount64());
     if(p.ec!=std::errc{})return false;
@@ -248,10 +249,18 @@ bool drawFace(const ocean::Bore& bore){
 }
 void breaker(const Vector3& here){
     const auto& frame=wave.frame;
-    if(projected && frame.progress<.535f)return;
     if(!wave.fx || !spray || frame.stage!=Stage::Rise || frame.progress>.86f ||
-       wave.elapsed<wave.nextSpray || distance(here,wave.origin)>220.f)return;
-    wave.nextSpray=wave.elapsed+(flood.window.shaped?.078:.11);
+       wave.elapsed<wave.nextSpray)return;
+    const auto dir=wave.seaward;
+    const Vector3 side{-dir.y,dir.x,0.f};
+    const auto delta=add(here,wave.origin,-1.f);
+    const float across=delta.x*side.x+delta.y*side.y;
+    const float along=delta.x*dir.x+delta.y*dir.y;
+    const float separation=std::abs(along-physics::front(frame,across));
+    // Keep particle work local even when the continuous crest spans the map.
+    // Anchor spray to world bins so turning or strafing doesn't drag it.
+    if(separation>(projected?112.f:168.f))return;
+    wave.nextSpray=wave.elapsed+(projected?.12:flood.window.shaped?.095:.12);
     // Both dictionaries are already resident during normal gameplay.
     // One-shots leave no running handles or assets to unload.
     static const auto coast=util::joaat("ent_core"),core=util::joaat("core");
@@ -263,31 +272,32 @@ void breaker(const Vector3& here){
     if(!shore && !basic)return;
     const bool color=game::nativeOk(0x9A885CA49F47A412ull);
     const bool alpha=game::nativeOk(0x58FD9315175CA6C7ull);
-    const auto dir=wave.seaward;
-    const Vector3 side{-dir.y,dir.x,0.f};
     const float energy=unit(wave.plan.top(frame.index)/48.f);
     const float width=64.f+energy*98.f;
     const int row=wave.strip++;
     const bool wallUp=flood.window.shaped;
     const auto now=float(wave.elapsed);
     const auto ridge=physics::lift(wave.plan,frame);
-    const float span=wallUp?(projected?width:105.f):72.f;
-    for(int n=0;n<(wallUp?6:3);n++){
+    const float span=wallUp?(projected?width*.55f:105.f):86.f;
+    const float step=span/11.f;
+    const float center=std::round(across/step)*step;
+    for(int n=0;n<(projected?2:wallUp?6:3);n++){
         const int slot=(row*5+n*11)%23;
-        const float x=span*(slot-11)/11.f;
+        const float x=center+step*(slot-11);
         const float r=.048f*std::sin(.041f*x+now*.99f)+.031f*std::sin(.105f*x-now*1.41f);
-        const float front=physics::front(frame.progress,x);
+        const float front=physics::front(frame,x);
         auto at=add(add(wave.origin,side,x),dir,front+4.f*r);
         float height;
         if(!water(at,true,height))continue;
-        const bool tip=wallUp && n==4;
-        const bool toe=wallUp && n==5;
+        const bool tip=wallUp && (projected?n==0:n==4);
+        const bool toe=wallUp && (projected?n==1:n==5);
         float scale=(shore?3.f:4.f)+energy*2.f+frame.current()*3.f;
         if(wallUp){
             const float u=toe?.01f:tip?.96f:((row+n)%3)*.255f+.045f;
-            at=add(at,dir,(toe?-24.f:tip?1.f:-16.f+13.f*u)+1.4f*std::sin(.13f*x+.72f*now));
+            float shift=projected?(toe?-.52f*ridge:.04f*ridge):(toe?-24.f:tip?1.f:-16.f+13.f*u);
+            at=add(at,dir,shift+1.4f*std::sin(.13f*x+.72f*now));
             height=wave.offset+ridge*std::max(0.f,u+r);
-            scale=tip?5.5f:toe?4.8f:std::clamp(6.f+ridge*.42f,5.f,31.f);
+            scale=projected?(tip?2.7f:3.1f):tip?5.5f:toe?4.8f:std::clamp(6.f+ridge*.42f,5.f,31.f);
         }
         at.z=height+.12f;
         const bool crest=shore && (!basic || tip || toe || (!wallUp && (n+row)%3!=0));
@@ -317,8 +327,8 @@ void current(){
         const auto v=wave.seaward;
         const float across=d.y*v.x-d.x*v.y;
         const float along=d.x*v.x+d.y*v.y;
-        float gain=unit(1.4f-std::abs(across)/75.f);
-        if(power>0)gain*=unit(.55f+(along-physics::front(wave.frame.progress,across))/26.f);
+        float gain=1.f;
+        if(power>0)gain*=unit(.55f+(along-physics::front(wave.frame,across))/26.f);
         if(gain<=0)continue;
         const auto old=vh::invoke<Vector3>(0x95BE623A0D24F67Eull,car,FALSE);
         if(!sane(old)||length(old)>50.f)continue;
@@ -381,10 +391,17 @@ void tick(double now){
     }
     auto here=game::coords(wave.owner);
     if(!sane(here)){reset();return;}
-    if(wave.frame.stage==Stage::Rise && wave.set!=wave.frame.index)beginFront(here);
     auto bore=movingCrest?profile():ocean::Bore{};
-    if(distance(here,wave.origin)>220.f)bore={};
-    flood.update(bore.valid()?wave.origin:here,wave.offset,wave.elapsed,bore);
+    flood.update(here,wave.offset,wave.elapsed,bore,float(plan.peak));
+    if(plan.reach>0 && wave.frame.stage==Stage::Rise && !flood.window.table &&
+       (flood.blocked || wave.frame.progress>.30f)){
+        const float local=wave.frame.progress*plan.approach();
+        const int index=wave.frame.index;
+        wave.plan.reach=0;
+        wave.elapsed=plan.start(index)+local;
+        flood.check=wave.elapsed;
+        wave.nextSpray=wave.nextFlow=wave.elapsed;
+    }
     if(now>=wave.nextProbe){
         wave.nextProbe=now+(noclip::active()?.08:.25);
         wave.reading=water(here,!wave.mean,wave.actual);
@@ -417,7 +434,8 @@ void build(int page){
      .list("Surge Speed",&options.speed,{"Slow","Fast","Flash"},"Pace of the next wave train.").noSave()
      .integer("High Water",&options.hold,0,180,5,"%d s","How long the flood lasts before draining. Next run.").noSave()
      .integer("Sea State",&options.swell,0,12,1,"%d","Next run. 0 calm, 12 hurricane swell.").noSave()
-     .toggle("Flood Streets",&streets,"Extend the ocean about 1 km around you. Next run. Use without other water mods.").noSave()
+     .toggle("Flood Streets",&streets,"Extend the flood across the map. Next run. Use without other water mods.").noSave()
+     .toggle("Cross Map",&crossMap,"Carry the crest to the far edge. Off for a short beach break. Next run.").noSave()
      .toggle("Keep Flooded",&hold,"Pause at high water. Switch off to continue the countdown.").noSave()
      .toggle("Wave Front (Beta)",&movingCrest,"Moving sea front. The continuous surface uses Mango VODKA with FSR.").noSave()
      .toggle("Breaking Foam",&spray,"Sea spray along the advancing front, only over water.").noSave()
@@ -437,8 +455,8 @@ void build(int page){
          const bool gpu=GetEnvironmentVariableW(L"MANGO_BREAKER_READY",ready,4)==1 && ready[0]==L'1';
          return std::string(!movingCrest || !streets?"Ocean":gpu?"3D breaker":"Native");
      })
-     .info("Coverage","The flooded area follows you when the game has spare water cells.",[]{
-         return std::string(!active()?"Off":flood.window.table?"City + ocean":flood.base&&!flood.blocked?"Waiting for surge":"Ocean only");
+     .info("Coverage","Map-wide water when the game has spare regions. Higher ground can stay dry.",[]{
+         return std::string(!active()?"Off":flood.window.table?"Map + ocean":flood.base&&!flood.blocked?"Waiting for surge":"Ocean only");
      })
      .info("Local Surface","Water reported here. Inland areas without an ocean surface may stay dry.",[]{
          return wave.reading?util::fmt("%.1f m",wave.actual):std::string("--");

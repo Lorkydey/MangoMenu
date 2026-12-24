@@ -289,9 +289,9 @@ bool drawArmory(Frame& f,double now){
     };
     rect(x,y,w,head,0x0F1620F5);
     rect(x,y,w,PY(3),amber);
-    label(get(f.menu).title,y+.037f,.022f,white);
+    label(i18n::tr(get(f.menu).title),y+.037f,.022f,white);
     std::string heading=parts?"PARTS":options?row.socket->name:"TOOLS";
-    label(fit(heading,w-2*pad-.055f,.015f*s),y+.078f,.015f,amber);
+    label(fit(i18n::tr(heading),w-2*pad-.055f,.015f*s),y+.078f,.015f,amber);
     value(util::fmt("%02d / %02d",b.index+1,count),y+.078f,.014f,muted);
     rect(x,body,w,scrolling*h,0x0B111AE0);
     if(fixed)rect(x,body+scrolling*h,w,fixed*h,0x18202BEF);
@@ -327,9 +327,9 @@ bool drawArmory(Frame& f,double now){
             if(tool.type==Type::Link)detail="›";
         }
         const float valueSize=.0154f*s;
-        auto shown=fit(detail,.44f*w,valueSize);
+        auto shown=fit(i18n::tr(detail),.44f*w,valueSize);
         float reserve=detail.empty()?0.f:estW(shown,valueSize)+pad;
-        label(fit(title,w-2*pad-reserve,.0173f*s),cy,.0173f,
+        label(fit(i18n::tr(title),w-2*pad-reserve,.0173f*s),cy,.0173f,
               active || applyRow?amber:white);
         value(shown,cy,.0154f,active || (options && i==row.socket->staged)?amber:muted);
     }
@@ -340,10 +340,10 @@ bool drawArmory(Frame& f,double now){
     rect(x,end,w,.088f,0x101722EC);line(end);
     std::string hint=options?"Enter   Select     /     Back   Cancel":
         partFocus?"← →   Preview     /     Enter   Open":"Enter   Select     /     Back   Return";
-    if(g_usingPad)hint=padButtonName(0x1000)+"  Select    /    "+padButtonName(0x2000)+"  Back    /    "+padButtonName(0x4000)+"  Tools";
-    label(hint,end+.024f,.0146f,white);
-    if(options && !spec.socket)label("No 3D preview for this part",end+.061f,.0143f,amber);
-    else if(g_usingPad)label("R-stick  Rotate    "+padButtonName(kPadLT)+"/"+padButtonName(kPadRT)+"  Zoom    "+padButtonName(0x0080)+"  Reset",end+.061f,.013f,muted);
-    else label("LMB Rotate    RMB Pan    Wheel Zoom    Tab Reset",end+.061f,.013f,muted);
+    if(g_usingPad)hint=padButtonName(0x1000)+"  "+i18n::tr("Select")+"    /    "+padButtonName(0x2000)+"  "+i18n::tr("Back")+"    /    "+padButtonName(0x4000)+"  "+i18n::tr("Tools");
+    label(i18n::tr(hint),end+.024f,.0146f,white);
+    if(options && !spec.socket)label(i18n::tr("No 3D preview for this part"),end+.061f,.0143f,amber);
+    else if(g_usingPad)label(i18n::tr("R-stick  Rotate")+"    "+padButtonName(kPadLT)+"/"+padButtonName(kPadRT)+"  Zoom    "+padButtonName(0x0080)+"  "+i18n::tr("Reset"),end+.061f,.013f,muted);
+    else label(i18n::tr("LMB Rotate    RMB Pan    Wheel Zoom    Tab Reset"),end+.061f,.013f,muted);
     return true;
 }

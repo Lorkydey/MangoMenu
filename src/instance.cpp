@@ -135,7 +135,41 @@ void scan() {
 #endif
 }
 double g_nextScan = 0, g_scanStart = 0;
+double g_nextConflictCheck = 0;
+bool g_conflict = false;
+
+bool otherMenuLoaded() {
+#ifdef _WIN32
+    for (auto name : {L"Kerosene.asi", L"Kerosene.dll"}) {
+        const HMODULE module = GetModuleHandleW(name);
+        if (module && module != g_module) return true;
+    }
+    // A renamed plugin can still advertise an owner for this process. Never
+    // create its mapping, write to it, or keep it alive across polls.
+    wchar_t name[64];
+    swprintf(name, 64, L"Local\\Kerosene.Instance.%lu", GetCurrentProcessId());
+    HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+    if (!mapping) return false;
+    const auto* owner = static_cast<const int64_t*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(int64_t)));
+    const int64_t active = owner ? *owner : 0;
+    if (owner) UnmapViewOfFile(owner);
+    CloseHandle(mapping);
+    return active && active != int64_t(reinterpret_cast<uintptr_t>(g_module));
+#else
+    return false;
+#endif
+}
 }  // namespace
+
+void checkMenuConflict() {
+    const bool active = otherMenuLoaded();
+    if (active == g_conflict) return;
+    g_conflict = active;
+    util::log("%s", active ? "Kerosene detected alongside Mango Menu. Controls may conflict. Disable one menu and restart."
+                           : "Kerosene no longer detected.");
+}
+
+bool menuConflict() { return g_conflict; }
 
 bool waitForTurn() {
     g_self = int64_t(reinterpret_cast<uintptr_t>(g_module ? g_module : reinterpret_cast<HMODULE>(&g_shared)));
@@ -166,11 +200,15 @@ bool waitForTurn() {
         WAIT(0);
     }
     g_owner = true;
-    g_nextScan = 0;
+    g_nextScan = g_nextConflictCheck = 0;
     return true;
 }
 
 bool heartbeat(double now) {
+    if (now >= g_nextConflictCheck) {
+        g_nextConflictCheck = now + 5.0;
+        checkMenuConflict();
+    }
     if (!g_shared) return true;
     if (g_shared->owner != g_self) {  // taken over (this copy's fibers stalled): stop acting at once
         if (g_owner) util::log("instance: another copy took over this game; this copy (%s) stops", fileName(g_selfPath).c_str());

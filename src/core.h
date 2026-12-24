@@ -139,7 +139,7 @@ void shutdown();        // DllMain detach
 namespace i18n {
 bool load();
 bool setLanguage(const std::string& language);
-const std::string& language();
+std::string language();
 std::vector<std::string> languages();             // the Language list: each language's own name
 int languageIndex(std::string_view code);         // its place in languages(); 0 (English) for an unknown code
 const char* languageCode(int index);              // "en-US", "zh-CN", "fr-FR"... (English for a bad index)
@@ -396,7 +396,7 @@ extern Settings settings;
 // beside ViceHook.dll, which a ViceHook from 0.11.0 on lets Kerosene change: OptiScaler's overlay is on Insert too), its
 // pad combo Kerosene's (settings.ini reload_plugins_pad).
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
-                              RestoreCharacter, ReloadPlugins, Count };
+                              RestoreCharacter, ReloadPlugins, FavoritesWheel, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
 const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"

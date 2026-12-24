@@ -1,17 +1,19 @@
 #pragma once
-// Local open water for story build 1.0.2.1. Data layout and the idea of using
+// Open water for story build 1.0.2.1. Data layout and the idea of using
 // spare sea regions from IkBrian/VI-SeaLevel and joeplenty/menyoo-dx12 (MIT).
-// See NOTICE.md. Fixed storage, no new threads, no executable changes.
+// See NOTICE.md. Fixed engine storage, no new threads or executable changes.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <new>
 
 namespace tide::ocean {
 using Word=std::uint16_t;
 constexpr int columns=60,rows=68,span=512,west=-19456,south=-17408;
-constexpr int capacity=0x1C40,side=4,slots=side*side;
+constexpr int capacity=0x1C40,slots=16;
 struct Area {
     int16_t left,bottom,right,top;
     unsigned char slope[16];
@@ -31,42 +33,61 @@ static_assert(sizeof(Tile)==12 && offsetof(Table,ready)==0x130 && offsetof(Table
               offsetof(Table,current)==0xC150);
 
 // Signed distances are positive on the offshore side of the breaking line.
-// Allocate only the same sixteen spare regions as the flat flood.  Eight
-// surround the local impact tile, the other eight travel across it.
 struct Bore {
     float x=0,y=0,extra=0;
     int axis=0; // 1/-1 = east/west, 2/-2 = north/south
     bool continuous=false;
+    bool sweeping=false;
     bool valid()const{
         return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(extra)&&
            (axis==1||axis==-1||axis==2||axis==-2) && extra>.05f;
     }
 };
+
+// A tile selects a contiguous range of areas with absolute world bounds.
+// Share each range along the front. Split at y=0 so even the longest side
+// of one rectangle fits a signed 16-bit distance.
+constexpr int bands=slots/2,cells=columns*rows;
+static_assert(rows%2==0 && columns*span<=32767 && rows/2*span<=32767 && bands==8);
 struct Window {
+    struct Grid {
+        Tile original[cells],active[cells];
+    };
+    std::unique_ptr<Grid> grid;
     Table* table=nullptr;
     Area* regions=nullptr;
     Area pattern{},saved[slots]{},placed[slots]{};
-    Tile original[slots]{},active[slots]{};
-    int cells[slots]{},x=-1,y=-1;
     Word count=0;
-    float high=-1,ridge=0;
-    bool shaped=false;
+    int cursor=0;
+    float ridge=0;
+    bool shaped=false,alongX=true;
+
     bool bound(const Table* t)const{
         return t && t==table && t->ready==1 && t->regions==regions && t->room==capacity && t->count==count+slots;
     }
+    bool intact(const Table* t)const{
+        return bound(t)&&!std::memcmp(regions+count,placed,sizeof placed);
+    }
     bool owns(const Table* t)const{
-        if(!bound(t)||std::memcmp(regions+count,placed,sizeof placed)!=0)return false;
-        for(int i=0;i<slots;i++)if(std::memcmp(&t->grid[cells[i]],&active[i],sizeof(Tile)))return false;
+        return intact(t)&&!std::memcmp(t->grid,grid->active,sizeof grid->active);
+    }
+    // Check the whole grid over successive updates, plus every tile we
+    // actually change. A hold or a teleported player needs no grid writes.
+    bool check(Table* t,int here){
+        if(!intact(t)||std::memcmp(&t->grid[here],&grid->active[here],sizeof(Tile)))return false;
+        int n=std::min(2*rows,cells-cursor);
+        if(std::memcmp(t->grid+cursor,grid->active+cursor,n*sizeof(Tile)))return false;
+        cursor=(cursor+n)%cells;
         return true;
     }
     // Never rewind a different world's table or another mod's changes.
     void release(Table* t){
         if(bound(t)){
             bool complete=true;
-            for(int i=0;i<slots;i++){
-                auto& tile=t->grid[cells[i]];
-                if(!std::memcmp(&tile,&active[i],sizeof(Tile)))tile=original[i];
-                else if(tile.size && tile.first+tile.size>count)complete=false;
+            for(int i=0;i<cells;i++){
+                auto& tile=t->grid[i];
+                if(!std::memcmp(&tile,&grid->active[i],sizeof(Tile)))tile=grid->original[i];
+                else if(tile.size && (tile.size<0 || tile.first<0 || tile.first+tile.size>count))complete=false;
             }
             if(complete && !std::memcmp(regions+count,placed,sizeof placed)){
                 t->count=count;
@@ -80,6 +101,8 @@ struct Window {
     // sea patch so the foam, reflection and swim surface use the ocean flags.
     bool prepare(Table* t){
         if(!t||!t->regions||t->ready!=1||t->room!=capacity||t->count!=capacity-slots)return false;
+        for(const auto& tile:t->grid)
+            if(tile.size<0 || (tile.size && (tile.first<0 || tile.first+tile.size>t->count)))return false;
         int64_t best=0;
         for(int i=0;i<t->count;i++){
             const auto& a=t->regions[i];
@@ -89,88 +112,109 @@ struct Window {
             if(size>best){best=size;pattern=a;}
         }
         if(!best)return false;
+        grid.reset(new(std::nothrow) Grid);
+        if(!grid)return false;
         table=t;regions=t->regions;count=t->count;
         std::memcpy(saved,regions+count,sizeof saved);
+        std::memcpy(grid->original,t->grid,sizeof t->grid);
+        std::memcpy(grid->active,t->grid,sizeof t->grid);
         return true;
     }
-    static int anchor(float a,int n,int old){
-        // Move at most once per 512 m, with hysteresis across a grid line.
-        if(old>=0 && std::abs(a-(old+side*.5f))<.61f)return old;
-        return std::clamp(int(std::floor(a+.5f))-side/2,0,n-side);
+    // Eight shelves, including calm water on both sides. The continuous
+    // renderer needs the native swim surface to stay inside the curl.
+    void profile(Area* out,bool x,float front,float lift,Bore bore)const{
+        constexpr float native[7]={-.90f,-.46f,-.21f,-.055f,.33f,.92f,1.92f};
+        constexpr float levels[8]={0,.10f,.32f,.61f,1.f,.80f,.36f,0};
+        constexpr float inset[7]={-.255f,.097f,.24f,.32f,.57f,1.22f,2.1f};
+        constexpr float swim[8]={0,.055f,.17f,.59f,.826f,.64f,.36f,0};
+        const int dir=bore.axis<0?-1:1;
+        const float bias=bore.continuous?std::min(6.f,.07f*lift):0;
+        int cuts[7];
+        for(int i=0;i<7;i++){
+            const int k=dir==1?i:6-i;
+            const float dx=(bore.continuous?inset:native)[k]*std::max(12.f,lift)+bias;
+            cuts[i]=lift>0?int(std::round(front+dir*dx)):west+span*((i+1)*columns/bands);
+        }
+        for(int half=0;half<2;half++){
+            const int bottom=south+half*(rows/2)*span,top=bottom+(rows/2)*span;
+            const int end=x?west+span*columns:top;
+            int lo=x?west:bottom;
+            for(int j=0;j<bands;j++){
+                // Clip at the world limits and the equator. Re-sample any
+                // clipped shelves so no artificial ridge appears there.
+                const int hi=j==bands-1?end:std::clamp(cuts[j],lo+1,end-(bands-1-j));
+                int k=0;
+                while(k<7 && 2*cuts[k]<=lo+hi)++k;
+                auto& a=out[half*bands+j];a=pattern;
+                a.left=int16_t(x?lo:west);a.right=int16_t(x?hi:west+columns*span);
+                a.bottom=int16_t(x?bottom:lo);a.top=int16_t(x?top:hi);
+                const int shelf=dir==1?k:7-k;
+                // Keep water behind the rolling front until the native sea
+                // catches up. Do not flood the far inland side in advance.
+                float height=(bore.continuous?swim:levels)[shelf];
+                if(bore.sweeping && shelf==7)height=.32f;
+                a.z+=lift*height;
+                lo=hi;
+            }
+        }
     }
-    bool cover(Table* t,float px,float py,float rise,Bore bore={}){
-        if(!std::isfinite(px)||!std::isfinite(py)||!std::isfinite(rise)||rise>180.f||
-           px<west||py<south||px>=west+span*columns||py>=south+span*rows||
-           (rise<=.05f && !(bore.valid() && rise>=-9.f))){
+    // At most two runs per column or one per row. Only change references
+    // when an edge enters or leaves a tile, not when it moves within one.
+    bool index(Table* t,bool x,float low,float high,bool first){
+        for(int half=0;half<2;half++){
+            int begin=half*bands;
+            const int row0=half*(rows/2);
+            const auto end=[&](int i){return x?placed[i].right:placed[i].top;};
+            for(int n=0;n<(x?columns:rows/2);n++){
+                int edge=x?west+n*span:south+(row0+n)*span;
+                while(end(begin)<=edge)++begin;
+                int last=begin;
+                while(end(last)<edge+span)++last;
+                const Tile next{low,high,int16_t(last-begin+1),int16_t(count+begin)};
+                int at=x?n*rows+row0:row0+n;
+                if(!first && x==alongX && !std::memcmp(&grid->active[at],&next,sizeof next))continue;
+                for(int j=0;j<(x?rows/2:columns);j++,at+=x?1:rows){
+                    if(std::memcmp(&t->grid[at],&grid->active[at],sizeof(Tile)))return false;
+                    t->grid[at]=grid->active[at]=next;
+                }
+            }
+        }
+        return true;
+    }
+    bool cover(Table* t,float px,float py,float rise,Bore bore={},float peak=0){
+        if(!std::isfinite(px)||!std::isfinite(py)||!std::isfinite(rise)||rise>180.f||rise< -9.f||
+           px<west||py<south||px>=west+span*columns||py>=south+span*rows){
             release(t);return false;
         }
-        if(table&&!owns(t)){release(t);return false;}
-        if(!table&&!prepare(t))return false;
-        int a=anchor((px-west)/span,columns,x),b=anchor((py-south)/span,rows,y);
-        const bool horizontal=bore.axis==1 || bore.axis==-1;
-        const int col0=int((px-west)/span),row0=int((py-south)/span);
-        const int edge=horizontal?west+span*col0:south+span*row0;
-        const float delta=bore.valid()?(horizontal?bore.x:bore.y)-edge:0.f;
-        const float fade=std::clamp(std::min(delta,span-delta)/40.f,0.f,1.f);
-        const float lift=std::min(bore.valid()?bore.extra:0.f,180.f-rise)*fade;
-        const bool shape=lift>.05f && col0>a && col0<a+side-1 && row0>b && row0<b+side-1;
-        if(!shape && rise<=.05f){release(t);return false;}
-        const float ceiling=pattern.z+std::ceil((rise+(shape?lift:0.f))*2.f)*.5f;
-        const bool moved=a!=x||b!=y;
-        if(moved){
-            if(x>=0)for(int i=0;i<slots;i++)t->grid[cells[i]]=original[i];
-            x=a;y=b;
-            for(int i=0;i<slots;i++){
-                cells[i]=(x+i/side)*rows+y+i%side;
-                original[i]=t->grid[cells[i]];
-            }
-        }
-        if(!moved&&!shape&&!shaped){
-            if(high==ceiling)return true;
-            for(int i=0;i<slots;i++)t->grid[cells[i]].high=active[i].high=ceiling;
-        }else{
-            // Keep each region wholly inside its own 512 m streaming cell.
-            // No guessed slope flags or extra allocation. Front segments
-            // bunch at the lip and stretch out into the long trailing swell.
-            constexpr int edges[7]={-34,-20,-12,-6,0,6,33};
-            constexpr float levels[8]={0,.06f,.19f,.42f,.69f,.92f,1.f,.84f};
-            // With a continuous face, keep the swim ledges *inside* the roller.
-            // Water writes depth. A shelf ahead of the mesh clips out long
-            // horizontal stripes, especially from an elevated camera.
-            constexpr float inset[7]={-.255f,-.076f,.097f,.18f,.24f,.32f,.57f};
-            constexpr float swim[8]={0,.055f,.17f,.36f,.59f,.76f,.826f,.75f};
-            const bool meshed=bore.continuous && shape;
-            int next=0;
-            for(int i=0;i<slots;i++){
-                const int col=x+i/side,row=y+i%side;
-                if(shape && (std::abs(col-col0)>1||std::abs(row-row0)>1)){
-                    active[i]=original[i];continue;
-                }
-                const bool crest=shape&&col==col0&&row==row0;
-                const int pieces=crest?8:1;
-                active[i]={std::min({0.f,pattern.z,pattern.z+rise}),ceiling,int16_t(pieces),int16_t(count+next)};
-                int bottom=edge;
-                for(int j=0;j<pieces;j++){
-                    auto& sea=placed[next++];sea=pattern;
-                    sea.left=int16_t(west+col*span);sea.right=int16_t(sea.left+span);
-                    sea.bottom=int16_t(south+row*span);sea.top=int16_t(sea.bottom+span);
-                    if(!crest)continue;
-                    const int dir=bore.axis>0?1:-1;
-                    const int slot=std::min(j,6);
-                    const int k=dir==1?slot:6-slot;
-                    const int offset=meshed?int(std::round(lift*inset[k]))+6:edges[k];
-                    const int top=j==7?edge+span:std::clamp(edge+int(std::round(delta))+
-                           dir*offset,bottom+1,edge+span-(7-j));
-                    if(horizontal){sea.left=int16_t(bottom);sea.right=int16_t(top);}
-                    else{sea.bottom=int16_t(bottom);sea.top=int16_t(top);}
-                    sea.z+=lift*(meshed?swim:levels)[dir==1?j:7-j];bottom=top;
-                }
-            }
+        const bool horizontal=bore.axis==1||bore.axis==-1;
+        const float front=horizontal?bore.x:bore.y;
+        const float lift=bore.valid() && std::abs(front)<32767.f?std::min(bore.extra,180.f-rise):0.f;
+        const bool shape=lift>.05f;
+        if(!shape&&rise<=.05f){release(t);return false;}
+        const bool first=!table;
+        const int col=int((double(px)-west)/span),row=int((double(py)-south)/span);
+        if(first){if(!prepare(t))return false;}
+        else if(!check(t,col*rows+row)){release(t);return false;}
+
+        // Use the event envelope for culling. The native sea offset already
+        // changes the actual height of every area, including during drawdown.
+        const float top=rise+(shape?lift:0.f);
+        const float ceiling=std::isfinite(peak)&&peak>=top&&peak>0.f?std::min(peak,180.f):
+                            std::min(std::ceil(top*2.f)*.5f,180.f);
+        const float low=std::min(0.f,pattern.z-9.f),high=pattern.z+ceiling;
+        const bool x=!shape||horizontal;
+        Area next[slots];
+        profile(next,x,front,shape?lift:0,bore);
+        const bool changed=first||std::memcmp(placed,next,sizeof placed);
+        shaped=shape;ridge=shape?lift:0;
+        if(!changed && high==grid->active[0].high)return true;
+        if(changed){
+            std::memcpy(placed,next,sizeof placed);
             std::memcpy(regions+count,placed,sizeof placed);
-            t->count=Word(count+slots);
-            for(int i=0;i<slots;i++)t->grid[cells[i]]=active[i];
         }
-        high=ceiling;shaped=shape;ridge=shape?lift:0;
+        if(first)t->count=Word(count+slots);
+        if(!index(t,x,low,high,first)){release(t);return false;}
+        alongX=x;
         t->current=0;
         return true;
     }

@@ -1,7 +1,7 @@
 // Mango Menu. The older SDK identifiers below describe add-on compatibility.
 #pragma once
 
-#define MANGO_VERSION "1.1.0-beta.26"
+#define MANGO_VERSION "1.1.0-beta.27"
 
 #define KEROSENE_NAME           "Mango Menu"
 #define KEROSENE_VERSION_MAJOR  0

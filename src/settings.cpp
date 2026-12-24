@@ -75,11 +75,20 @@ static std::string padIniKey(ui::Hotkey h) {
     return k + "_pad";
 }
 
+// The game's mask selector uses both bumpers. B cancels an open wheel.
+static bool blockedWheelPair(ui::Hotkey h, int combo) {
+    return h == ui::Hotkey::FavoritesWheel && (combo == 0x0300 || (combo & 0x2000));
+}
+
 // A pad combo picked for h (0.11.0): not one another mod uses, not one another hotkey has (the menu's automatic RB +
 // d-pad left included: pick another for the menu first).
 static void bindPad(ui::Hotkey h, int combo) {
     std::string who;
     const std::string name = ui::padComboName(combo);
+    if (blockedWheelPair(h, combo)) {
+        util::notify("%s", i18n::tr("Pick another pair. Both bumpers change masks. B / Circle cancels.").c_str());
+        return ui::refresh();
+    }
     if (ui::reservedPad(combo, &who)) {
         util::notify("%s is %s: pick another pair", name.c_str(), i18n::tr(who).c_str());
         return ui::refresh();
@@ -283,6 +292,7 @@ void load() {
     i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
     s.language = i18n::language();
+    g_languageChoice = i18n::languageIndex(s.language);
     s.x = std::max(0.f, std::min(1.f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(1.f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
@@ -333,7 +343,7 @@ void load() {
         const ui::Hotkey h = ui::Hotkey(i);
         const std::string v = util::lower(util::trim(ini.get(padIniKey(h).c_str(), "none")));
         s.pads[i] = (v.empty() || v == "none" || v == "auto") ? 0 : ui::padComboFromName(v);
-        if (s.pads[i] && ui::reservedPad(s.pads[i], nullptr)) s.pads[i] = 0;
+        if (s.pads[i] && (ui::reservedPad(s.pads[i], nullptr) || blockedWheelPair(h, s.pads[i]))) s.pads[i] = 0;
         if (!s.pads[i] && !v.empty() && v != "none" && v != "auto")
             util::log("settings: %s = %s is not two pad buttons Mango Menu knows; none", padIniKey(h).c_str(), v.c_str());
     }
@@ -395,7 +405,7 @@ void save() {
     addons::writeSettings(ini);
     ini.saveSoon(path(), "# Mango Menu settings (written by the menu; safe to edit while the game is closed)\n"
                          "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
-                         "# auto_drive_key, vehicle_jump_key, restore_character_key): F1-F12, B-Z (not W/A/S/D), 0-9, Home, End,\n"
+                         "# auto_drive_key, vehicle_jump_key, restore_character_key, favorites_wheel_key): F1-F12, B-Z (not W/A/S/D), 0-9, Home, End,\n"
                          "# Page Up, Page Down, Delete, Insert (once ViceHook's plugin reload has another key), Num 9, Num *, Num /,\n"
                          "# Num -, Num +, Num ., Scroll Lock, Pause, ; ' , . / [ ] =, none (no key; not for menu_key),\n"
                          "# or auto. Menu opens with F11 (SHADDER F4). Noclip uses F4 (Nerr F5, SHADDER Home).\n"
@@ -439,8 +449,9 @@ int buildMenu() {
         .info("Weapon Zoom", "Use the triggers to zoom out and in.", pair(0x0400,0x0800))
         .info("Reset View", "Click the right stick to center the weapon.", key(0x0080))
         .info("Tools / Apply", "Apply includes the highlighted part.", pair(0x4000,0x8000))
-        .info("Favorites Wheel", "With Mango closed, hold both bumpers and point the right stick. Release to use.", []{
-            return ui::padComboName(0x0300);
+        .info("Favorites Wheel", "Set a pair in Hotkeys. Hold it and aim with the right stick. Release to use.", []{
+            const int combo = ui::padCombo(ui::Hotkey::FavoritesWheel);
+            return combo ? ui::padComboName(combo) : std::string("-");
         })
         .link("Hotkeys", keysM, "Select a shortcut, then hold one button and press another.");
     const int bindM = keybinds::buildMenu();  // Key Bindings (0.11.0, Gamen0ut's #109)
@@ -519,11 +530,15 @@ int buildMenu() {
         .val([]{return updates::state()==updates::State::Unknown ? std::string() : updates::status();})
         .toggle("Vehicle Preload", &s.warmVehicles, "Load one vehicle when you pause on its row.", persist).noSave()
         .toggle("Detailed Help", &s.fullHelp, "Show full descriptions.",persist).noSave()
-        .list("Language", &g_languageChoice, i18n::languages(), "Restart to apply.", [] {
-            ui::settings.language = i18n::languageCode(g_languageChoice);
+        .list("Language", &g_languageChoice, i18n::languages(), "Change the menu language instantly.", [] {
+            if (!i18n::setLanguage(i18n::languageCode(g_languageChoice))) {
+                g_languageChoice = i18n::languageIndex(i18n::language());
+                util::notify("Language pack missing. Install the full Mango Menu ZIP.");
+                return;
+            }
+            ui::settings.language = i18n::language();
             save();
-            util::notify("Language saved (%s). Restart to apply.", ui::settings.language.c_str());
-        })
+        }).noSave()
         .link("Hotkeys", keysM, "The keys and pad combos for the menu, clean recording, Ghost Observer, Noclip, First Person, "
               "the teleports, Auto Drive, Vehicle Jump and ViceHook's Reload Plugins. Press one, then the new key or two pad "
               "buttons.")

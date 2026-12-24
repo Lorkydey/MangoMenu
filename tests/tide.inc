@@ -29,18 +29,18 @@ static void checkFlood(){
         assert(box.flags==0x45&&box.sea==1);
         int n=0;
         for(auto tile:table.grid)if(tile.size==1)n++;
-        assert(n==16);
+        assert(n==columns*rows);
     }
     assert(!area.cover(&table,NAN,0,10));verifyGrid();
     assert(area.cover(&table,1,1,3));
     assert(!area.cover(&table,1,1,0));verifyGrid();
-    assert(area.cover(&table,1,1,5));table.grid[area.cells[1]]={1,2,2,1};
+    assert(area.cover(&table,1,1,5));table.grid[1]={1,2,2,1};
     assert(!area.cover(&table,10,10,50));
     assert(table.grid[38*rows+34].size==0);
     int preserved=0;
     for(int i=1;i<columns*rows;i++)if(table.grid[i].size){assert(table.grid[i].high==2);++preserved;table.grid[i]={};}
     assert(preserved==1);verifyGrid();
-    puts("PASS city flood: 16 moving wet tiles, map corners, restoration, incompatible and occupied tables");
+    puts("PASS city flood: 4080 shared wet tiles, map corners, restoration, incompatible and occupied tables");
 }
 extern "C" __declspec(dllimport) float testTide(int,unsigned=0);
 static void checkTide(int area){
@@ -64,6 +64,35 @@ static void checkTide(int area){
             last=f.level;
         }
     }
+    for(float side:{-35000.f,-2048.f,0.f,2048.f,35000.f}){
+        float x=front(0,side);
+        for(int i=1;i<=2000;i++){
+            const float u=i/2000.f,y=front(u,side);
+            assert(std::isfinite(y)&&y<=x+.001f&&x-y<.55f);
+            assert(std::abs(y-front(u,0))<=3.501f);
+            x=y;
+        }
+        assert(front(0,side)-front(1,side)>919 && std::abs(front(.5f,side))<3.51f);
+    }
+    for(float reach:{480.f,21616.f,34816.f})for(int speed=0;speed<3;++speed){
+        Plan distance{70,speed,35,12,1,reach};
+        float impact=distance.retreat()+distance.approach()*.5f;
+        auto at=[&](float t){return sample(distance,t);};
+        assert(std::abs(front(at(impact),0))<.01f);
+        assert(std::abs(front(at(impact+distance.crossing()),0)+reach)<.02f);
+        float prev=0;
+        for(float t=impact;t<impact+distance.crossing();t+=.05f){
+            auto f=at(t);
+            const float x=front(f,0);
+            assert(x<=prev+.01f && prev-x<16.f && f.level<1 && lift(distance,f)>69);
+            assert(f.velocity>0 && f.velocity<=315.f);
+            prev=x;
+        }
+        for(float t:{impact,impact+distance.crossing()})
+            assert(std::abs(at(t-.001f).velocity-at(t+.001f).velocity)<.6f);
+        assert(at(distance.end()+1).stage==Stage::Off);
+    }
+    puts("PASS map crossing, held wall height, velocity and shoreline timing");
     Plan beach{70,1,35,12,1};
     auto face=sample(beach,beach.start(0)+beach.surge()*.3f);
     assert(lift(beach,face)>65 && face.level<1 && front(face.progress,0)>100);
@@ -77,6 +106,7 @@ static void checkTide(int area){
     ui::push(id);step();assert(testInBounds());
     auto water=named(id,"Tsunami");
     assert(named(id,"Go to Rooftop").fn && *named(id,"Flood Streets").b);
+    assert(*named(id,"Cross Map").b);
     auto keep=named(id,"Keep Flooded");
     auto fx=named(id,"Breaking Foam");
     const auto moving=named(id,"Wave Front (Beta)");assert(moving.b && *moving.b);
@@ -91,11 +121,11 @@ static void checkTide(int area){
         for(int i=0;i<n;++i){testTide(1,100);ms+=100;tide::tick(ms*.001);}
     };
     advance(70);assert(testTide(1)<-8);
-    advance(90);assert(std::abs(testTide(1)-plan.top(0))<.01f);
+    advance(int(std::round(plan.surge()*10)));assert(std::abs(testTide(1)-plan.top(0))<.01f);
     assert(testTide(5)>50 && testTide(5)<=250 && testTide(7)>95.f);
     advance(50);assert(std::abs(testTide(1)-plan.bottom(1))<.01f);
-    advance(90);assert(std::abs(testTide(1)-plan.top(1))<.01f);
-    advance(140);assert(std::abs(testTide(1)-64)<.01f && testTide(4)>1);
+    advance(int(std::round(plan.surge()*10)));assert(std::abs(testTide(1)-plan.top(1))<.01f);
+    advance(int(std::round((plan.ebb()+plan.surge())*10)));assert(std::abs(testTide(1)-64)<.01f && testTide(4)>1);
     // The global sea stops rising while the visible front crosses open water.
     int expectedWrites=0;
     float expectedLevel=0;
@@ -122,7 +152,7 @@ static void checkTide(int area){
     assert(!*water.b && !tide::active() && testTide(1)==0 && testTide(2)==-1 && testTide(4)==1);
     *water.b=true;water.fn();testTide(1,50000);tide::tick(ms*.001);
     assert(tide::active() && testTide(1)>-.1f);
-    advance(1300);
+    advance(int(std::ceil(plan.end()*10)));
     assert(!tide::active() && testTide(1)==0 && testTide(2)==-1);
     auto writes=testTide(3);
     tide::recoverAfterReload();assert(testTide(3)==writes);

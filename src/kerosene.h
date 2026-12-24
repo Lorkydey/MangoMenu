@@ -826,6 +826,9 @@ namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)
 bool heartbeat(double now);  // UI fiber, every frame: false when another copy took the game over (then wait again)
 bool owner();                // this copy runs the game
+void checkMenuConflict();    // UI fiber only, on open and at a low frequency
+bool menuConflict();         // cached, safe to query while drawing
+inline constexpr char conflictTitle[] = "Kerosene detected · Possible conflict";
 bool otherCopyOwns();        // any thread: another copy runs the game now (a hot reload's new copy)
 void rescan();               // UI fiber: look for new plugins now
 void release();              // DllMain detach: give the game back

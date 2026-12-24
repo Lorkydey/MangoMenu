@@ -33,7 +33,7 @@ foreach ($name in 'ViceHook.dll','MangoMenu.asi') {
 if ((Get-FileHash -LiteralPath 'out\test\ViceHook.dll').Hash -eq (Get-FileHash -LiteralPath "$root\mods\ViceHook.dll").Hash) {
     throw 'Test bridge in the production package.'
 }
-foreach ($path in 'mango_breaker.hlsl','settings.default.ini','themes\coast.png','themes\mango.ini','mangologo.png','banner.png','locales\en-US.ini','vehicles.txt','weapons.txt','objects.txt') {
+foreach ($path in 'mango_breaker.hlsl','settings.default.ini','themes\coast.png','themes\mango.ini','mangologo.png','banner.png','locales\en-US.ini','locales\fr-FR.ini','vehicles.txt','weapons.txt','objects.txt') {
     if (!(Test-Path -LiteralPath "$root\mods\MangoMenu\$path" -PathType Leaf)) { throw "Missing $path" }
 }
 $settings = Get-Content -LiteralPath "$root\mods\MangoMenu\settings.default.ini"

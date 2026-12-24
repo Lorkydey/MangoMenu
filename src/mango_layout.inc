@@ -10,6 +10,7 @@ struct MenuDraft {
 struct MenuBounds {
     float x, y, scale, rightmost, bottommost;
     int rows;
+    float warningH;
 };
 MenuBounds bounds(const Frame& f) {
     const auto& page = get(f.menu);
@@ -17,7 +18,10 @@ MenuBounds bounds(const Frame& f) {
     const bool vitals = g_nav.size()==1 || page.image=="player";
     const bool hints = settings.showHints || draft.active;
     const float row = std::max(th::RowH,.001f);
-    const float top = th::BannerH + th::TitleH + th::CrumbH * (vitals ? 1.72f : 1.f);
+    // Keep warnings out of the list so a late plugin never shifts a selected action.
+    const float warningH = instance::menuConflict() && (f.menu==0 || page.image=="menu_settings")
+        ? th::TextSmall * 3.4f : 0.f;
+    const float top = th::BannerH + th::TitleH + th::CrumbH * (vitals ? 1.72f : 1.f) + warningH;
     const int lines = draft.active ? 2 : settings.fullHelp ? 5 : 2;
     const float desc = page.image=="mango_credits" ? 0.f : PY(12) + th::TextDesc * 1.38f * lines;
     const float fixed = top + desc + (hints ? th::FooterRowH * 2.f + PY(4) : PY(2));
@@ -27,6 +31,6 @@ MenuBounds bounds(const Frame& f) {
     const float height = (fixed + th::RowH * std::min(count,cap)) * scale;
     const float xmax = 1.f - .006f - settings.width * scale, ymax = std::max(.006f, .994f - height);
     return {std::clamp(draft.active ? draft.x : settings.x, .006f, xmax),
-            std::clamp(draft.active ? draft.y : settings.y, .006f, ymax),scale,xmax,ymax,cap};
+            std::clamp(draft.active ? draft.y : settings.y, .006f, ymax),scale,xmax,ymax,cap,warningH};
 }
 int visibleLimit() { return g_nav.empty() ? th::MaxVisible : bounds(g_nav.back()).rows; }
