@@ -1830,8 +1830,14 @@ static void checkFun() {
     if(cj){
         auto item=byName("Become CJ");
         assert(item.b&&item.fn&&!*item.b);
+        // The offline bridge includes the real ViceHook overlay. Its
+        // portable path must now work without a custom scene host.
         SetEnvironmentVariableW(L"MANGO_CJ_SCENE",nullptr);
+        auto hook=GetModuleHandleW(L"ViceHook.dll");
+        assert(hook&&GetProcAddress(hook,"mangoSkinOverlayV1"));
         *item.b=true;item.fn();
+        assert(*item.b && byName("Stop All").value()=="1 active");
+        byName("Stop All").fn();
         assert(!*item.b && byName("Stop All").value()=="0 active");
         SetEnvironmentVariableW(L"MANGO_CJ_SCENE",L"1");
         *item.b=true;item.fn();
