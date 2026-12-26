@@ -5,7 +5,7 @@
 
 <p align="center">
   <strong>Mango Menu</strong> for GTA VI · Offline story mode · Windows x64<br>
-  <img src="https://komarev.com/ghpvc/?username=Lorkydey-MangoMenu&amp;label=Views&amp;base=76000&amp;abbreviated=true&amp;color=0e75b6&amp;style=for-the-badge" alt="Mango Menu views with a custom 76,000 starting value" title="76,000 starting value plus README badge loads">
+  <img src="https://komarev.com/ghpvc/?username=Lorkydey-MangoMenu&amp;label=Views&amp;base=76000&amp;abbreviated=true&amp;color=0e75b6&amp;style=for-the-badge" alt="Mango Menu views with a custom 76,000 starting value" title="Total views">
   <a href="https://github.com/Lorkydey/MangoMenu/releases"><img src="https://img.shields.io/github/downloads/Lorkydey/MangoMenu/total?style=for-the-badge&amp;label=Downloads&amp;logo=github&amp;logoColor=white&amp;color=2ea44f" alt="Total downloads across all Mango Menu releases"></a>
   <a href="https://discord.gg/SY2AdKmb6F"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white" alt="Join the Mango Menu Discord"></a>
   <a href="https://tipeee.com/mangomenu"><img src="https://img.shields.io/badge/Tipeee-Donate-E30D24?style=for-the-badge&amp;logo=githubsponsors&amp;logoColor=white" alt="Donate to Mango Menu on Tipeee"></a>
