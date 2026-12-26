@@ -163,7 +163,7 @@ std::string name(uint32_t h) {
     return util::fmt("%08X", h);
 }
 
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && defined(_MSC_VER) && !defined(MANGO_SIM_WARDROBE)
 namespace {
 constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kResolveRva = 0x0526E340, kMetaRva = 0x00FE83B0, kRemoveRva = 0x027AB720;
@@ -714,11 +714,11 @@ bool read(const Ped&, std::vector<uint32_t>* out, std::string* why) {
     return true;
 }
 std::vector<uint64_t> simDefs;  // per simLook entry; 0 = the category hash stands in for the definition
-std::function<void(const std::vector<uint32_t>&)> simDress;  // what the game's dressing does in the simulator (tests set it)
+std::function<void(const Ped&, const std::vector<uint32_t>&)> simDress;  // target and look, simulator only
 bool canDress(std::string* why) { return supported(why); }
-bool dress(const Ped&, const std::vector<uint32_t>& items, std::string* why) {
+bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
     if (!supported(why)) return false;
-    if (simDress) simDress(items);
+    if (simDress) simDress(p, items);
     return true;
 }
 // A ped other than the one simLook stands for (a hidden ped Kerosene makes to read a look): its look, when a test gives one.
@@ -764,8 +764,10 @@ bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
 int simGender = 1;
 int bodyGender(const Ped&) { return simOn ? simGender : -1; }
 int itemFits(uint32_t item, int gender) { return !simOn || gender < 0 ? -1 : simNoKey.count(item) ? 0 : 1; }
-bool removeItem(const Ped&, uint32_t item, std::string* why) {
+std::function<bool(const Ped&, uint32_t)> simRemoveItem;
+bool removeItem(const Ped& p, uint32_t item, std::string* why) {
     if (!supported(why)) return false;
+    if (simRemoveItem) return simRemoveItem(p, item);
     for (size_t i = simDefs.size(); i-- > 0;)
         if (simDefs[i] == item) { simDefs.erase(simDefs.begin() + i); if (i < simLook.size()) simLook.erase(simLook.begin() + i); }
     return true;

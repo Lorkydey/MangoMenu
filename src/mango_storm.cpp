@@ -25,7 +25,9 @@ struct State {
     double clock=0,nextScan=0,last=0;
     uint32_t previousMs=0;
     bool timer=false;
-    std::vector<Vehicle> cars;
+    std::vector<Vehicle> cars;     // nearby candidates for the tornado only
+    std::vector<Vehicle> traffic;  // fresh script handles for this simulation step
+    size_t relay=0;
     Vector3 center{},windDir{};
     bool funnel=false;
     float age=0;
@@ -49,6 +51,7 @@ void dissipate(){
 }
 void clear(){
     dissipate();
+    state.traffic.clear();state.relay=0;
     state.cars.clear();state.owner={};state.nextScan=state.clock=state.last=0;state.timer=false;
 }
 bool hasVelocity(){return game::nativeOk(0x95BE623A0D24F67Eull) && game::nativeOk(0x91692E90E3664484ull);}
@@ -72,11 +75,80 @@ bool streetCar(Vehicle v,Vehicle mine){
     Street road;
     return game::exists(v)&&ENTITY::IS_ENTITY_A_VEHICLE(v)&&eligibleCar(road,v,mine,state.owner,Effect::funnel);
 }
+// The player's AI list is short even if we drop its distance filter. Ask
+// the scene for streamed vehicles, independent of the player's position.
+// The 60 x 68 world tiles are 512 m wide and centred at (-4096,0).
+// This query does not request streaming, take ownership or spawn vehicles.
+bool loadedTraffic(std::vector<Vehicle>& out){
+    static const bool supported=
+        game::nativeOk(0xCCDFF9A55E50E9F7ull) && game::nativeOk(0xEFAB646D8ED43960ull) &&
+        game::nativeOk(0xAC10A3892CF89A2Eull) && game::nativeOk(0xF9ACE1E1A64A83B4ull) &&
+        game::nativeOk(0x539FE756AA0D1C8Aull) && game::nativeOk(0xF05489EDD8A5D1D3ull) &&
+        game::nativeOk(0xE8C8E64C1A873751ull);
+    if(!supported)return false;
+    const int set=ITEMSET::CREATE_ITEMSET(TRUE);
+    if(!set||!ITEMSET::IS_ITEMSET_VALID(set))return false;
+    struct Release {
+        int set;
+        ~Release(){ITEMSET::DESTROY_ITEMSET(set);}
+    } release{set};
+    constexpr int vehicleType=2;
+    const int found=ENTITY::_GET_ENTITIES_NEAR_POINT({-4096.f,0,0},24000.f,set,vehicleType);
+    const int count=ITEMSET::GET_ITEMSET_SIZE(set);
+    // Reject malformed counts instead of reading indices outside the collection.
+    if(found<0||count<=0||count>16384)return false;
+    out.reserve(size_t(count));
+    for(int i=0;i<count;++i){
+        const int item=ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(i,set);
+        const auto v=MISC::_GET_VEHICLE_FROM_INDEXED_ITEM(item);
+        if(v.valid())out.push_back(v);
+    }
+    return !out.empty();
+}
+// Older hosts can lack item sets. Use the other pedestrians' lists too,
+// rotating the observers so a crowded junction cannot monopolise the scan.
+void relayTraffic(std::vector<Vehicle>& out){
+    const auto peds=game::pedsNear(state.owner,512);
+    const auto n=std::min<size_t>(peds.size(),6);
+    for(size_t i=0;i<n;++i){
+        auto p=peds[state.relay++%peds.size()];
+        const auto riding=PED::GET_VEHICLE_PED_IS_USING(p,FALSE);
+        if(riding.valid())out.push_back(riding);
+        const auto seen=game::vehiclesNear(p,512);
+        out.insert(out.end(),seen.begin(),seen.end());
+    }
+}
+bool roadModel(Vehicle car){
+    const auto key=game::modelOf(car);
+    if(!key)return false;
+    const auto* model=models::find(models::VEHICLES,key);
+    if(!model)return !game::modelIsBoat(key);
+    const auto& group=model->category;
+    if(group=="Boats"||group=="Helicopters"||group=="Planes"||group=="Trailers & Trains")return false;
+    for(auto name:{"buzzard","cargobob","crake","lazer","maverick","polmav","valkyrie","coastguard"})
+        if(model->name==name)return false;
+    return true;
+}
 void express(Vehicle mine){
     if(!opt.fast)return;
+    auto& traffic=state.traffic;
+    traffic.clear();
+    const bool scene=loadedTraffic(traffic);
+    // Also cover a fresh local vehicle while the spatial index catches up.
+    const auto nearby=game::vehiclesNear(state.owner,512);
+    traffic.insert(traffic.end(),nearby.begin(),nearby.end());
+    if(!scene)relayTraffic(traffic);
+    std::sort(traffic.begin(),traffic.end(),[](Entity a,Entity b){
+        return a.a<b.a||(a.a==b.a&&a.b<b.b);
+    });
+    traffic.erase(std::unique(traffic.begin(),traffic.end()),traffic.end());
     Street road;
-    for(auto car:state.cars){
-        if(!caught(car))forceTraffic(road,car,mine,state.owner,opt.speed);
+    for(auto car:traffic){
+        if(car==mine||caught(car)||!game::exists(car)||!ENTITY::IS_ENTITY_A_VEHICLE(car))continue;
+        if(!roadModel(car))continue;
+        // Check the live seat every time. A car can stream in a step before
+        // its driver, or become the player's vehicle between two steps.
+        forceTraffic(road,car,mine,state.owner,opt.speed);
     }
 }
 
@@ -207,8 +279,8 @@ void tick(double now){
     dt=std::min(dt,.1f);
     state.clock+=dt;
     Vehicle mine=game::vehicle();
-    if(opt.fast||state.clock>=state.nextScan){
-        state.cars=game::nearbyVehicles(opt.wind?135.f:70.f,opt.wind?42:36);
+    if(opt.wind&&state.clock>=state.nextScan){
+        state.cars=game::nearbyVehicles(135.f,42);
         state.nextScan=state.clock+.14;
     }
     gusts(mine,dt);
@@ -221,6 +293,7 @@ void build(int page){
     };
     ui::get(page)
         .toggle("Extreme Traffic",&opt.fast,"Instant street traffic speed, even at red lights.",[validate]{
+            state.traffic.clear();state.relay=0;
             validate(opt.fast);
             if(opt.fast&&(!game::nativeOk(0xA44F6468DBED263Full)||!game::nativeOk(0x8F49AC9944BF22DDull)||
                          !game::nativeOk(0x8832864DA60C0E9Aull))){
@@ -229,7 +302,7 @@ void build(int page){
         }).noSave()
         .integer("Traffic Speed",&opt.speed,100,500,25,"%d km/h","Target speed for Extreme Traffic. Applies immediately.").noSave()
         .toggle("Tornado",&opt.wind,"A thunderstorm rolls in. A 98 m funnel sweeps up traffic for 48 seconds.",[validate]{
-            dissipate();validate(opt.wind);
+            dissipate();state.nextScan=0;validate(opt.wind);
             if(opt.wind&&(!game::nativeOk(0x98DF1D7AC33CD18Cull)||!game::nativeOk(0x36B017C42C5B56A0ull))){
                 opt.wind=false;util::notify("Storm particles unavailable");
             }

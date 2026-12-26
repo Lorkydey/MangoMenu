@@ -10,7 +10,7 @@ static void checkFavoritesWheel(bool& god){
  using namespace padTest;
  constexpr auto wheel=ui::Hotkey::FavoritesWheel;
  const bool original=god;
- assert(ui::padCombo(wheel)==0 && !ui::hotkey(wheel));
+ assert(ui::padCombo(wheel)==0 && !ui::hotkey(wheel) && !ui::settings.favoritesWheel);
  auto move=[&](WORD buttons=0,SHORT ry=0){
   frame(buttons,0,0,0,ry);mx::tick(t);assert(!ui::isOpen());
  };
@@ -22,6 +22,40 @@ static void checkFavoritesWheel(bool& god){
  }
  constexpr WORD pair=0x0040|rs;
  ui::settings.pads[int(wheel)]=pair;
+ auto press=[](int vk,bool release=false){
+  ui::onKeyboard(vk,1,0,FALSE,FALSE,release,release);step();mx::tick(t);
+ };
+ // Issue #32: switched off, neither a bound pair nor Alt+X may open it.
+ move(pair,31000);assert(!testCopy(L"Release to use"));move();assert(god==original);
+ detach();
+ press(VK_MENU);press('X');press(VK_UP);assert(!testCopy(L"Release to use"));
+ press(VK_UP,true);press('X',true);press(VK_MENU,true);assert(god==original);
+ // A beta 27 shortcut without the switch keeps its wheel; a saved choice wins.
+ {
+  settingsm::save();settingsm::load();assert(!ui::settings.favoritesWheel);
+  ui::settings.favoritesWheel=true;settingsm::save();settingsm::load();assert(ui::settings.favoritesWheel);
+  const auto file=util::dataDir()+L"settings.ini";
+  auto upgrade=[&](const char* shortcut,const char* saved){
+   util::Ini all,old;assert(all.load(file));
+   for(auto& row:all.kv)if(row.first!="favorites_wheel"&&row.first!="favorites_wheel_pad")old.kv.push_back(row);
+   old.set("favorites_wheel_pad",shortcut);if(saved)old.set("favorites_wheel",saved);
+   old.saveSoon(file,"");settingsm::load();
+  };
+  for(auto pairName:{"LB+RB","RB+LB","B+RS","RB+Left"}){
+   upgrade(pairName,nullptr);assert(!ui::padCombo(wheel)&&!ui::settings.favoritesWheel);
+  }
+  upgrade("RB+LB","1");assert(!ui::padCombo(wheel)&&ui::settings.favoritesWheel);
+  move(rb);move(lb|rb,31000);assert(!testCopy(L"Release to use"));move();detach();assert(god==original);
+  upgrade("LS+RS",nullptr);assert(ui::padCombo(wheel)&&ui::settings.favoritesWheel);
+  settingsm::clearHotkey(wheel);settingsm::load();
+  assert(!ui::settings.favoritesWheel && !ui::padCombo(wheel));
+  press(VK_MENU);press('X');press(VK_UP);assert(!testCopy(L"Release to use"));
+  press(VK_UP,true);press('X',true);press(VK_MENU,true);assert(god==original);
+  upgrade("LS+RS","0");assert(ui::padCombo(wheel)&&!ui::settings.favoritesWheel);
+  upgrade("none",nullptr);assert(!ui::settings.favoritesWheel);
+  ui::settings.favoritesWheel=true;
+ }
+ ui::settings.pads[int(wheel)]=pair;
  move(pair,31000);assert(testCopy(L"Release to use"));
  move(pair|b);move(pair,31000);move();assert(god==original);
  move(pair,31000);detach();mx::tick(t);assert(god==original);
@@ -29,12 +63,19 @@ static void checkFavoritesWheel(bool& god){
  move(lb);move(lb|rb,31000);move();assert(god!=original);
  ui::settings.pads[int(wheel)]=0;
  detach();
- auto press=[](int vk,bool release=false){
-  ui::onKeyboard(vk,1,0,FALSE,FALSE,release,release);step();mx::tick(t);
- };
  press(VK_MENU);press('X');press(VK_UP);assert(testCopy(L"Release to use"));
  press(VK_UP,true);press('X',true);press(VK_MENU,true);assert(god==original);
- puts("PASS mask controls, opt-in favorites wheel, cancel, disconnect and Alt+X");
+ // Ctrl+G may not start Spooner Mode from the game unless switched on.
+ assert(!ui::settings.spoonerKey);
+ bool& spoon=*ui::get(mangoTarget(mangoTarget(mangoTarget(0,"World"),"Mango Creator"),"Scene Editor")).items.at(0).b;
+ auto ctrlG=[&]{press(VK_CONTROL);press('G');spooner::tick(t,.016f);const bool on=spoon||spooner::active();
+  press('G',true);press(VK_CONTROL,true);return on;};
+ assert(!ctrlG());
+ ui::settings.spoonerKey=true;assert(ctrlG());assert(!ctrlG());
+ ui::settings.spoonerKey=false;spoon=true;assert(!ctrlG());spooner::off();
+ ui::settings.favoritesWheel=false;settingsm::save();
+ puts("PASS issue 32 mask binding migration, duplicate rejection and clearing the wheel");
+ puts("PASS wheel off by default, mask controls, opt-in favorites wheel, cancel, disconnect and Alt+X");
 }
 static void checkMangoExpansion(){
  int home=0,quick=mangoTarget(home,"Quick Access"),vehicle=mangoTarget(home,"Vehicles"),worldPage=mangoTarget(home,"World");

@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <set>
 
@@ -82,7 +83,7 @@ bool child(int inv, const uint64_t* guid, int i, Rec* r) {
 }
 }  // namespace
 
-namespace closet { bool local(const CatItem& c); }
+namespace closet { bool local(const CatItem& c); bool studioOnly(const CatItem& c); }
 
 int inventoryOf(const Ped& p) { return game::exists(p) ? vh::invoke<int>(kGetInventoryId, p) : -1; }
 
@@ -471,7 +472,7 @@ void applyList(const std::string& list, std::string what, int forLead = -1) {
         for (uint32_t id : want) {
             const auto* item=catalog(id);
             if (isBody(id) || owned(id) || !item) continue;
-            const bool mango=closet::local(*item);
+            const bool mango=closet::studioOnly(*item) || closet::local(*item);
             if (oneBuild || mango || g_giveRefused.count(id) || !ensureOwned(id)) {
                 if (!oneBuild && !mango) g_giveRefused.insert(id);
                 live.push_back(id);
@@ -482,7 +483,7 @@ void applyList(const std::string& list, std::string what, int forLead = -1) {
         // Take off what the outfit doesn't have (a hat, glasses...), then put on what it does.
         const std::vector<Owned> before = g_c.items;
         for (const Owned& o : before) {
-            if (!o.worn || isBody(o.item) || in(want, o.item) || !catalog(o.item)) continue;
+            if (!o.worn || isBody(o.item) || in(want, o.item) || !catalog(o.item) || closet::studioOnly(*catalog(o.item))) continue;
             const uint64_t g[2] = {o.guid[0], o.guid[1]};
             equip(g_c.inv, g, false);
             cameOff.push_back(o.item);
@@ -491,7 +492,7 @@ void applyList(const std::string& list, std::string what, int forLead = -1) {
         }
         for (uint32_t id : want) {
             const Owned* o = owned(id);
-            if (!o || o->worn || isBody(id)) continue;
+            if (!o || o->worn || isBody(id) || (catalog(id) && closet::studioOnly(*catalog(id)))) continue;
             const uint64_t g[2] = {o->guid[0], o->guid[1]};
             equip(g_c.inv, g, true);
             wentOn.push_back(id);
@@ -631,7 +632,19 @@ void rememberOriginal() {
 constexpr uint64_t kGetOutfit = 0x8213FCAC2369AA2Bull;
 constexpr uint64_t kSetOutfit = 0x12E2F421D207632Dull;
 uint32_t charHash() { return whoMale() ? kJason : kLucia; }
-uint32_t storyOutfit() { return uint32_t(vh::invoke<int>(kGetOutfit, charHash())); }
+// This native also returns the most recently applied cosmetic on some
+// builds. Treating a nail dye or haircut as a mission outfit blocks the
+// confirmation and can put its item ID in the restore-story slot.
+bool salonItem(uint32_t id){
+    auto* c=catalog(id);
+    return c && c->cat<kCatCount && c->parts<kCatCount &&
+           (kCats[c->cat].group==1 || kCats[c->parts].group==1);
+}
+uint32_t outfitOverride(uint32_t lead){
+    auto id=uint32_t(vh::invoke<int>(kGetOutfit,lead));
+    return salonItem(id)?0:id;
+}
+uint32_t storyOutfit() { return outfitOverride(charHash()); }
 std::string storyKey() { return util::fmt("%s_story", whoMale() ? "jason" : "lucia"); }
 int g_noRecord = 0;  // taking a look off: what the game holds then is the outfit it made for the look, not a story outfit
 void clearStoryOutfit() {
@@ -650,6 +663,7 @@ void clearStoryOutfit() {
     util::log("wardrobe: %s's outfit override %08X cleared (Restore Story Outfit puts it back)", whoName(), cur);
 }
 bool ensureOwned(uint32_t id) {
+    if (auto* c=catalog(id); !c || closet::studioOnly(*c)) return false;
     if (owned(id)) return true;
     std::string why;
     const bool ok = vspawn::giveItem(storyPed(), id, 1, &why);
@@ -698,13 +712,13 @@ Places placesOf(uint32_t item) {
 std::vector<uint32_t> unequipReplaced(uint32_t item) {
     std::vector<uint32_t> off;
     const CatItem* ci = catalog(item);
-    if (!ci) return off;
+    if (!ci || closet::studioOnly(*ci)) return off;
     const uint32_t replaces = placesOf(item).replaces;
     const std::vector<Owned> before = g_c.items;
     for (const Owned& o : before) {
         if (!o.worn || o.item == item || isBody(o.item)) continue;  // a new "Other" piece never takes the body off
         const CatItem* c = catalog(o.item);
-        if (!c || (c->parts != ci->parts && !(replaces & placesOf(o.item).places))) continue;
+        if (!c || closet::studioOnly(*c) || (c->parts != ci->parts && !(replaces & placesOf(o.item).places))) continue;
         const uint64_t g[2] = {o.guid[0], o.guid[1]};
         equip(g_c.inv, g, false);
         off.push_back(o.item);
@@ -890,6 +904,19 @@ void storyLiveOff(uint32_t item, uint32_t cat, std::string name);   // posts a j
 void setPiece(uint32_t id, std::string name, bool on) {
     if (isBody(id)) return util::notify(i18n::tr("That's the body: it stays").c_str());
     if (wearingLook()) return;
+    if(const auto* c=catalog(id); c && closet::studioOnly(*c)){
+        // Keep services separate from ownership, including legacy saves.
+        const auto p=persPed();
+        if(p!=game::me() || p!=game::basePed())return util::notify("Switch to your active character");
+        if(!on)return util::notify("Choose a replacement in Outfit Studio");
+        if(jobs::busy() || jobs::queued())return util::notify("Wait for the current change");
+        jobs::post("Applying style",[p,id,name]{
+            if(p!=game::me() || p!=game::basePed() || p!=persPed() || !alive(p) || wearingLook())return;
+            wearOnPed(p,whoLabel(),id,name);
+            if(ui::isOpen())ui::refresh();
+        });
+        return;
+    }
     if (!on) {
         // Hair, hair colour, makeup, tattoos, nails: the game keeps them on the character (only piercings come off).
         const CatItem* c = catalog(id);
@@ -938,7 +965,7 @@ void setPiece(uint32_t id, std::string name, bool on) {
                         const bool replaced = std::find(itsParts.begin(), itsParts.end(), q.cat) != itsParts.end();
                         if (!replaced) { rebuildable = false; break; }
                     }
-            const bool mango=nc && !owned(id) && closet::local(*nc);
+            const bool mango=nc && !owned(id) && (closet::studioOnly(*nc) || closet::local(*nc));
             if (rebuildable) {
                 const bool isLive = mango || (!owned(id) && (g_giveRefused.count(id) || !ensureOwned(id)));
                 if (isLive && !mango) {
@@ -1126,6 +1153,7 @@ void restoreStoryOutfit() {
             return util::notify("No story outfit was replaced yet");
         }
         const uint32_t outfit = uint32_t(strtoul(saved.c_str(), nullptr, 16));
+        if(salonItem(outfit))return util::notify("No story outfit was replaced yet");
         vh::invoke<void>(kSetOutfit, charHash(), outfit);
         // Dressed in place: the clothes off, then the game dresses the character in the outfit (an item bundle). If that
         // shows nothing, the respawn (the game dresses a respawned story character in its story outfit).
@@ -1570,7 +1598,7 @@ bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std:
         }
     if (quiet) return true;
     if (ownHair)
-        util::notify(i18n::tr("%s: %s is on, but colours only show on the catalog's hairstyles. Put one on from Hair & Body > Hairstyles first").c_str(),
+        util::notify(i18n::tr("%s: %s is on, but colours only show on the catalog's hairstyles. Pick a cut in Hair & Beauty > Hairstyles first").c_str(),
                      who.c_str(), name.c_str());
     else if (shows) util::notify("%s: %s", who.c_str(), name.c_str());
     else util::notify(i18n::tr("%s: %s was put on, but nothing changed on screen (it may not fit this body)").c_str(), who.c_str(), name.c_str());
@@ -3089,13 +3117,17 @@ void liveTick(double now) {
 }
 }  // namespace
 
+namespace fitting { void bind(ui::Menu&,uint32_t,bool); }
 #include "mango_unlocks.inc"
 #include "mango_hair.inc"
 #include "mango_outfits.inc"
+#include "mango_fitting.inc"
 
 int buildMenu() {
     int id = ui::create("Wardrobe", "wardrobe");
     int clothing = ui::create("Clothing", "wardrobe_clothing");
+    fitting::clothing=clothing;
+    fitting::advanced=id;
     int body = ui::create("Hair & Body", "wardrobe_body");
     g_catMenu = ui::create("Category", "wardrobe_category");
     g_wearingMenu = ui::create("Wearing Now", "wardrobe_wearing");
@@ -3126,9 +3158,6 @@ int buildMenu() {
                [] { ui::refresh(); })
             .val([] { return whoLabel(); })
             .noSave();
-        if(persPed()==me)closet::shortcut(m);
-        m.link("Wearing Now", g_wearingMenu, i18n::tr("Everything the character has on in the wardrobe. Select an item to take it off."))
-            .val([] { int n = 0; for (auto& o : g_c.items) n += o.worn && !isBody(o.item); return util::fmt("%d", n); });
         m.action(i18n::tr("Take Off Everything"), i18n::tr("Takes every piece of clothing and every accessory off "
                  "the character you control (Jason, Lucia or a model you became), underwear included; hair, face and "
                  "body stay, and a model with no body under its clothes only loses its accessories. The wardrobe "
@@ -3140,8 +3169,8 @@ int buildMenu() {
             .noSave();  // never undresses anyone by itself at a game start (Remember Options)
         m.action(i18n::tr("Put Clothes Back"), i18n::tr("Jason or Lucia: dressed again where they stand, in what their wardrobe says they wear. "
                  "Another model: pick it again in Model Changer."), [] { putBack(); });
-        m.link("Clothing", clothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on, owned or not.");
-        m.link("Hair & Body", body, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
+        if(persPed()!=me)m.link("Clothing", clothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on, owned or not.");
+        if(persPed()!=me)m.link("Hair & Body", body, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
         // #40: the mission and cutscene outfits the game keeps as looks of Jason's and Lucia's own models (until 0.11.0
         // this page was only reachable as a model from Model Changer, which breaks the story; here it's the real one).
         m.link("Character Looks", g_liveLooks, i18n::tr("Every look the game has for the character's own model, each a whole outfit, the ones it only "
@@ -3158,7 +3187,7 @@ int buildMenu() {
             .markNew("0.11.0");
         m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, butt, body size, face shape, "
                "clothes fit and bounce. Jason and Lucia each keep their own.").exp();
-        m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
+        m.link("Story Slots", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
         m.toggle("Wardrobe Items Only", &g_ownedOnly, "Show owned items and local Mango unlocks. Turn off to browse the full catalog.",
@@ -3192,6 +3221,9 @@ int buildMenu() {
         reload();
         m.title = catTitle(g_cat, g_male == 1);
         if (salon::menu(m)) return;
+        std::set<uint32_t> actual;
+        const bool beauty=kCats[g_cat].group!=0;
+        if(beauty)closet::readInk(persPed(),actual);
         m.action(util::fmt("Search in %s", i18n::tr(m.title).c_str()), "Filter by name or colour.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         const std::string f = util::lower(m.filter);
@@ -3206,6 +3238,21 @@ int buildMenu() {
             bool onLive = false;
             for (const auto& [it, ct] : live) if (it == c.id) onLive = true, liveCat = ct;
             const Owned* o = owned(c.id);
+            if(beauty){
+                if(!closet::wearable(c) || !fits(c))continue;
+                const auto id=c.id;
+                const bool on=actual.count(id) || (beardNow && id==beardNow);
+                if(!on && g_ownedOnly && !o && !closet::local(c))continue;
+                auto text=label(c);
+                if(!f.empty() && util::lower(text).find(f)==std::string::npos)continue;
+                const Ped owner=persPed();
+                m.action(text,catName=="Hair Color"?"Select a catalog hairstyle first to see the color.":"Select to wear on this look.",[owner,id,text,on]{
+                    if(owner!=game::me())return util::notify("Character changed");
+                    if(!on)setPiece(id,text,true);
+                }).val([on]{return on?i18n::tr("Wearing"):std::string{};});
+                if(!on)fitting::bind(m,id);
+                continue;
+            }
             // A piece of the other gender is listed only with Both Genders on, unless it's on the character: what's
             // worn can always be found and taken off.
             if (!fits(c) && !onLive && !(o && o->worn)) continue;
@@ -3231,6 +3278,7 @@ int buildMenu() {
                                idv, i18n::tr(c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : "").c_str()) + (mango || has ? "" : flagNote(c)),
                      [idv, l, worn] { setPiece(idv, l, !worn); })
                 .val([worn, has, mango] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : mango ? "Mango" : "Add"); });
+            if (!kCats[g_cat].group && isClothing(idv)) fitting::bind(m,idv);
         }
     };
 
@@ -3245,7 +3293,7 @@ int buildMenu() {
                 .val([] { return i18n::tr("Put On"); });
         }
         for (const Owned& o : g_c.items) {
-            if (!o.worn || isBody(o.item)) continue;  // the body isn't a piece you can take off
+            if (!o.worn || isBody(o.item) || (catalog(o.item) && closet::studioOnly(*catalog(o.item)))) continue;
             const CatItem* c = catalog(o.item);
             if (!c) continue;
             std::string l = label(*c);
@@ -3280,6 +3328,7 @@ int buildMenu() {
             ++saved;
             m.action(util::fmt("Wear Outfit %d", s), "Change into this saved outfit.", [cur, s] { applyList(cur, util::fmt("outfit %d", s)); })
                 .val([cur] { return i18n::tr(storyHasExact(cur) ? "saved 1:1" : "saved"); });
+            fitting::bind(m,uint32_t(s),false);
             outfitRow(m, ini, key, s, true);
         }
         if (!saved)
@@ -3361,6 +3410,7 @@ int buildMenu() {
 void tick(double now) {
     closet::tick();
     liveTick(now);
+    fitting::tick(now);
     salon::tick(now);
     if (!g_keep || now < g_keepNext) return;
     g_keepNext = now + kKeepEvery;
@@ -3848,6 +3898,7 @@ void testWearExtraStory(uint32_t item, uint32_t pack) {
 void testPhoneCase(uint32_t id) { phoneCase(id, itemName(id)); }
 std::string testCatTitle(uint32_t id, bool male) { const CatItem* c = catalog(id); return c ? catTitle(c->cat, male) : std::string(); }
 int testBehaviourCat(uint32_t id) { const CatItem* c = catalog(id); return c ? int(c->parts) - int(c->cat) : 0; }  // != 0: listed elsewhere than its type
+bool testSalonItem(uint32_t id){ return salonItem(id); }
 void testTakeAll() { takeAll(); }
 // The simulator (#40): a Character Look on Jason's or Lucia's own ped from their Wardrobe page, and the look Kerosene last put on it.
 void testStoryLook(int index) { g_liveMode = Live::Story; liveLook(index); }
@@ -3857,28 +3908,34 @@ int testStoryLastLook() { return game::exists(persPed()) ? lastLook(persPed()) :
 
 namespace wardrobe {
 int mangoStudio(){
- int page=ui::create("Outfit Studio","mx_looks");
+ const int page=ui::create("Outfit Studio","mx_looks");
+ const int sets=buildMangoOutfits();
+ fitting::saved=ui::create("Saved Looks","mango_saved_looks");
  closet::studio=page;
  ui::get(page).remember=false;
- ui::get(page).rebuild=[](ui::Menu& m){
+ ui::get(page).rebuild=[sets](ui::Menu& m){
   g_liveMode=Live::Self;
-  util::Ini file;loadOutfits(file);
-  m.action("Wardrobe Anywhere","Original wardrobe in free roam.",nativeWardrobe::open).exp();
   g_who=0;
   closet::readFlags();
-  if(closet::order.running){
-   m.link("Unlock progress",closet::page,"Check inventory additions or stop.");
-  }else{
-   closet::Scan s;
-   if(closet::scan(s,closet::clothesOnly)){
-    closet::groupsMenu(m,s);
-    m.link("Wearing Now",g_wearingMenu,"Remove individual pieces.",[]{g_who=0;});
-   }
+  m.link("Presets",sets,"Browse complete looks. Select to wear.");
+  // Browsing is independent of the locker and of the inventory worker.
+  for(int group:{closet::Clothing,closet::Accessories,closet::Beauty,closet::Tattoos}){
+   m.link(closet::names[group],closet::groups[group],"Browse to preview. Select to wear.",[group]{
+    g_who=0;
+    if(group==closet::Tattoos){g_cat=closet::tattooCat;ui::get(g_catMenu).filter.clear();}
+   });
   }
-  static int rotation=0;
-  m.integer("Turn Around",&rotation,-180,180,15,"%d deg","Rotate your character.",[]{
-    if(game::exists(game::me())&&!game::vehicle().valid())ENTITY::SET_ENTITY_HEADING(game::me(),float(rotation)*.017453293f);
-  });
+  closet::rewardLink(m,whoMale());
+  m.link("Wearing Now",g_wearingMenu,"Review your current look.",[]{g_who=0;});
+  m.link("Saved Looks",fitting::saved,"Save, rename and wear looks.");
+  if(ui::settings.previews)
+   m.integer("Rotate Preview",&fitting::rotation,-180,180,15,"%d deg","Rotate your character.",[]{}).noSave();
+  closet::shortcut(m);
+  m.link("Advanced",fitting::advanced,"Story slots, wardrobe filters and character tools.");
+ };
+ ui::get(fitting::saved).rebuild=[](ui::Menu& m){
+  g_liveMode=Live::Self;
+  util::Ini file;loadOutfits(file);
   for(int n=1;n<=slotCount(file,"slots");n++){
    auto slot=readSlot(file,n);auto k=slotKey(n);
    auto save=[n]{jobs::post("Saving look",[n]{
@@ -3890,6 +3947,7 @@ int mangoStudio(){
     auto title=util::fmt("Look %d",n);
     m.action(title,slotSummary(slot),[n]{g_liveMode=Live::Self;wearSlot(n);})
     .val([slot]{return slotWho(slot);});
+    fitting::bind(m,uint32_t(n),false);
     outfitRow(m, file, k, n, true);
    }
   }

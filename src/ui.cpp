@@ -754,8 +754,8 @@ const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode"
 const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key", "waypoint_key",
                                   "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key",
                                   "reload_plugins_key", "favorites_wheel_key"};  // ViceHook owns reload_plugins_key
-const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0, 0};
-const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
 // larp and its forks (0.10.2, PR #49 by Marek-Codex; issues #43 and #39). larp uses F6 (lets the mouse go, in its
 // mouse-and-keyboard mode), F7 (its first-person view, since 4.3), F9 (its performance panel) and F10 (its settings
 // menu); GIMZZY's build F2 (lets the mouse go). Read in larp-amd's source, 2026-12-06 (crates/larp-hle/src/modules/
@@ -764,21 +764,21 @@ const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0
 // forks (LarpCity, MiniXS, Vodka, bandaid) have them too: Kerosene's menu on F5 flipped force on-foot with every
 // opening, so W and S stopped driving after an odd number (#43, #39). So under larp the menu is F4, clean recording F3,
 // Ghost Observer F1, and F5 and F8 are larp's. Applies to larp, GIMZZY's build, larp-amd, LarpCity and bandaid.
-const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
 // Nerr (larp one folder down, runtime\bin\larp.exe beside "Nerr Launcher.exe") keeps F1 to F4 (settings, FPS advisor,
 // performance and pipeline panels), F7 (Menyoo) and F9 (the mouse) itself, so larp's F4 / F3 / F1 can't be its keys:
 // the menu stays on F5 there (tested on Nerr 4.0 r5 in 0.10.1; its larp has no force on-foot key: no such text in its
 // larp.exe, 2026-12-10), clean recording F8, Ghost Observer Home.
-const int kAutoNerr[] = {VK_F5, VK_F8, VK_HOME, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoNerr[] = {VK_F5, VK_F8, VK_HOME, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
 // MiniXS (Androtim/MiniXS, read 2026-12-10: crates/larp-hle/src/modules/gameinput.rs, gameinput/mouse.rs) uses F1 and
 // F10 (its menu), F3 (its performance panel), F5 (force on-foot), F6 (mouse capture), F7 (first person), F8 (vehicle
 // camera auto-center) and F12 (screenshots); F9 it leaves to PresentMon.
-const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
 // Vodka (skuza's fork of larp) uses F5 (force on-foot), F6 (cursor lock), F7 (first person), F8 (vehicle camera
 // auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
 // Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
 // Its default bindings.ini has no F1-F4, F11 or F12.
-const int kAutoVodka[] = {VK_F4, VK_F3, VK_F2, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoVodka[] = {VK_F4, VK_F3, VK_F2, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
 // Character (0.11.0, issue #41) have no automatic key (0 above) on any layer: a stray press would move you, take the
@@ -951,7 +951,7 @@ int autoHotkey(Hotkey h) {
         if (h == Hotkey::Noclip) return VK_HOME;
         return kAutoVodka[int(h)];
     }
-    if (h == Hotkey::FirstPerson && mango_ports::is("larp-more-better")) return VK_END;
+    if (h == Hotkey::FirstPerson) return 0;  // opt-in: a stray press changed the camera (F12 is Steam's screenshot key too)
     if (h == Hotkey::Menu) return VK_F11;
     if (h == Hotkey::Noclip) return underNerr() ? VK_F5 : VK_F4;
     switch (layer()) {
@@ -1940,7 +1940,8 @@ void navigate() {
             }else stepVehicle(f,step);
             return;
         }
-        if(it.browse && (g_btn[B_LEFT].fired || g_btn[B_RIGHT].fired)) {
+        if(it.browse && (!it.fittingId || wardrobe::fittingCamera()) &&
+           (g_btn[B_LEFT].fired || g_btn[B_RIGHT].fired)) {
             auto step=it.browse;
             step(g_btn[B_LEFT].fired?-1:1);
             return;
@@ -2664,11 +2665,13 @@ void drawMenu(double frameTime) {
         bool adj = cur && cur->adjustable();
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
         const bool cars=cur && !g_pick && carArrows(*cur);
+        const bool spin=cur && cur->fittingId && cur->browse && !g_pick && wardrobe::fittingCamera();
         const bool alternate = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
-        adj = adj || cars;
+        adj = adj || cars || spin;
         bool page = !cars && !adj && !alternate && n > visibleLimit();
-        const auto carLabel=[&](bool pad)->std::string{
+        const auto browseLabel=[&](bool pad)->std::string{
+            if(spin)return std::string(pad?"D-Pad L/R   ":"← →   ")+i18n::tr("Spin");
             if(carRow(*cur))return (pad?padButtonName(0x4000)+"   ":i18n::tr("Space")+"   ")+i18n::tr(rightHint);
             return std::string(pad?"D-Pad L/R   ":"← →   ")+i18n::tr(cur->partSlot || cur->focusSlot?"Preview":"Browse");
         };
@@ -2684,14 +2687,14 @@ void drawMenu(double frameTime) {
             footerCell((g_usingPad ? padButtonName(0x2000)+"   "+i18n::tr("Cancel") : "Backspace   Cancel").c_str(),x+w*.5f,w*.5f,r2,true);
         } else if (!g_usingPad) {
             footerCell(cars && alternate?"← →   Browse":"↑ ↓   Browse", x, w * 0.5f, r1, true);
-            footerCell((cars ? carLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "← →   Page" : "← →   Adjust")).c_str(),
+            footerCell((cars || spin ? browseLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "← →   Page" : "← →   Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(g_pick ? "Enter   Bind" : creditLink ? "Enter   Open" : "Enter   Select", x, w / 3.f, r2, !creditPage || creditLink);
             footerCell("⌫   Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + "   " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
             footerCell("L-stick / D-pad", x, w * 0.5f, r1, true);
-            footerCell((cars ? carLabel(true) : alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
+            footerCell((cars || spin ? browseLabel(true) : alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
             // position: the bottom button selects, as A does on Xbox). The translated Xbox labels with the button swapped.

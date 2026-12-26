@@ -20,6 +20,8 @@ link /nologo /DLL out\obj\*.obj out\obj\menu_locales.res out\hook\ViceHook.lib u
 
 cl %CXX% /Foout\test\ /Feout\test\release-feed-test.exe tests\release_feed.cpp out\obj\release_feed.obj || exit /b 1
 out\test\release-feed-test.exe || exit /b 1
+cl %CXX% /Foout\test\ /Feout\test\cj-scene-test.exe tests\cj_scene.cpp || exit /b 1
+out\test\cj-scene-test.exe resources || exit /b 1
 cl %CXX% /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Foout\test\ /Feout\test\game-paths-test.exe tests\game_paths.cpp || exit /b 1
 out\test\game-paths-test.exe || exit /b 1
 cl /nologo /O2 /MT /std:c++17 /EHsc /utf-8 /W4 /Itests\tracker_stubs /Foout\test\ /Feout\test\trackers-test.exe tests\trackers.cpp || exit /b 1
@@ -34,12 +36,14 @@ cl /nologo /O2 /MT /std:c++17 /utf-8 /EHa /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD /
 cl %CXX% /Foout\test\ /c tests\menu.cpp || exit /b 1
 rem Use the offline slot list only for the test executable.
 cl %CXX% /DMANGO_SIM_VEHICLES /Foout\test\ /c src\vehmods.cpp || exit /b 1
+rem Simulated appearance data for the offline fitting-room tests only.
+cl %CXX% /DMANGO_SIM_WARDROBE /Foout\test\ /c src\metaped.cpp || exit /b 1
 rem Route inventory grants through the offline bridge only in the simulator.
 cl %CXX% /DgiveItemRaw=offlineUnusedGive /Foout\test\ /c src\spawn.cpp || exit /b 1
 cl %CXX% /DaddStorageItem=offlineUnusedAddStorageItem /DslotOwners=offlineUnusedSlotOwners /DaddItemTo=offlineUnusedAddItemTo /DaddItemAt=offlineUnusedAddItemAt /Foout\test\ /c src\wallet.cpp || exit /b 1
 pushd out\obj
 rem Simulate the release feed and the browser in menu tests.
-dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj vehmods.obj spawn.obj wallet.obj" >..\test\objects.txt
-link /nologo @..\test\objects.txt menu_locales.res ..\test\menu.obj ..\test\vehmods.obj ..\test\spawn.obj ..\test\wallet.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
+dir /B *.obj | findstr /V /I /L /X "main.obj release_feed.obj vehmods.obj metaped.obj spawn.obj wallet.obj" >..\test\objects.txt
+link /nologo @..\test\objects.txt menu_locales.res ..\test\menu.obj ..\test\vehmods.obj ..\test\metaped.obj ..\test\spawn.obj ..\test\wallet.obj ..\test\ViceHook.lib user32.lib gdi32.lib ole32.lib /OUT:..\test\vodka-menu-test.exe || exit /b 1
 popd
 exit /b 0

@@ -1,5 +1,17 @@
 # Mango Menu changelog
 
+## 1.1.0-beta.28
+
+- **Windows download** — The update alert names the `-win64.zip` file. The build checks that `mods/MangoMenu.asi` and every other file unpack at the expected paths with the correct contents.
+- **Become CJ** — Open **FUN → Become CJ** on foot. The new skin follows your character through weapon changes. [Renderer requirements and limits](INSTALL.md#become-cj)
+- **Extreme Traffic** — The speed target now reaches newly streamed traffic beyond the old nearby list on supported builds, up to 500 km/h.
+- **Outfit Studio** — Preview hair, colors, nails, tattoos and clothing in one place. New Unlock All grants keep salon services local to Mango. Existing damaged saves may still need a backup.
+- **Outfits** — Highlight a look to preview it on a temporary stand-in. Confirm to equip it. Back cancels the preview. The camera checks for walls and adjusts its angle in small rooms.
+- **Controller** — Clearing the Favorites Wheel shortcut also turns off Alt+X. An invalid or conflicting controller binding from an older install can no longer turn the wheel on.
+- **Favorites Wheel** — Off by default, on controller and keyboard. Turn it on under **Settings → Controller** or **Quick Access**. A shortcut you already picked in beta 27 keeps working. ([#32](https://github.com/Lorkydey/MangoMenu/issues/32))
+- **Hotkeys** — Ctrl+G no longer opens the scene editor by accident. Turn it back on under **World → Mango Creator → Scene Editor → Ctrl+G Shortcut**. First Person has no default key any more. Pick one under **Settings → Hotkeys**.
+- **Languages** — Expanded the language files, including Simplified Chinese, and translated the new menus.
+
 ## 1.1.0-beta.27
 
 - **Controller** — L1 + R1 and LB + RB work for masks again. The Favorites Wheel is optional under **Settings → Hotkeys**. Alt+X still works.

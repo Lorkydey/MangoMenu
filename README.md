@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.27/MangoMenu-1.1.0-beta.27-win64.zip"><strong>Download beta 27 (ZIP)</strong></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.28/MangoMenu-1.1.0-beta.28-win64.zip"><strong>Download beta 28 for Windows x64</strong></a> ·
   <a href="INSTALL.md">Install</a> ·
   <a href="INSTALL.md#upgrading-from-an-earlier-beta">Upgrade</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -38,8 +38,9 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 <summary><strong>Install or upgrade</strong> · Files, settings and troubleshooting</summary>
 
 1. Close the game and back up your existing `mods` folder. In VODKA, choose **Mods → Open folder**.
-2. Extract the Windows ZIP from [GitHub Releases](https://github.com/Lorkydey/MangoMenu/releases). Copy the **contents** of its `mods` folder into your launcher’s active `mods` folder. Keep only one copy each of `ViceHook.dll` and `MangoMenu.asi`.
-3. Start story mode and press **F11** (**F4** on SHADDER) once you control your character.
+2. In [Releases](https://github.com/Lorkydey/MangoMenu/releases), choose the file ending in **`-win64.zip`**. Open it and look for `mods/MangoMenu.asi`. The source archives contain code for developers.
+3. Copy the **contents** of the ZIP’s `mods` folder into your active `mods` folder. Check that `MangoMenu.asi` sits next to `ViceHook.dll`. Avoid a second `mods` folder inside the first.
+4. Start story mode and press **F11** (**F4** on SHADDER). Check **Settings → Updates → Installed** to confirm the version.
 
 **Upgrading?** Replace both files from the same ZIP and merge the `MangoMenu` folder, including `MangoPreviewCache.exe`. Keep your `settings.ini`, loadouts, presets, gallery and scenes. [Upgrade guide](INSTALL.md#upgrading-from-an-earlier-beta)
 
@@ -48,14 +49,14 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 </details>
 
 <details>
-<summary><strong>What’s new in beta 27</strong> · Controller fix, French and Tsunami</summary>
+<summary><strong>What’s new in beta 28</strong> · Outfit Studio, CJ and Extreme Traffic</summary>
 
-- **Controller** — L1 + R1 and LB + RB work for masks again. The Favorites Wheel is optional under **Settings → Hotkeys**. Alt+X still works.
-- **French** — Switch to Français in Settings and see the menu change immediately. The plugin also includes the translations for partial upgrades.
-- **Startup** — Mango warns you if it detects a conflicting menu in the same session.
-- **Tsunami** — Cross Map sends the crest inland. Flood Streets covers the full water grid on supported builds. The continuous 3D breaker still requires a compatible custom renderer.
+- **Player → Outfit Studio** — Preview a look as you browse. Confirm to wear it or go back to cancel.
+- **FUN → Become CJ** — Try the new skin on foot. It stays selected when you change weapons. [Rendering and model credit](INSTALL.md#become-cj)
+- **FUN → Playground → Extreme Traffic** — Newly streamed cars can now reach the chosen speed sooner, up to 500 km/h.
+- **Favorites Wheel** — Optional on keyboard and controller. Toggle it under **Settings → Controller** or **Quick Access**.
 
-[Playground and water rendering](INSTALL.md#playground) · [Beta 27 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.27) · [Full changelog](CHANGELOG.md)
+[Beta 28 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.28) · [Full changelog](CHANGELOG.md)
 
 </details>
 
@@ -69,11 +70,11 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 - Press **F4** to fly. Land before switching flight off. [Flight controls](INSTALL.md#controls)
 - In **Focus Max**, press **Enter** to refill once or **Right** for automatic refills.
 - Use **Physique** to adjust strength, muscle and body fat. **Player Care** clears dirt and sweat and restores stamina. [Restore your original build](INSTALL.md#physique)
-- Choose one of seven looks in **Outfits**. **Unlock All** requests eligible cosmetics and weapons for the active character. Some rewards still require challenges. [Unlock options and limits](INSTALL.md#unlock-all)
+- Open **Player → Outfit Studio** for seven presets, individual pieces, hair, nails, tattoos and saved looks. **Unlock All** keeps salon services in Mango. Some rewards still require challenges. [Unlock options and limits](INSTALL.md#unlock-all)
 
 <p align="center">
   <img src="docs/physique.png" width="41%" alt="Jason's physique editor with strength, muscle and body fat controls">
-  <img src="docs/outfits.png" width="41%" alt="Outfits with Unlock All, seven presets, Outfit Studio and Restore Outfit">
+  <img src="docs/outfits.png" width="41%" alt="Outfit presets">
 </p>
 
 </details>
@@ -108,11 +109,11 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 </details>
 
 <details>
-<summary><strong>Loadouts</strong> · Cars, guns and Outfit Studio</summary>
+<summary><strong>Loadouts</strong> · Cars, guns and attachments</summary>
 
 Use **Loadouts → Guns → Build a Loadout → Save As Loadout** to save the fitted parts on the guns you carry. Choose **Equip** to restore them. If an older loadout is missing a part, fit it once and save the loadout again.
 
-Manage cars and accessory presets, save looks in **Outfit Studio** or share packs through **Workshop**.
+Manage cars and accessory presets or share packs through **Workshop**. Clothing is in **Player → Outfit Studio**.
 
 </details>
 

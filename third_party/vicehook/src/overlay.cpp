@@ -69,7 +69,15 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
 
-enum Kind { RECT_, TEXT_, IMAGE_, MANGO_STARTUP_ };
+// The fallback for hosts without a scene pass. Never keep pointers into
+// the ASI or run game natives on the overlay thread.
+struct SkinFrame {
+    uint64_t session, stamp, received;
+    unsigned x, y, width, height, canvasW, canvasH;
+    std::vector<uint32_t> bgra;
+    mutable bool drawn = false;  // overlay thread only
+};
+enum Kind { RECT_, TEXT_, IMAGE_, MANGO_STARTUP_, MANGO_SKIN_ };
 struct Item {
     Kind kind;
     float x, y, w, h;  // text: x, y, -, size
@@ -80,9 +88,10 @@ struct Item {
     std::shared_ptr<const mango_inspect::Motion> motion;
     mango_scene::OrbitFrame orbit;
     double introStart=0; // QPC seconds. Only the overlay updates x (elapsed) on startup items.
+    std::shared_ptr<const SkinFrame> skin;
     bool operator==(const Item& o) const {
         return kind == o.kind && x == o.x && y == o.y && w == o.w && h == o.h && rgba == o.rgba && align == o.align &&
-               str == o.str && introStart==o.introStart && orbit==o.orbit && (motion==o.motion || (motion && o.motion && *motion==*o.motion)) &&
+               skin == o.skin && str == o.str && introStart==o.introStart && orbit==o.orbit && (motion==o.motion || (motion && o.motion && *motion==*o.motion)) &&
                (workshop==o.workshop || (workshop && o.workshop && *workshop==*o.workshop));
     }
 };
@@ -92,6 +101,41 @@ std::vector<Item> g_building;   // script thread
 std::vector<Item> g_published;  // read by the overlay thread
 bool g_dirty;
 HANDLE g_wake;
+
+// g_lock protects the single latest frame and its presentation receipt.
+std::shared_ptr<const SkinFrame> g_skin;
+uint64_t g_skinShown = 0, g_skinShownAt = 0;
+constexpr DWORD skinLifetime = 180;
+
+void expireSkin(uint64_t now) { // caller holds g_lock
+    if (g_skin && now - g_skin->received >= skinLifetime) g_skin.reset();
+    if (!g_skin || now - g_skinShownAt >= skinLifetime) g_skinShown = 0;
+}
+
+void reportSkin(const std::shared_ptr<const SkinFrame>& frame, bool visible) {
+    if (!frame) return;
+    std::lock_guard<std::mutex> lock(g_lock);
+    if (!g_skin || g_skin->session != frame->session) return;
+    const auto now = GetTickCount64();
+    if (visible && frame->drawn && now - frame->received < skinLifetime) {
+        g_skinShown = frame->stamp;
+        g_skinShownAt = now;
+    } else {
+        g_skinShown = 0;
+        if (g_skin == frame) g_skin.reset();
+    }
+}
+
+Item skinItem(const std::shared_ptr<const SkinFrame>& frame) {
+    Item it{};
+    it.kind = MANGO_SKIN_;
+    it.skin = frame;
+    it.x = float(frame->x) / frame->canvasW;
+    it.y = float(frame->y) / frame->canvasH;
+    it.w = float(frame->width) / frame->canvasW;
+    it.h = float(frame->height) / frame->canvasH;
+    return it;
+}
 
 // Textures: paths from createTexture (any thread), decoded on the overlay thread.
 struct Texture {
@@ -698,6 +742,19 @@ dirty::Box itemBox(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory
 
 void drawItem(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, ID2D1SolidColorBrush* brush,
               const Item& it, int w, int h) {
+    if (it.kind == MANGO_SKIN_) {
+        const auto& frame = *it.skin;
+        ID2D1Bitmap* bitmap = nullptr;
+        auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        frame.drawn = SUCCEEDED(rt->CreateBitmap(D2D1::SizeU(frame.width, frame.height), frame.bgra.data(),
+                                                 frame.width * 4, props, &bitmap));
+        if (frame.drawn) {
+            rt->DrawBitmap(bitmap, D2D1::RectF(it.x*w, it.y*h, (it.x+it.w)*w, (it.y+it.h)*h),
+                           1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            bitmap->Release();
+        }
+        return;
+    }
     if(it.kind==MANGO_STARTUP_){
         intro::paint(rt,dw,wic,brush,it,w,h);
         return;
@@ -813,6 +870,7 @@ DWORD WINAPI overlayThread(void*) {
     int dibW = 0, dibH = 0;
     bool shown = false;
     std::vector<Item> items;
+    std::shared_ptr<const SkinFrame> skin;
     Why lastWhy = Why::Ok;
     HWND lastFg = nullptr, placedOn = nullptr;
     POINT placedAt{-32768, -32768};
@@ -837,15 +895,20 @@ DWORD WINAPI overlayThread(void*) {
     vhLog("overlay: ready, covering the window in front (per-monitor DPI %s)", perMonitor ? "on" : "off");
 
     for (;;) {
-        startupWait.wait(g_wake,clock.delay(),startup.next);
+        startupWait.wait(g_wake,skin ? std::min<DWORD>(clock.delay(), 30) : clock.delay(),startup.next);
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
         bool newList;
         {
             std::lock_guard<std::mutex> lock(g_lock);
-            newList = g_dirty;
+            expireSkin(GetTickCount64());
+            newList = g_dirty || skin != g_skin;
             g_dirty = false;
-            if (newList) items = g_published;
+            if (newList) {
+                items = g_published;
+                skin = g_skin;
+                if (skin) items.insert(items.begin(), skinItem(skin));
+            }
         }
         if(previewJob.poll()){
             standby.select({});
@@ -866,6 +929,7 @@ DWORD WINAPI overlayThread(void*) {
         Why why = Why::NothingToDraw;
         HWND want = items.empty() ? nullptr : pickTarget(target, &why);
         if (!want) {
+            reportSkin(skin, false);
             clock={};
             // Stop waking for invisible frames. Keep the epoch so returning
             // to the same cue cannot replay the sound or freeze the picture.
@@ -873,6 +937,8 @@ DWORD WINAPI overlayThread(void*) {
             startup.priming=false;
             if (shown) ShowWindow(overlay, SW_HIDE);
             shown = false;
+            painted.clear();
+            paintedBoxes.clear();
             // Say why the menu can't be seen, once per reason and window in front. Another program being in front is
             // routine (alt-tab), so that is logged a few times only; anything else a few more.
             HWND fgNow = GetForegroundWindow();
@@ -892,6 +958,10 @@ DWORD WINAPI overlayThread(void*) {
             continue;
         }
         if (want != target || !overlay || !IsWindow(overlay)) {
+            if (overlay && skin) {
+                std::lock_guard<std::mutex> lock(g_lock);
+                g_skinShown = 0;
+            }
             if (overlay) DestroyWindow(overlay);
             overlay = makeOverlay(wc.hInstance);
             shown = false;
@@ -994,7 +1064,13 @@ DWORD WINAPI overlayThread(void*) {
         }
         RECT r{static_cast<LONG>(area.l), static_cast<LONG>(area.t), static_cast<LONG>(area.r), static_cast<LONG>(area.b)};
         const double t0 = perf ? perfMs() : 0;
-        rt->BindDC(mem, &r);  // the target is that part of the picture alone: nothing else is cleared or copied
+        if (FAILED(rt->BindDC(mem, &r))) {
+            reportSkin(skin, false);
+            repaintAll = true;
+            if (shown) ShowWindow(overlay, SW_HIDE);
+            shown = false;
+            continue;
+        }
         rt->BeginDraw();
         paintArea(rt, dw, wic, items, &boxes, w, h, area);
         const HRESULT drawn = rt->EndDraw();
@@ -1030,6 +1106,7 @@ DWORD WINAPI overlayThread(void*) {
         }
         if (!ok) ok = UpdateLayeredWindow(overlay, nullptr, &org, &size, mem, &src, 0, &blend, ULW_ALPHA);
         if (!ok) {
+            reportSkin(skin, false);
             failures++;
             vhLog("overlay: UpdateLayeredWindow failed (error %lu, %d in a row), making the window again",
                   static_cast<unsigned long>(GetLastError()), failures);
@@ -1057,6 +1134,7 @@ DWORD WINAPI overlayThread(void*) {
             shown = true;
             lastWhy = Why::Ok;
         }
+        if (skin) reportSkin(skin, SUCCEEDED(drawn) && IsWindowVisible(overlay));
         if (SUCCEEDED(drawn) && startup.priming && startup.presented(perfMs())) {
             intro::presentedAt.store(startup.start*.001,std::memory_order_relaxed);
             // The resource stays in this module for the full asynchronous playback.
@@ -1107,6 +1185,57 @@ void overlayEndFrame() {
     g_published.swap(g_building);
     g_dirty = true;
     SetEvent(g_wake);
+}
+
+// Optional dynamic export. The two words per pixel are straight RGBA and
+// depth. The latter is meaningful only on hosts with a depth-aware scene.
+VH_API uint64_t mangoSkinOverlayV1(unsigned w, unsigned h, const uint32_t* rect, const uint32_t* pixels,
+                                   unsigned count, uint64_t session, uint64_t stamp) {
+    if (!session) return 0;
+    wchar_t scene[4]{};
+    const bool native = GetEnvironmentVariableW(L"MANGO_CJ_SCENE", scene, 4) == 1 && scene[0] == L'1';
+    if (native || (!rect && !pixels && !count)) {
+        std::lock_guard<std::mutex> lock(g_lock);
+        if (g_skin && (native || g_skin->session == session)) {
+            g_skin.reset();
+            g_skinShown = 0;
+            if (g_wake) SetEvent(g_wake);
+        }
+        return 0;
+    }
+    if (!rect || !pixels || !stamp || !w || !h || w > 16384 || h > 16384 || uint64_t(w)*h > 2097152) return 0;
+    const unsigned x = rect[0], y = rect[1], bw = rect[2], bh = rect[3];
+    if (!bw || !bh || x >= w || y >= h || bw > w-x || bh > h-y || count != bw*bh*2) return 0;
+    try {
+        auto frame = std::make_shared<SkinFrame>();
+        frame->session = session;
+        frame->stamp = stamp;
+        frame->canvasW = w;
+        frame->canvasH = h;
+        frame->x = x;
+        frame->y = y;
+        frame->width = bw;
+        frame->height = bh;
+        frame->bgra.resize(bw*bh);
+        bool any = false;
+        for (unsigned i = 0; i < bw*bh; ++i) {
+            const uint32_t p = pixels[2*i], a = p >> 24;
+            if (!a) continue;
+            any = true;
+            const auto premul = [a](uint32_t c) { return ((c & 255)*a + 127)/255; };
+            frame->bgra[i] = (a<<24) | (premul(p)<<16) | (premul(p>>8)<<8) | premul(p>>16);
+        }
+        if (!any) return 0;
+        std::lock_guard<std::mutex> lock(g_lock);
+        frame->received = GetTickCount64();
+        expireSkin(frame->received);
+        if (!g_skin || g_skin->session != session) g_skinShown = 0;
+        g_skin = std::move(frame);
+        if (g_wake) SetEvent(g_wake);
+        return g_skinShown;
+    } catch (...) {
+        return 0;
+    }
 }
 
 VH_API void drawRect(float x, float y, float w, float h, uint32_t rgba) {

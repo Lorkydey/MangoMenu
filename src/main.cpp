@@ -132,7 +132,7 @@ void buildMenus() {
     const int editor=spooner::buildMenu();
     const int scene=spooner::scenes();
     const int path=freecam::tracks();
-    const int garage=vsaved::personal(), drive=mx::driveMenu(), crew=mx::crewMenu(), studio=mx::closet();
+    const int garage=vsaved::personal(), drive=mx::driveMenu(), crew=mx::crewMenu();
     const int challenges=mx::challenges();
     mx::addFun(funPage);
     const int workshop=mx::workshop();
@@ -142,7 +142,7 @@ void buildMenus() {
     auto play=std::find_if(playRows.begin(),playRows.end(),[](auto& row){return row.key=="Playground";});
     if(play!=playRows.end())std::rotate(playRows.begin(),play,play+1);
     const int createM=ui::create("Mango Creator","mx_creator");
-    ui::get(createM).link("Scene Editor",editor,"Ctrl+G to place, move and attach.")
+    ui::get(createM).link("Scene Editor",editor,"Place, move and attach objects.")
       .link("Scene Library",scene,"Save, restore and direct NPCs.")
       .link("Free Camera",creator,"Set up your camera.")
       .link("Camera Tracks",path,"Record and play camera moves.")
@@ -158,11 +158,7 @@ void buildMenus() {
     if(modify!=vehicleRows.end()-2)std::rotate(modify+1,vehicleRows.end()-2,vehicleRows.end());
     int perf=mangoTarget(vehicleM,"Performance");
     if(perf>=0)ui::get(mangoTarget(drive,"Handling")).link("Performance",perf,"Power, speed, grip and braking.");
-    ui::get(loadouts).link("Outfit Studio",studio,"Turn, dress, save and rename.")
-      .link("Workshop",workshop,"Import and export data packs.");
-    auto& outfits=ui::get(mangoTarget(playerM,"Outfits"));
-    outfits.link("Outfit Studio",studio,"Original wardrobe and named slots.");
-    std::iter_swap(outfits.items.end()-1,outfits.items.end()-2);
+    ui::get(loadouts).link("Workshop",workshop,"Import and export data packs.");
     const int credits=ui::create("Lorkydey","mango_credits");
     for (const auto& entry : mango::contacts) {
         auto address = [text=entry.address]{return std::string(text);};
@@ -179,9 +175,14 @@ void buildMenus() {
       .link("Workshop",workshop,"Local packs and community catalog.")
       .link("Challenges",challenges,"One-minute events.");
     ui::get(home).rebuild = [=](ui::Menu& m) {
-        if (updates::hasAlert())
-            m.action(updates::alertLabel, "Open the release on GitHub in your browser.", updates::openRelease)
+        if (updates::hasAlert()) {
+            // Point players to the Windows asset even when the source archive
+            // is listed first. The action still opens the verified release page.
+            const auto tag=updates::latestText();
+            const auto version=tag.substr(!tag.empty() && tag.front()=='v' ? 1 : 0);
+            m.action(updates::alertLabel, "MangoMenu-"+version+"-win64.zip  →  mods/MangoMenu.asi", updates::openRelease)
              .val(updates::latestText).noSave();
+        }
         m.link("Player",playerM,"Fly, health, ammo and money.")
          .link("Vehicles",vehicleM,"Spawn, unlock and customize.")
          .link("Weapons",weaponsM,"Inventory and attachments.")
@@ -189,7 +190,7 @@ void buildMenus() {
          .link("World",explore,"Time, weather and teleport.")
          .link("FUN",funPage,"Playground, powers and community creations.")
          .link("Settings",settingsM,"Controls and appearance.")
-         .link("Quick Access",quick,"Ctrl+F search  /  Ctrl+P pin  /  Alt+X wheel.")
+         .link("Quick Access",quick,"Ctrl+F search  /  Ctrl+P pin.")
          .link(mango::byline,credits,"View links.");
     };
 }

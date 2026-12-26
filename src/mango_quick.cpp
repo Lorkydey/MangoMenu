@@ -167,7 +167,7 @@ void buildProfiles(Menu& m){
 void wheel(){
  // Only the input that opened the wheel may steer it or confirm a selection.
  static bool usingPad=false;
- if(isOpen()||pins.empty()||textInputActive()||hidden()||!game::me().valid()||spooner::active()){
+ if(!settings.favoritesWheel||isOpen()||pins.empty()||textInputActive()||hidden()||!game::me().valid()||spooner::active()){
   ring=false;chosen=-1;return;
  }
  const int combo=padCombo(Hotkey::FavoritesWheel);
@@ -227,7 +227,8 @@ int quickMenu(){
  get(history).rebuild=[](Menu& m){fill(m,recent,false);};
  get(live).rebuild=activeMenu;get(results).rebuild=searchMenu;get(profile).rebuild=buildProfiles;
  get(quick).link("Search All",results,"Options, vehicles, weapons, peds and animations.")
- .link("Favorites",star,"Ctrl+P pins a row. Hold Alt+X and use arrows. Set a controller shortcut in Hotkeys.").val([]{return std::to_string(pins.size());})
+ .link("Favorites",star,"Ctrl+P pins a row. Open this page to use it.").val([]{return std::to_string(pins.size());})
+ .toggle("Favorites Wheel",&settings.favoritesWheel,"Off by default. Hold Alt+X or your pair from Hotkeys, aim, then release to use.",[]{settingsm::save();}).noSave()
  .action("Pin an Option","Select a row with Enter or A.",[]{pickRow([](int j,int i){auto row=get(j).items.at(i);if(row.quickOrigin<0)row.quickOrigin=j;pin(refOf(row));});})
  .link("Recent",history,"Last 16 commands.")
  .action("Undo","Last reversible option change.",undoOne).val([]{return undo.empty()?std::string():undo.back().ref.key;})

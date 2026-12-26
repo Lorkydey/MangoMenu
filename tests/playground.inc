@@ -3,6 +3,35 @@
 #include "cast.inc"
 #include "storm.inc"
 #include "tide.inc"
+#include "traffic_scene.h"
+extern "C" __declspec(dllimport) TrafficScene* testTrafficScene();
+static void checkLoadedTraffic(int area){
+    auto& t=*testTrafficScene();
+    t={};t.road=util::modelKey("sultan");t.air=util::modelKey("lazer");t.active=true;
+    auto& fast=named(area,"Extreme Traffic");
+    auto& speed=named(area,"Traffic Speed");
+    auto run=[&]{t.time+=33;storm::tick(t.time*.001);assert(t.made==t.destroyed);};
+    storm::reset();assert(*speed.i==500);
+    run();assert(!t.queries);
+    *fast.b=true;fast.fn();run();
+    assert(t.queries==1&&t.writes[0]==1);
+    for(int i=1;i<=11;++i)assert(!t.writes[i]&&!t.wheels[i]);
+    for(int i=12;i<t.count;++i)
+        assert(t.writes[i]==1&&t.wheels[i]==1&&std::abs(t.speed[i]-500.f)<.01f);
+    ++t.count;t.lateDriver=true;t.owned=95;run();
+    assert(t.writes[96]==1&&t.writes[4]==1&&t.writes[95]==1&&t.writes[1]==1);
+    assert(std::abs(t.speed[96]-500.f)<.01f&&t.writes[0]==2);
+    *speed.i=275;run();
+    assert(std::abs(t.speed[96]-275.f)<.01f);
+    t.empty=true;run();assert(t.writes[111]==1&&t.writes[96]==2);
+    t.empty=false;t.badCount=true;run();assert(t.writes[111]==2&&t.writes[0]==5);
+    t.paused=true;run();assert(t.queries==5);
+    t.paused=false;t.badCount=false;t.count=32;run();
+    assert(t.writes[96]==2&&t.writes[0]==6);
+    *fast.b=false;fast.fn();run();assert(t.queries==6&&t.writes[0]==6);
+    storm::reset();t={};
+    puts("PASS Extreme Traffic scene, 97th spawn, driver arrival, player switch, model filters, fallback and stop");
+}
 
 static void checkPlayground(){
     checkCast();checkStorm();
@@ -38,6 +67,7 @@ static void checkPlayground(){
         assert(row.target>0 && !ui::get(row.target).remember);
         ui::push(row.target);step();assert(testInBounds() && !ui::get(row.target).items.empty());ui::pop();
     }
+    checkLoadedTraffic(area);
     checkTide(area);
     const int police=mangoTarget(area,"LSPDFR");
     assert(named(police,"On Duty").b && !*named(police,"On Duty").b);

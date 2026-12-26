@@ -1,5 +1,9 @@
 // Quick sets use the story wardrobe's normal dressing path. Each row has a
 // separate set of four catalog items per lead. Never borrow the other's items.
+namespace fitting {
+    int sets=-1;
+    void bind(ui::Menu& m,uint32_t id,bool rotate=true);
+}
 namespace {
 struct MangoLook {
     const char* name;
@@ -73,13 +77,14 @@ void wearSet(const MangoLook* look) {
 }  // namespace
 
 int buildMangoOutfits() {
-    const int page = ui::create("Outfits", "mango_outfits");
+    const int page = ui::create("Presets", "mango_outfits");
+    fitting::sets=page;
     auto& m = ui::get(page);
-    closet::shortcut(m);
+    m.action("Restore Outfit", "Before your first preset this session.", [] { wearSet(nullptr); });
     for (const auto& look : mangoLooks) {
         m.action(look.name, look.description, [set = &look] { wearSet(set); });
         if (!validLook(look, 1) || !validLook(look, 0)) m.na();
+        else fitting::bind(m,uint32_t(&look-mangoLooks)+1);
     }
-    m.action("Restore Outfit", "Before your first preset this session.", [] { wearSet(nullptr); });
     return page;
 }

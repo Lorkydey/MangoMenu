@@ -12,16 +12,6 @@ struct Look {
     }
     bool same(const Look& other) const {return outfit==other.outfit && hair==other.hair;}
 };
-struct Session {
-    bool open=false, leaving=false;
-    Ped ped{};
-    int male=-1;
-    Look original, shown;
-    std::vector<uint32_t> ids;
-    std::vector<std::string> names;
-    Selection choice;
-    std::string status;
-} edit;
 bool running=false, loaded=false;
 uint32_t pins[2]{};
 Watch watches[2];
@@ -63,7 +53,7 @@ int lead(Ped p){
     for(int i:{0,1}){
         auto hash=i?kJason:kLucia;
         if(PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(hash))==p)
-            return vh::invoke<int>(kGetOutfit,hash)?-1:i;
+            return outfitOverride(hash)?-1:i;
     }
     return -1;
 }
@@ -95,9 +85,6 @@ bool readLook(Ped p,Look& result){
     result=std::move(now);
     return true;
 }
-
-bool inMenu(){return ui::isOpen() && ui::currentMenu()==g_catMenu && g_cat>=0 && g_cat<kCatCount &&
-                    !strcmp(kCats[g_cat].name,"Hairstyles");}
 
 // Streaming is cancellable before the first write. Once it starts, finish
 // the transaction before processing any newer selection or cancellation.
@@ -176,106 +163,62 @@ void markApplied(Ped p,uint32_t id){
     }),mine.end());
     mine.push_back(id);
 }
-void step(){
-    auto& e=edit;
-    auto& choice=e.choice;
-    const int row=choice.index;
-    const uint32_t id=e.ids[row];
-    choice.pending=false;
-    auto current=[&]{return row==choice.index && (!row || (inMenu() && !e.leaving));};
-    Look next;
-    bool ok=false;
-    if(!row)next=e.original;
-    if(!row || target(e.ped,e.male,id,next)){
-        Look shown;
-        ok=swapHair(e.ped,e.male,e.shown,next,shown,current);
-        if(ok)e.shown=shown;
-    }
-    if(!current())return;
-    if(e.leaving){
-        if(!ok)util::notify("Hairstyle changed during preview. Check your look.");
-        edit={};
-        return;
-    }
-    if(!ok){
-        e.status="Unavailable";
-        choice.apply=false;
-        return;
-    }
-    e.status=row?"Preview":"Original";
-    if(!choice.apply)return;
-    choice.apply=false;
-    if(!remember(e.male,id))return;
-    markApplied(e.ped,id);
-    edit={};
-    if(inMenu())ui::pop();
-}
+// All browsing uses the studio stand-in. Only an explicit selection is
+// allowed to stream a change to the player or to touch hair.ini.
 bool menu(ui::Menu& m){
     if(strcmp(kCats[g_cat].name,"Hairstyles"))return false;
     readPins();
     const Ped p=game::me();
-    if(lead(p)!=g_male || g_male<0 || g_male>1){
+    const int male=g_male;
+    if(male<0 || male>1 || p!=persPed() || game::basePed()!=p){
         m.info("Unavailable","Switch to this character in free roam.");return true;
     }
-    auto& e=edit;
-    if(e.open && (e.leaving || e.ped!=p || e.male!=g_male)){
-        m.info("Finishing preview","Reopen Hairstyles in a moment.");return true;
+    m.action("Search","Find a hairstyle.",[]{search(g_catMenu);});
+    if(!m.filter.empty())m.action("Clear Search","Show all.",[]{ui::get(g_catMenu).filter.clear();ui::refresh();});
+    // Keep this row even before the first pin. Inserting a row above the
+    // selected cut during refresh used to preview its neighbour immediately.
+    m.action("Follow game","Stop restoring this hairstyle after outfit changes.",[male,p]{
+        if(!pins[male])return;
+        if(!running && game::me()==p && whoMale()==male && remember(male,0))ui::refresh();
+    }).val([male]{auto* c=catalog(pins[male]);return c?label(*c):i18n::tr("On");});
+    Look now;readLook(p,now);
+    auto filter=util::lower(m.filter);
+    bool listed=false;
+    for(const auto& c:kItems){
+        if(!style(c,male) || !genderFits(c,male==1,g_storyKey) ||
+           (g_ownedOnly && !owned(c.id) && !closet::local(c) && pins[male]!=c.id))continue;
+        auto name=label(c);
+        if(!filter.empty() && util::lower(name).find(filter)==std::string::npos)continue;
+        const auto id=c.id;
+        listed=true;
+        m.action(name,"Select to wear and remember this cut.",[p,male,id]{
+            if(running || jobs::busy() || jobs::queued())return util::notify("Wait for the current change");
+            if(lead(p)!=male)return util::notify("Try again in free roam");
+            running=jobs::post("Applying hairstyle",[p,male,id]{
+                Look from,to,shown;
+                auto current=[=]{return lead(p)==male && !closet::order.running;};
+                bool ok=current() && readLook(p,from) && from.restorable &&
+                    (from.has(id) || (target(p,male,id,to) && swapHair(p,male,from,to,shown,current)));
+                if(ok && current()){
+                    markApplied(p,id);
+                    remember(male,id);
+                }else{
+                    util::log("Studio: could not verify hair %08X, lead %d, outfit %08X",id,lead(p),storyOutfit());
+                    util::notify("Hairstyle unavailable");
+                }
+                running=false;
+                if(ui::isOpen())ui::refresh();
+            });
+        }).val([on=now.has(id)]{return on?i18n::tr("Wearing"):std::string{};});
+        fitting::bind(m,id,true);
     }
-    if(!e.open){
-        Look start;
-        if(!metaped::canWear(nullptr) || !readLook(p,start) || !start.restorable){
-            m.info("Preview unavailable","Cannot safely restore the current hair. Try again in free roam.");
-        }else{
-            e.open=true;
-            e.ped=p;
-            e.male=g_male;
-            e.original=e.shown=start;
-            e.names={"Original"};
-            e.ids={0};
-            e.status="Original";
-            for(auto& c:kItems)if(style(c,g_male) && genderFits(c,g_male==1,g_storyKey) &&
-                    (!g_ownedOnly || owned(c.id) || closet::local(c) || pins[g_male]==c.id)){
-                e.ids.push_back(c.id);
-                e.names.push_back(label(c));
-            }
-        }
-    }
-    if(e.open && e.ids.size()>1){
-        m.list("Style",&e.choice.index,e.names,"Left / right to preview. Apply keeps this cut after outfit changes.",[]{
-            if(edit.open && !edit.leaving){
-                edit.choice.apply=false;
-                edit.choice.change(util::now());
-                edit.status="Loading";
-            }
-        }).noSave();
-        m.action("Apply","Remember this cut for this character. Mission outfits take priority.",[]{
-            if(!edit.open || edit.leaving)return;
-            if(!edit.choice.index)return util::notify("Choose a hairstyle first");
-            edit.choice.confirm();
-        }).val([]{return edit.status;});
-        m.action("Cancel","Restore the original hairstyle.",[]{ui::pop();});
-    }else if(e.open)m.info("No styles","Use Unlock All or turn off Wardrobe Items Only.");
-    if(pins[g_male])m.action("Follow game","Stop restoring this hairstyle on future outfit changes.",[male=g_male]{
-        if(remember(male,0))ui::pop();
-    }).val([male=g_male]{auto* c=catalog(pins[male]);return c?label(*c):std::string{};});
+    if(!listed)m.info("No styles","Clear search or turn off Wardrobe Items Only.");
     return true;
 }
 
 void tick(double now){
     readPins();
-    auto& e=edit;
-    if(e.open){
-        if(!inMenu() && !e.leaving){
-            e.leaving=true;
-            e.choice.cancel();
-        }
-        if(running || jobs::busy() || jobs::queued())return;
-        if(e.leaving && e.shown.same(e.original)){edit={};return;}
-        if(e.choice.ready(now)){
-            running=jobs::post("Trying hairstyle",[]{step();running=false;});
-        }
-        return;
-    }
+    if(ui::isOpen() && ui::currentMenu()==g_catMenu)return;
     if(running || (!pins[0] && !pins[1]) || now<nextCheck || jobs::busy() || jobs::queued())return;
     nextCheck=now+.55;
     const Ped p=game::me();
@@ -293,7 +236,7 @@ void tick(double now){
     Look from;
     if(!readLook(p,from) || !from.restorable || !watch.observe(now,from.outfit,from.hair,from.has(id)))return;
     running=jobs::post("Restoring hairstyle",[p,male,id,from]{
-        auto current=[&]{return !edit.open && pins[male]==id && CAM::IS_GAMEPLAY_CAM_RENDERING();};
+        auto current=[&]{return pins[male]==id && CAM::IS_GAMEPLAY_CAM_RENDERING();};
         Look to,out;
         if(current() && lead(p)==male && target(p,male,id,to) && swapHair(p,male,from,to,out,current))
             markApplied(p,id);

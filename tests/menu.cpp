@@ -25,7 +25,7 @@ bool openContact(std::wstring_view url) {
 }
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.28"};
+    return {Status::Newer, "v1.1.0-beta.29"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -268,6 +268,7 @@ int addStorageItem(const Ped& who,int inv,const uint64_t parent[2],uint32_t item
 }
 }
 namespace jobs { void runNext(); }
+#include "fitting.inc"
 static void checkUnlocks(){
     // Exercise the same slot parser the live transaction uses.
     using wallet::purchases::destination;
@@ -318,6 +319,7 @@ static void checkUnlocks(){
     const auto path=util::dataDir()+L"wardrobe_unlocks.ini";
     assert(util::writeFile(path,"# offline fixture\n"));
     auto open=[]{
+        ui::refresh(); // Character changes rebuild the studio.
         auto link=byName("Unlock All");
         assert(link.target>=0 && link.fn);
         link.fn();ui::push(link.target);
@@ -333,7 +335,8 @@ static void checkUnlocks(){
     assert(byName("Clothing").value().find("1 / ")==0);
     assert(byName("Tattoos").value().find("0 / ")==0);
     assert(byName("Mango Only").value()=="0");
-    assert(std::stoi(byName("Unlock All").value())>2500);
+    assert(byName("Tattoos").type==ui::Type::Info && byName("Hair & Beauty").type==ui::Type::Info);
+    assert(std::stoi(byName("Unlock All").value())>2200);
     capture(L"UnlockAll");assert(testInBounds());
     auto old=byName("Unlock All").fn;
     testCloset(0);old();assert(!flags("lucia") && !flags("jason"));
@@ -341,14 +344,14 @@ static void checkUnlocks(){
     assert(ui::get(ui::currentMenu()).title=="Unlock All / Lucia");
     tap(VK_DOWN);tap(VK_RIGHT);tap(VK_RIGHT);tap(VK_RIGHT);
     assert(*byName("Scope").i==3);
-    tap(VK_DOWN);tap(VK_RIGHT);
-    assert(*byName("Unlock In").i==1);
+    assert(byName("Unlock In").type==ui::Type::Info && byName("Unlock In").value()=="Mango Only");
     const auto count=std::stoi(byName("Unlock Selection").value());
     assert(count>=380 && count<390);
-    tap(VK_UP);tap(VK_UP);tap(VK_RETURN);
+    tap(VK_UP);tap(VK_RETURN);
     assert(flags("lucia")==4 && !flags("jason") && !jobs::busy());
     assert(std::stoi(byName("Mango Only").value())==count);
     assert(byName("Tattoos").value().find("0 / ")==0);
+    ui::pop(); // Browse only from Outfit Studio.
     auto rewards=byName("Reward Tattoos");rewards.fn();ui::push(rewards.target);
     size_t wearable=0;
     for(auto& row:ui::get(rewards.target).items)if(row.value && row.value()=="Wear")++wearable;
@@ -358,24 +361,47 @@ static void checkUnlocks(){
     for(auto& row:ui::get(ui::currentMenu()).items)if(row.value && row.value()=="Mango")++listed;
     assert(listed==size_t(count));
 #include "mango_tattoos.inc"
-    ui::pop();ui::pop();open();
+    ui::pop();open();
     assert(std::stoi(byName("Mango Only").value())==count);
     ui::pop();
     testCloset(1);open();assert(byName("Mango Only").value()=="0");
     tap(VK_RETURN);
     assert(flags("jason")==15 && flags("lucia")==4);
     assert(byName("Confirmed").value()=="0" && byName("Stop").fn);
+    const int progress=ui::currentMenu();
+    ui::pop();
     auto ink=byName("Reward Tattoos");ink.fn();ui::push(ink.target);
     wardrobe::tick(t);assert(!jobs::busy());
     wearable=0;
     for(auto& row:ui::get(ink.target).items)if(row.value && row.value()=="Wear")++wearable;
-    assert(wearable>=93 && wearable<=94);ui::pop();
+    assert(wearable>=93 && wearable<=94);ui::pop();ui::push(progress);
     byName("Stop").fn();wardrobe::tick(t);
     assert(!jobs::busy() && testCloset(-2)==0);
     assert(std::stoi(byName("Mango Only").value())>2500);
     byName("Reset Mango Access").fn();assert(!flags("jason") && flags("lucia")==4);
     ui::pop();testCloset(-1);
     assert(util::writeFile(path,"# offline fixture\n"));
+    // Hair, nail colour and tattoos must not issue even one inventory request
+    // or overwrite an already-applied nail colour. Check both protagonists.
+    constexpr int nail=0x11CF6789, otherNail=0x6C4B9D76;
+    for(int male:{1,0}){
+        testShop(0,0);testCloset(male);
+        if(!male)testShop(7,nail);
+        open();
+        for(int scope:{4,3}){
+            *byName("Scope").i=scope;ui::refresh();
+            assert(byName("Unlock In").type==ui::Type::Info && byName("Unlock In").value()=="Mango Only");
+            byName("Unlock Selection").fn();
+            assert(!jobs::busy() && !testShop(4,0) && !testCloset(-2));
+            assert(testShop(2,0)==1-male && !testShop(6,otherNail));
+            if(!male)assert(testShop(6,nail)==2);
+        }
+        assert(flags(male?"jason":"lucia")==12);
+        byName("Reset Mango Access").fn();
+        if(!male)assert(testShop(6,nail)==2);
+        ui::pop();
+    }
+    puts("PASS salon-only scopes never purchase, equip or overwrite a nail colour");
     // Exercise the real Unlock All worker, not just the queue. The simulated
     // transaction only writes a record under the exact container it receives.
     auto tickWorker=[](){
@@ -457,11 +483,12 @@ static void checkUnlocks(){
     puts("PASS missing locker, stale protagonist, switch during request, duplicate activation, cancellation between wardrobe batches");
     for(int male:{1,0}){
         testCloset(male);
+        if(!male)testShop(7,nail);
         open();
         const auto before=testShop(2,0)+testShop(3,0);
         const auto initialCalls=testShop(4,0);
         const auto requested=std::stoi(byName("Unlock All").value());
-        assert(requested>2400);
+        assert(requested>2200);
         const auto original=testStore(6,0);
         testShop(1,5);
         byName("Unlock All").fn();
@@ -476,15 +503,24 @@ static void checkUnlocks(){
         assert(!rowExists("Unlock All") && !rowExists("Not confirmed"));
         assert(testStore(6,0)==original && !testCloset(-2));
         assert(rowExists("Already available") && flags(male?"jason":"lucia")==15);
-        auto studio=byName("Outfit Studio");studio.fn();ui::push(studio.target);
+        assert(!rowExists("Outfit Studio"));
+        assert(byName("Tattoos").value().find("0 / ")==0);
+        assert(byName("Hair & Beauty").value().find(male?"0 / ":"1 / ")==0);
+        assert(!testShop(6,int(male?0xB54C9127u:0xFBE074E4u))); // Hair
+        assert(!testShop(6,int(male?0xC6AAC15Fu:0x2B393269u))); // Earrings under Accessories
+        if(!male)assert(testShop(6,nail)==2 && !testShop(6,otherNail));
+        ui::pop();
         assert(rowExists("Wearing Now") && rowExists("Clothing") && rowExists("Accessories"));
         auto tattoo=byName("Tattoos");tattoo.fn();ui::push(tattoo.target);
-        int ownedInk=0;
-        for(auto& row:ui::get(ui::currentMenu()).items)if(row.value && row.value()=="Owned")++ownedInk;
-        printf("PASS %s Unlock All %d new pieces, %d weapons, %d stored tattoos, %u batches\n",
-               male?"Jason":"Lucia",testShop(2,0),testShop(3,0),ownedInk,guard);
-        assert(ownedInk>0);
-        ui::pop();ui::pop();ui::pop();
+        int localInk=0;
+        for(auto& row:ui::get(ui::currentMenu()).items)if(row.value){
+            assert(row.value()!="Owned");
+            if(row.value()=="Mango")++localInk;
+        }
+        printf("PASS %s Unlock All %d pieces, %d weapons, %d local tattoos, %u batches\n",
+               male?"Jason":"Lucia",testShop(2,0),testShop(3,0),localInk,guard);
+        assert(localInk>=380);
+        ui::pop();
         open();assert(!rowExists("Unlock All"));ui::pop();
     }
     testShop(0,0);testCloset(-1);
@@ -1546,6 +1582,7 @@ static void checkLoadouts(){
     testStore(3,3);
     ui::push(mangoTarget(0,"Loadouts"));
     assert(byName("Cars").target>0);
+    for(auto& row:ui::get(ui::currentMenu()).items)assert(row.key!="Outfit Studio");
     ui::push(byName("Guns").target);
     assert(byName("Legacy").value()=="1 weapon");
     byName("Legacy").onRight();drain();
@@ -1787,17 +1824,37 @@ static void checkFun() {
     testStreet(0,key);
     enterRow(0,5);
     auto& menu=ui::get(ui::currentMenu());
-    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==20);
+    const bool cj=util::fileExists(util::dataDir()+L"characters\\cj.msk");
+    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==(cj?21:20));
     assert(menu.items.front().key=="Playground" && menu.items.back().key=="Stop All");
+    if(cj){
+        auto item=byName("Become CJ");
+        assert(item.b&&item.fn&&!*item.b);
+        // The offline bridge includes the real ViceHook overlay. Its
+        // portable path must now work without a custom scene host.
+        SetEnvironmentVariableW(L"MANGO_CJ_SCENE",nullptr);
+        auto hook=GetModuleHandleW(L"ViceHook.dll");
+        assert(hook&&GetProcAddress(hook,"mangoSkinOverlayV1"));
+        *item.b=true;item.fn();
+        assert(*item.b && byName("Stop All").value()=="1 active");
+        byName("Stop All").fn();
+        assert(!*item.b && byName("Stop All").value()=="0 active");
+        SetEnvironmentVariableW(L"MANGO_CJ_SCENE",L"1");
+        *item.b=true;item.fn();
+        assert(*item.b && byName("Stop All").value()=="1 active");
+        byName("Stop All").fn();
+        assert(!*item.b && byName("Stop All").value()=="0 active");
+        SetEnvironmentVariableW(L"MANGO_CJ_SCENE",nullptr);
+    }
     tap(VK_DOWN); // Become Atlas
     auto active=[] {return byName("Stop All").value();};
     assert(active()=="0 active");
     const auto before=player::state();
     tap(VK_RETURN);
     assert(byName("Become Atlas").value()=="ACTIVE" && byName("Become Ember").value().empty());
-    for(int i=0;i<3;i++)tap(VK_DOWN);
+    for(int i=0;i<(cj?4:3);i++)tap(VK_DOWN);
     tap(VK_RETURN);tap(VK_DOWN);tap(VK_RETURN);
-    for(int i=0;i<4;i++)tap(VK_UP);
+    for(int i=0;i<(cj?5:4);i++)tap(VK_UP);
     assert(*byName("Meteor Shower").b && *byName("Jet Gun").b && byName("Become Atlas").value()=="ACTIVE");
     assert(active()=="3 active");
     capture(L"Fun");
@@ -2204,7 +2261,7 @@ int main(){
     }
     if (shadder) assert(ui::reservedKey(VK_F11,nullptr));
     if (mango_ports::is("ocean-drive")) assert(ui::reservedKey(VK_F1,nullptr));
-    if (mango_ports::is("larp-more-better")) assert(ui::hotkey(ui::Hotkey::FirstPerson)==VK_END);
+    assert(!ui::hotkey(ui::Hotkey::FirstPerson));
     assert(i18n::language()=="en-US");
     assert(updates::enabled());
     assert(updates::status()=="Not checked");
@@ -2226,7 +2283,7 @@ int main(){
     for (size_t i=0;i<std::size(expected);++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
     const int playerPage=home.items[0].target;
     auto& quick=ui::get(playerPage);
-    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Focus Max","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfits","Player Care","Physique","More"};
+    const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Focus Max","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfit Studio","Player Care","Physique","More"};
     assert(quick.items.size()==std::size(rows));
     for(size_t i=0;i<std::size(rows);++i){
         auto& it=quick.items.at(i);
@@ -2284,11 +2341,16 @@ int main(){
     int advanced=quick.items.back().target;
     tap(VK_DOWN);tap(VK_DOWN);checkFocusMax(advanced);
     ui::push(mangoTarget(playerPage,"Outfits"));
+    auto studioPage=ui::currentMenu();
+    assert(ui::get(studioPage).title=="Outfit Studio");
+    assert(byName("Hair & Beauty").target>0 && byName("Tattoos").target>0);
+    capture(L"Outfits");checkUnlocks();
+    ui::push(byName("Presets").target);
     auto& sets=ui::get(ui::currentMenu()).items;
-    assert(sets.size()==10 && sets.front().key=="Unlock All" && sets.back().label=="Restore Outfit");
+    assert(sets.size()==8 && sets.front().key=="Restore Outfit");
     assert(sets[1].label=="Robbery" && sets[2].label=="Suit" && sets[3].label=="Vacation");
-    for(const auto& row:sets) assert(row.badge!=ui::Badge::NA && (row.fn || (row.key=="Outfit Studio"&&row.target>0)));
-    capture(L"Outfits");checkUnlocks();ui::pop();
+    for(const auto& row:sets) assert(row.badge!=ui::Badge::NA && row.fn);
+    checkFitting();ui::pop();ui::pop();
     ui::push(mangoTarget(playerPage,"Player Care"));
     auto& care=ui::get(ui::currentMenu()).items;
     assert(care.size()==6 && care[5].b==quick.items[4].b);
@@ -2436,7 +2498,8 @@ int main(){
     assert(updates::hasAlert() && home.items.size()==10);
     assert(testToasts()==0); // Keep the new version in F11 without a startup popup.
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.28" && home.items[1].key=="Player");
+    assert(home.items.front().value()=="v1.1.0-beta.29" && home.items[1].key=="Player");
+    assert(home.items.front().desc=="MangoMenu-1.1.0-beta.29-win64.zip  →  mods/MangoMenu.asi");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -2445,7 +2508,7 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.28");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.29");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);
