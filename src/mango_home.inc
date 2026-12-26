@@ -29,12 +29,11 @@ void mangoPlayer(int pl, int weapons) {
     auto& advanced=ui::get(more);
     advanced.link("Criminal Profile",profile,"Set Jason or Lucia's profile.");
     for (const auto& it:ui::get(pl).items) {
-        if (it.type==ui::Type::Link && it.target!=cash) advanced.items.push_back(it);
+        if (it.type==ui::Type::Link && it.target!=cash && it.key!="Wardrobe") advanced.items.push_back(it);
     }
     mangoHint(more,"Movement","Flight speed, running and jumps.");
     mangoHint(more,"Health & Abilities","Regeneration, focus and reactions.");
     mangoHint(more,"Wanted Level","Set stars or clear heat.");
-    mangoHint(more,"Wardrobe","Clothing, hair and accessories.");
     mangoHint(more,"Model Changer","Change your character.");
     mangoHint(more,"Jason & Lucia","Profiles and relationship.");
     ui::Menu q;
@@ -51,10 +50,11 @@ void mangoPlayer(int pl, int weapons) {
     mangoRow(q,wanted,"Never Wanted","Never Wanted","Keep your wanted level at zero.");
     q.link("Money",cash,"Add or remove cash.");
     for (const auto& it:ui::get(cash).items) if (it.key=="Cash") q.val(it.value);
-    q.link("Outfits",wardrobe::buildMangoOutfits(),"Unlock all, browse the wardrobe or apply a look.");
+    q.link("Outfits",mx::closet(),"Preview outfits, hair, nails and tattoos.");
+    q.items.back().label="Outfit Studio";
     q.link("Player Care",player::buildCare(),"Clean up, relax your face and refill stamina.");
     q.link("Physique",bodyshape::buildPhysique(),"Strength, muscle, body fat and conditioning.");
-    q.link("More",more,"Profile, wardrobe, abilities and movement.");
+    q.link("More",more,"Profile, abilities and movement.");
     ui::get(pl).items.swap(q.items);
     mangoHint(cash,"Cash","Current pocket cash.");
     mangoHint(cash,"Cash Amount","Choose an amount. Wallet limit $20,000.");

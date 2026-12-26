@@ -223,6 +223,7 @@ struct Item {
     int quickOrigin=-1;
     const bool* applyPending=nullptr;  // Apply row only, owned by the weapon worker
     uint32_t focusSlot=0,fittedPart=0;
+    uint32_t fittingId=0;  // Clothing item or outfit number, scoped to the current wardrobe page.
     bool carGroup=false;
     bool candidate=false;
     std::function<void(int)> browse;
@@ -372,6 +373,8 @@ struct Settings {
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool fullHelp = false;
     bool showHints = true;      // footer key hints
+    bool favoritesWheel = false; // quick wheel with the menu closed: Alt+X, a key or a pad pair (issue #32: opt-in)
+    bool spoonerKey = false;     // Ctrl+G starts Spooner Mode with the menu closed (opt-in; it always leaves it)
     bool pricedown = false;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
     bool newTags = false;        // NEW tags on what's new in this version (0.11.0)

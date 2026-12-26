@@ -45,13 +45,7 @@ try {
     Copy-Item -LiteralPath 'tools\preview-materials\THIRD_PARTY_NOTICES.md' -Destination 'out\package\licenses\Preview-Notices.md'
     Copy-Item -LiteralPath 'LICENSE','INSTALL.md','NOTICE.md' -Destination 'out\package'
     & .\scripts\verify.ps1
-    $archive = Join-Path $PSScriptRoot 'out\MangoMenu-1.1.0-beta.27-win64.zip'
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'out\package').Path, $archive)
-    $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    $line = $sha + '  ' + [IO.Path]::GetFileName($archive)
-    [IO.File]::WriteAllText("$archive.sha256", $line + [Environment]::NewLine, [Text.Encoding]::ASCII)
-    Write-Output $line
+    & .\scripts\package-win64.ps1
 } finally {
     Remove-Item -LiteralPath Env:\MANGO_VCVARS -ErrorAction SilentlyContinue
     Pop-Location

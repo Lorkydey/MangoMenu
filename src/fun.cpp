@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <random>
+#include "mango_cj_live.inc"
 
 namespace fun {
 namespace {
@@ -424,11 +425,21 @@ void landed(Vector3 at) {
     }
 }
 void reset() {
+    cjlocal::off();
     suspend();
     hints = shortcuts = true;
     opt = {};
 }
 void tick(double now) {
+    cjlocal::recover();
+    if(cjlocal::on||cjlocal::active){
+        const auto who=game::me();
+        // The aiming camera may take over from the regular gameplay camera.
+        // The skin follows the final camera independently of FUN combat effects.
+        const bool play=!opt.form&&game::exists(who)&&!ENTITY::IS_ENTITY_DEAD(who)&&!teleport::busy()&&
+            (CAM::IS_GAMEPLAY_CAM_RENDERING()||aiming()||freecam::active());
+        cjlocal::tick(who,play);
+    }
     if (!opt.count()) {
         if (run.owner.valid()) suspend();
         return;
@@ -486,6 +497,7 @@ int buildMenu() {
     m.remember = false;
     auto formButton=[&](int form,const char* name,const char* help){
         m.action(name,help,[form] {
+            cjlocal::off();
             opt.form=opt.form==form ? 0 : form;
             changePowers();
             util::notify("%s",!opt.form?"Back to normal":opt.form==1?"Atlas  |  H  J  K  L":"Ember  |  H  J  K  L");
@@ -493,6 +505,11 @@ int buildMenu() {
     };
     formButton(1,"Become Atlas","Titan build, overhead throws and shockwaves.");
     formButton(2,"Become Ember","Red aura, fast rush and double impacts.");
+    if(util::fileExists(cjlocal::path()))
+        m.toggle("Become CJ",&cjlocal::on,"Stay as Carl Johnson, even when armed. Switch off to restore your look.",[]{
+            cjlocal::change();
+            if(cjlocal::on&&opt.form){opt.form=0;changePowers();}
+        });
     m.link("Colossus Powers",moves,"Lift cars, dive, clap and use your ultimate.")
      .toggle("Meteor Shower", &opt.shower, "Long, fiery trails across the sky. Best outdoors.", [] {
          cancelRain(false);
@@ -522,7 +539,7 @@ int buildMenu() {
      .action("Stop All", "Clear all effects, passes and ads.", [] {
          reset();mx::funReset();
          util::notify("FUN off");
-     }).val([] { return util::fmt("%d active", opt.count()+playground::activeCount()); });
+     }).val([] { return util::fmt("%d active", opt.count()+playground::activeCount()+int(cjlocal::on)); });
     return page;
 }
 } // namespace fun

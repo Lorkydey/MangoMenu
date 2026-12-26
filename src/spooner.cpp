@@ -2188,7 +2188,7 @@ void buildDb(ui::Menu& m) {
 }
 
 void buildControls(ui::Menu& m) {
-    m.info("Spooner Mode On / Off", "Ctrl+G toggles the scene editor.", [] { return modeKey(); });
+    m.info("Spooner Mode On / Off", "Leaves Spooner Mode. To start it with this key too, turn on Ctrl+G Shortcut.", [] { return modeKey(); });
     m.info("Mouse", "Fixed: left click selects (hold to drag), right click deselects, the wheel does Nearer / Farther.",
            [] { return std::string("left, right, wheel"); });
     // 0.12.0: the pad's buttons are fixed (every pad Kerosene reads; the game gets none of it in Spooner Mode)
@@ -2332,6 +2332,7 @@ int buildMenu() {
                 "A free camera with a crosshair. WASD fly, Space / Q up and down. Left click selects (hold to drag), "
                 "the wheel moves it nearer or farther, right click deselects.",
                 [] { if (g_want) ui::close(); })  // turned on here: close the menu so the camera, mouse and keys are the Spooner's at once
+        .toggle("Ctrl+G Shortcut", &ui::settings.spoonerKey, "Off by default. Lets Ctrl+G start Spooner Mode with the menu closed. Ctrl+G always leaves it.", [] { settingsm::save(); }).noSave()
         .info("Status", "Spooner Mode's hotkey is in brackets.", [] { return status() + " (" + modeKey() + ")"; })
         .link("Controls", g_controlsM, "Every key Spooner Mode uses.");
     ui::get(g_mainM)
@@ -2366,7 +2367,9 @@ int buildMenu() {
 
 void tick(double now, float dt) {
     g_keysOff = ui::textInputActive() || ui::capturingKey();
-    if ((ui::modsNow()&ui::kModCtrl) && ui::keyPressed('G') && !g_keysOff && !ui::textInputActive()) g_want = !g_want;
+    if ((ui::modsNow()&ui::kModCtrl) && ui::keyPressed('G') && !g_keysOff && !ui::textInputActive() &&
+        (g_on || g_want || ui::settings.spoonerKey))  // it freezes you and takes the keys and the pad: never from a stray press
+        g_want = !g_want;
 
     // The pages follow the selection while they're open.
     if (ui::isOpen()) {

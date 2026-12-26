@@ -653,6 +653,7 @@ bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain wri
 // Clothing, hair and cosmetics of the story characters, through their inventory (wardrobe.cpp).
 namespace wardrobe {
 int buildMangoOutfits();
+bool fittingCamera();
 int lockerMenuId();
 struct Owned { uint32_t item = 0, slot = 0; bool worn = false; uint64_t guid[2] = {}; };
 struct Contents { int inv = -1; uint32_t characterSlot = 0; int male = -1; uint64_t wardrobe[2] = {}; std::vector<Owned> items; };

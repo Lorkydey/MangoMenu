@@ -19,3 +19,7 @@ The upstream notes also describe other distribution formats. This ZIP includes M
 ### Tsunami
 
 The optional street flooding feature adapts the sea region approach documented by [VI-SeaLevel](https://github.com/IkBrian/VI-SeaLevel/tree/c2c4ff5632bd3fec11956f6d9d98a18ebee20e33) by IkBrian, with the water table layout from [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) by joeplenty. Both projects use the [MIT license](licenses/VI-SeaLevel.txt). Mango uses its own moving window, lifecycle checks and surge model.
+
+## Optional CJ skin
+
+The included mesh and textures are based on [Carl Johnson (CJ)](https://sketchfab.com/3d-models/carl-johnson-cj-647f5417720344cb8c2079edd48704ac) by [TsaphnatSpiderMbuyi](https://sketchfab.com/tsaphnatspidermbuy), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Mango converted the mesh, remapped skin weights to 26 joints and adapted the pose. [Original attribution and changes](licenses/CJ-model.txt)

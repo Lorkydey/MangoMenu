@@ -1,8 +1,10 @@
-# Mango Menu 1.1.0-beta.27
+# Mango Menu 1.1.0-beta.28
 
 Mango Menu for **offline story mode** on Windows x64. Requires your own GTA VI Xbox Series **1.0.2.1** and a runtime that can load ViceHook and ASI mods. Profile tests simulate launchers. They do not establish in-game compatibility with every release. This package has no native PS5 or Linux binary.
 
 ## Install
+
+Download the **`-win64.zip`** asset from [Mango Menu releases](https://github.com/Lorkydey/MangoMenu/releases). For beta 28, the file is `MangoMenu-1.1.0-beta.28-win64.zip`. Only the Windows package contains the compiled plugin. Both `-source.zip` and GitHub’s **Source code (zip)** are for developers.
 
 1. Close the game. Back up your saves or start a separate story profile. Money, inventory and character changes can persist.
 2. Extract the ZIP. Open the mods folder selected by your launcher. See [Windows profiles](#windows-profiles) below.
@@ -54,6 +56,8 @@ If there is no `ViceHook.log` after launching, check the loader and active folde
 
 ## Upgrading from an earlier beta
 
+**Missing MangoMenu.asi?** Check the ZIP before extracting it. Open `mods` and look for `MangoMenu.asi` alongside `ViceHook.dll`. If you see `src` and `build.ps1` instead, download the Windows package. In VODKA, use **Mods → Open folder** to find the active folder. Avoid `mods/mods/MangoMenu.asi`. After restarting, check **Settings → Updates → Installed** and the `plugin MangoMenu.asi loaded` entry in `ViceHook.log`.
+
 The ZIP ships only the template, **settings.default.ini**. Mango creates your personal **settings.ini** on first launch. Existing settings take priority, including your menu position, zoom, hotkeys and remembered options. If you replace the entire MangoMenu subfolder, Mango can restore missing settings and saved hairstyles from the last local copies in **mods/MangoMenu.settings.bak** and **mods/MangoMenu.hair.bak**. To reset preferences intentionally, close the game and move both the personal INI and its backup out of the mods folder.
 
 Close the game and back up your existing mods folder and story saves. Replace **both** `mods/MangoMenu.asi` and `mods/ViceHook.dll` with the pair in the same ZIP. Merge the packaged `mods/MangoMenu/` resources, including `objects.txt` and the matching `MangoPreviewCache.exe`, into your existing folder. Keep your personal `settings.ini`, gallery, presets, scenes and other saved data. You can remove the unused `MangoUpdate.exe` left by earlier betas.
@@ -61,6 +65,14 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 28
+
+- **Windows ZIP** — The update alert shows the exact download filename. The ZIP now uses portable paths, and the build checks every file after compression.
+- **Outfit previews** — Highlight a supported outfit or piece to try it on. Select to wear it or go back to cancel.
+- **Favorites Wheel** — Off by default, on controller and keyboard. Turn it on under **Settings → Controller** or **Quick Access**. A shortcut you already picked in beta 27 keeps working. ([#32](https://github.com/Lorkydey/MangoMenu/issues/32))
+- **Hotkeys** — Ctrl+G no longer opens the scene editor by accident. Turn it back on under **World → Mango Creator → Scene Editor → Ctrl+G Shortcut**. First Person has no default key any more. Pick one under **Settings → Hotkeys**.
+- **Languages** — Expanded the language files, including Simplified Chinese, and translated the new menus.
 
 ## New in beta 27
 
@@ -84,7 +96,7 @@ If you are upgrading from beta.14 or earlier, update **both** files for 3D previ
 
 * **F11 → FUN → Insanely Rapid Fire** adds extra shots with your equipped gun. Hold the trigger after the first shot. Release it to stop. Turn the mode off or use **Stop All** to return to your own ammo and reload settings. Heavy weapons fire at a lower rate.
 * **No Trackers** checks vehicles created by Mango again after their parts load. It also filters trackers when spawning a saved favorite. Cars you find in the world keep their usual behavior.
-* **Hairstyles** lets you preview a style and choose **Apply** to remember it for that character. Mission outfits take priority. Use **Follow game** to stop restoring the saved style.
+* **Hair & Beauty → Hairstyles** lets you preview a style and select it to remember it for that character. Mission outfits take priority. Use **Follow game** to stop restoring the saved style.
 * Allow time for the first vehicle preview cache to build. Keep the helper and ViceHook from the same ZIP. [Preview settings and troubleshooting](#vehicle-loading-and-local-previews)
 
 ## New in beta 24
@@ -110,12 +122,12 @@ In **Weapons → Modify**, **Apply** can now fit compatible parts while the weap
 
 * **Vehicles → Full Perf Upgrade** is the second row, just below **Instant Repair**. The upgrade keeps your car’s appearance. [Vehicle controls and rim recovery](#vehicles)
 * **Weapons → Modify** opens the workbench. Once Mango accepts **Apply**, the menu closes and fitting continues in the background. [Weapon controls](#weapons)
-* **Player → Outfits → Unlock All** lets you choose wardrobe items, weapons or both. **Weapons → Weapon Locker** lists stored and missing models. [Storage options and limits](#unlock-all)
+* **Player → Outfit Studio → Unlock All** lets you choose wardrobe items, weapons or both. **Weapons → Weapon Locker** lists stored and missing models. [Storage options and limits](#unlock-all)
 
 ## New in beta 17
 
 * **Quick Access**. Search with **Ctrl + F** and pin an action with **Ctrl + P**. Close F11, hold **Alt + X**, choose a favorite with the arrows and release to run it. Undo applies to supported settings only.
-* **Loadouts**. Manage cars, guns and accessory presets. Save outfits in **Outfit Studio**. Share data packs from **Workshop**.
+* **Loadouts**. Manage cars, guns and accessory presets. Save outfits in **Player → Outfit Studio → Saved Looks**. Share data packs from **Workshop**.
 * **Vehicles**. Park a favorite in **Personal Garage**. Under **Driving → Time Trial**, set start and finish points at least 25 m apart and try **Race Ghost**.
 * **World → Squad & Convoy**. Deploy guards, set a waypoint for a personal driver or get in the lead vehicle and select **Send Convoy**. Escort navigation is experimental. Drivers can lose formation away from roads, including on runways. Try **Update Orders** or dismiss the vehicles.
 * **World → Mango Creator**. Open **Scene Editor** to place objects and use **Scene Library** to save them. In detached free camera, add at least two positions under **Camera Tracks**, then select **Play**.
@@ -161,7 +173,7 @@ Hold **RB** (PlayStation **R1**) and press **D-pad Left** to open or close Mango
 | Move & Resize, smaller / larger | LT / RT | L2 / R2 |
 | Move & Resize, snap / reset | X / Y | Square / Triangle |
 
-**LB + RB / L1 + R1** stays free for masks. To use the Favorites Wheel on a controller, open **Settings → Hotkeys → Favorites Wheel** and assign two buttons. Pick a pair without **B / Circle** or the mask combo. Close Mango, hold your pair, aim with the right stick and release to use. Press **B / Circle** to cancel. On a keyboard, pin a row with **Ctrl+P** and hold **Alt+X** with the arrow keys to select.
+**LB + RB / L1 + R1** stays free for masks. The Favorites Wheel is off by default. Turn it on under **Settings → Controller → Favorites Wheel**. For a controller shortcut, open **Settings → Hotkeys → Favorites Wheel** and assign two buttons. Pick a pair without **B / Circle** or the mask combo. Close Mango, hold your pair, aim with the right stick and release to use. Press **B / Circle** to cancel. On a keyboard, pin a row with **Ctrl+P** and hold **Alt+X** with the arrow keys to select.
 
 ## Car Hack
 
@@ -185,6 +197,20 @@ Open **F11 → FUN** in story free roam. Every effect starts off. Select a form 
 - **Quake Jump** gives a 12 m slam jump on its own. **Rocket Run** boosts speed up to 4x. **Shockwave** throws nearby traffic and pedestrians once.
 - **Traffic** has three modes. Repel pushes cars away, Twister spins them around you and Popcorn tosses them up. **Disco Ride** adds moving colors to your vehicle.
 
+### Become CJ
+
+Install all three files from the same **Windows x64** download. Keep the folder structure.
+
+* `mods/MangoMenu.asi`
+* `mods/ViceHook.dll`
+* `mods/MangoMenu/characters/cj.msk`
+
+Open **FUN → Become CJ** on foot in third person. Switching weapons keeps the option on. Turn it off to restore your usual look. The skin follows the active character’s skeleton and keeps their voice and inventory.
+
+The included Windows overlay cannot read world depth. CJ can show through objects or be absent from game-only captures. The overlay steps aside in vehicles, during fades and in unsupported camera views. It resumes automatically when a valid pose and camera return. Hosts providing the Mango scene pass use that renderer instead.
+
+See the [model credit and changes](licenses/CJ-model.txt). Developers rebuilding the mesh from the credited ASCII FBX and textures can use `tools/cj/bake_cj.py` with NumPy and Pillow. The mesh is already included in the repository.
+
 ### Colossus Powers
 
 Choose a form, close F11 and try the shortcuts on foot. You can also trigger moves in **FUN → Colossus Powers**. **Return to Normal** ends the transformation and leaves other FUN effects active.
@@ -203,21 +229,25 @@ Punch, jump or throw to recharge. The grip expires after 25 seconds and releases
 
 **Player → Focus Max** shows the current Focus meter in game units. Press **Enter** or **A** to refill it once. **Right** or **D-pad Right** toggles the same **Unlimited Focus** setting as **More → Health & Abilities**. The **Auto** label appears while it is on. The shortcut leaves the character's rank and story unlocks alone.
 
-Use **Player → Outfits** with the active story character. The seven looks are Robbery, Suit, Vacation, Night Ride, Track Day, Ocean Drive and After Hours. Restore Outfit recalls the clothes from before the first preset for that character in this session. Keep a separate save before changing clothes. The story wardrobe may retain items.
+Use **Player → Outfit Studio → Presets** with the active story character. The seven looks are Robbery, Suit, Vacation, Night Ride, Track Day, Ocean Drive and After Hours. Restore Outfit recalls the clothes from before the first preset for that character in this session. Keep a separate save before changing clothes. The story wardrobe may retain items.
+
+On foot, enable **Settings → Appearance → Previews** and pause on a look. **Preview** appears once the clothes are ready. Use **Left / Right** to rotate where supported. Press **Enter / A** to wear the look or **Backspace / B** to cancel. Closing Mango also cancels the preview. In tight spaces the camera looks for a clear angle or returns to the game view.
 
 **Player → Player Care** has a one-time Freshen Up action. No Dirt clears dirt and blood. No Sweat and Stay Dry clear moisture. No Tired Face clears idle expression overrides while the gameplay camera is active. No Fatigue shares Infinite Stamina. These options leave story sleep and odor stats alone.
 
 ### Unlock All
 
-Back up your story save first. Open **Player → Outfits → Unlock All** with Jason or Lucia. Check the character name at the top. Choose **Everything** and **Game + Mango**, then select **Unlock All**. You can also choose a cosmetic group, all cosmetics or weapons only.
+Back up your story save first. Open **Player → Outfit Studio → Unlock All** with Jason or Lucia. Check the character name at the top. Choose **Everything** and **Game + Mango**, then select **Unlock All**. You can also choose a cosmetic group, all cosmetics or weapons only.
 
 * Mango requests one item at a time and waits for the game to confirm it. A full wardrobe can take several minutes. If a request stays unconfirmed, Mango stops. Refresh storage before retrying. No cash is charged and nothing is equipped. Weapons go to the active character’s locker. The weapon wheel still has its normal limits.
 * **Requests** counts processed entries. **Confirmed** counts new items read back from game storage. **Stop** keeps previous additions. After a partial run, open the page again to retry missing items. Changing characters interrupts the run.
 * **Weapons → Weapon Locker** lets you check individual models or select **Store All Weapons**. A missing locker cannot receive items. Return to free roam and refresh.
 * **Outfit Studio** lets you pick clothing, accessories, tattoos, hair and beauty items, remove pieces in **Wearing Now** and save a look. **Owned** means it is in the game inventory. **Mango** means access through this mod only.
 * **Mango Only** provides local cosmetic access without any game storage requests. Keep **MangoMenu/wardrobe_unlocks.ini** when upgrading. **Reset Mango Access** clears this character’s local access and keeps the game inventory intact.
-* Open **Unlock All → Tattoos** on your active character to apply or remove a single design. **Reward Tattoos** lists designs with challenge requirements. Shop challenges stay unchanged.
-* In **Hairstyles**, use left and right on **Style** to preview a cut. **Cancel** or Back restores the original. **Apply** saves a separate choice for Jason and Lucia. Mango waits for a stable outfit before restoring a saved cut, including after a reload. Forced story outfits take priority. Select **Follow game** to stop automatic restoration.
+* Open **Outfit Studio → Tattoos** on your active character to apply or remove a single design. **Reward Tattoos** lists designs with challenge requirements. Shop challenges stay unchanged.
+* In **Hair & Beauty**, highlight an item to preview it on a stand-in. Select to wear it or go back to cancel. Use left and right to rotate. Nail styles are available on Lucia. Hair colors may require a catalog hairstyle. **Follow game** clears the saved hairstyle for this character. Mission outfits take priority.
+* **Game + Mango** stores eligible clothes, accessories and weapons. Hair, color, makeup, nails, tattoos and other salon services stay local to Mango. A saved hairstyle can return after an outfit change. Other live cosmetics can reset when the game rebuilds a look.
+* If an older save already shows every salon choice as applied, keep a backup and use a save from before the affected unlock. Mango does not remove existing purchases or rewrite the salon history.
 
 Run separately for each protagonist. Base bodies, cut content, mission-only weapons and non-player items are excluded. Story-only clothes and shared variants without a verified body stay local. The game can refuse individual items. Owning a piece does not complete a challenge or change a shop’s progression rules.
 
@@ -320,7 +350,7 @@ Build your own timed run in **FUN → Challenges → Custom Challenge**. Pick an
 
 Open **FUN → Mango Community** or **Quick Access → Workshop**. **Refresh GitHub** requests the curated catalog. The last valid catalog and starter packs work offline. **Popular** sorts by the last recorded GitHub thumbs-up counts. Unranked entries appear last.
 
-Use **Share Preset** to make a local file, then open **Local Packs** to review it. To submit, choose **Submit Creation → Copy Pack → Open GitHub Draft** and paste the text. Review it before posting. No creations are sent automatically. See [the catalog guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.27/workshop/README.md).
+Use **Share Preset** to make a local file, then open **Local Packs** to review it. To submit, choose **Submit Creation → Copy Pack → Open GitHub Draft** and paste the text. Review it before posting. No creations are sent automatically. See [the catalog guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.28/workshop/README.md).
 
 ## Troubleshooting and removal
 

@@ -124,7 +124,8 @@ VH_API BOOL spawnVehicle(uint64_t key,Vector3 pos,float,Vehicle* out){
     if(s.duringCreate)s.duringCreate();
     return TRUE;
 }
-VH_API BOOL spawnPed(uint64_t,Vector3,float,Ped*){return FALSE;}
+static BOOL fittingPed(uint64_t,Vector3,Ped*);
+VH_API BOOL spawnPed(uint64_t model,Vector3 pos,float,Ped* out){return fittingPed(model,pos,out);}
 static uint64_t current=0,args[32]={}; static unsigned argcells=0;
 static struct SeaProbe {
     bool on=false;
@@ -710,6 +711,13 @@ VH_API int testShop(int op,int param){
     case 3:return int(inventory(closetSex!=0).rows[5].children.size())-1;
     case 4:return calls;
     case 5:missing=param!=0;break;
+    case 6:{ // Snapshot one pre-existing salon item: absent, owned, or currently applied.
+        const auto& inv=inventory(closetSex!=0);
+        const auto it=inv.ids.find(uint32_t(param));
+        if(it==inv.ids.end())return 0;
+        return inv.rows.at(size_t(it->second-11)).worn?2:1;
+    }
+    case 7:inventory(closetSex!=0).insert(13,uint32_t(param),0x50000003u,true);break;
     default:assert(false);
     }
     return 0;
@@ -852,9 +860,117 @@ VH_API void testStartupState(StartupPhase phase,uint32_t ms){
     introPhase=phase;
     introTime=ms;
 }
+// The scripted lens and the asynchronous clothing calls, scoped to testFitting.
+static struct FittingFixture {
+    bool on=false,render=false,other=false,inCar=false;
+    unsigned stored=0;
+    bool noLens=false;
+    bool visible=true,failSpawn=false,inside=false;
+    bool alive[2]{},shown[2]{};
+    Vector3 eye{},aim{},from{},to{};
+    float wall=10;
+    unsigned made=0,destroyed=0,released=0,spawns=0;
+} fitting;
+static BOOL fittingPed(uint64_t model,Vector3 pos,Ped* out){
+    auto& f=fitting;
+    if(!f.on || f.failSpawn)return FALSE;
+    assert(pos.z<-20 && model==uint64_t(6100+closetSex));
+    for(unsigned i=0;i<2;++i)if(!f.alive[i]){
+        *out=Ped{560+i,0};f.alive[i]=true;++f.spawns;return TRUE;
+    }
+    assert(false && "more than two fitting helpers");return FALSE;
+}
+VH_API unsigned testFitting(int op, Vector3* v) {
+    auto& f=fitting;
+    switch(op){
+        case 0:assert(f.visible && !f.alive[0] && !f.alive[1]);f={};break;
+        case 1:
+            assert(f.visible && !f.alive[0] && !f.alive[1]);
+            f={};f.on=true;
+            // Both active free-roam saves have a persistent outfit id.
+            f.stored=closetSex?0xFB36335Bu:0x196F5A4Fu;
+            break;
+        case 2:*v=f.eye;return f.made;
+        case 3:*v=f.aim;return f.render;
+        case 4:return f.destroyed;
+        case 5:return f.released;
+        case 6:f.inCar=true;break;
+        case 7:f.inCar=false;break;
+        case 8:f.other=true;f.render=false;break;
+        case 9:return f.visible;
+        case 10:f.wall=.24f;break;
+        case 11:f.stored=0;break;
+        case 12:f.noLens=true;break;
+        case 13:return f.stored;
+        case 14:return f.shown[0]?560:f.shown[1]?561:0;
+        case 15:return unsigned(f.alive[0])+unsigned(f.alive[1]);
+        case 16:f.inside=true;break;
+        case 17:f.inside=false;f.wall=10;break;
+        case 18:f.failSpawn=!f.failSpawn;break;
+        case 19:return f.spawns;
+        case 20:f.stored+=1;break;
+        case 21:f.visible=!f.visible;break;
+        case 22:f.wall=1.48f;f.inside=true;break;
+    }
+    return 0;
+}
+#include "traffic_bridge.inc"
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
+    if(trafficScene.active){trafficNative(r);return r;}
+    if(fitting.on){
+        auto& f=fitting;
+        const auto h=args[0];
+        const bool helper=h==560 || h==561;
+        const auto i=h-560;
+        switch(current) {
+            case 0x6DEF2C9A2589560Cull:if(h==42 || helper){r[0]=6100+closetSex;return r;}break;
+            case 0x622A2E49ED7C4747ull:r[0]=1;return r;
+            case 0xD1F0E9882BD42914ull:if(helper){r[0]=f.alive[i];return r;}break;
+            case 0xD225B15A307E896Eull:if(helper){r[0]=1;return r;}break;
+            case 0x066C9A3A33F10EBFull:{
+                auto& ped=*reinterpret_cast<Ped*>(h);
+                assert(ped.a>=560 && ped.a<=561 && !f.shown[ped.a-560]);
+                f.alive[ped.a-560]=false;ped={};return r;
+            }
+            case 0x805BFB3500369134ull:r[0]=helper?f.shown[i]:h==42 && f.visible;return r;
+            case 0x37B27ED0E86B4B03ull:
+                if(helper){assert(f.alive[i]);f.shown[i]=args[2]!=0;}
+                else {assert(h==42);f.visible=args[2]!=0;}
+                return r;
+            case 0xB7CB1BED799F158Eull:r[0]=!f.render && !f.other;return r;
+            case 0x8213FCAC2369AA2Bull:r[0]=f.stored;return r;
+            case 0x12E2F421D207632Dull:assert(false && "hover wrote a story outfit");return r;
+            case 0x15B993B9A8320786ull:r[0]=f.noLens?~uint64_t(0):73;++f.made;return r;
+            case 0x611B6219061182BEull:memcpy(&f.eye,args+1,sizeof(Vector3));return r;
+            case 0xE3C5BF3D6B74C6CBull:memcpy(&f.aim,args+1,sizeof(Vector3));return r;
+            case 0x1B6BD1B0CCD7EE98ull:f.render=args[0]!=0;if(!f.render)++f.released;return r;
+            case 0x3AC92C60BBEA0759ull:r[0]=f.render && args[0]==73;return r;
+            case 0x2802AEBAB1981F49ull:assert(args[0]==73);++f.destroyed;return r;
+            case 0xBA3B9AE430D463F9ull:case 0x53E25C7ADC65CCAEull:case 0x294E68AB82610485ull:
+            case 0xF6BAC47309907DF6ull:case 0x3BD903475A3C78C9ull:
+                assert(helper && "fitting touched the player transform or physics");return r;
+            case 0xE5D157829F6B52FEull:r[0]=f.inCar?100:0;return r;
+            case 0x33E80177B03DA5B6ull:assert(false && "unsolicited wear on hover");return r;
+            case 0x5CE1AA79C886F927ull:
+                assert(args[4]==83 && args[5]==42 && args[7]==4);
+                memcpy(&f.from,args,sizeof(Vector3));memcpy(&f.to,args+2,sizeof(Vector3));r[0]=91;return r;
+            case 0xAEF704E212175383ull:
+                if(args[0]==91){
+                    const auto a=f.from,b=f.to;
+                    const float end=f.inside?std::hypot(b.x,b.y):b.y;
+                    if(end>=f.wall){
+                        *reinterpret_cast<uint64_t*>(args[1])=1;
+                        const float t=f.wall/end;
+                        const Vector3 wall{a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t,0};
+                        memcpy(reinterpret_cast<void*>(args[2]),&wall,sizeof(wall));
+                    }
+                    r[0]=2;
+                }
+                return r;
+        }
+    }
     if(sea.on){
         if(current==0x582C0998B0981713ull){r[0]=sea.clock;return r;}
         if(current==0x0E6AB09603F21411ull){

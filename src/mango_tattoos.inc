@@ -1,11 +1,9 @@
 // Included in wardrobe::closet. The catalog groups every tattoo into one
 // clothing slot. setPiece/unequipReplaced would remove *all* the other ink,
 // and a wardrobe's worn bit alone does not say what is on the character.
-void hairLink(ui::Menu& m,int male){
-    if(hairCat<0 || male<0 || male>1 || !(flags[male]&(1<<Beauty)))return;
-    m.link("Hairstyles",g_catMenu,"Try hairstyles directly on this character.",[]{
-        g_who=0;g_cat=hairCat;ui::get(g_catMenu).filter.clear();
-    });
+bool accessibleInk(const CatItem& c){
+    return c.cat==tattooCat && wearable(c) && genderFits(c,g_male==1,g_storyKey) &&
+           (local(c) || owned(c.id) || (!g_ownedOnly && !challenge(c)));
 }
 
 bool readInk(const Ped& p,std::set<uint32_t>& ids){
@@ -25,7 +23,7 @@ void changeInk(Owner target,uint32_t id,bool putOn){
         if(!active() || !reload() || g_c.inv!=target.inv || g_c.male!=target.male ||
            g_c.wardrobe[0]!=target.guid[0] || g_c.wardrobe[1]!=target.guid[1])return false;
         const auto* c=catalog(id);
-        return c && c->cat==tattooCat && local(*c) && !wearingLook();
+        return c && accessibleInk(*c) && !wearingLook();
     };
     if(!allowed())return util::notify("Reopen Tattoos on your current character");
     metaped::PieceKey k;
@@ -53,25 +51,11 @@ void changeInk(Owner target,uint32_t id,bool putOn){
     }
     if(matched<2)return util::notify("Tattoo change not confirmed");
     if(!allowed())return;
-    bool stored=false;
-    if(const auto* o=owned(id)){
-        stored=o->worn==putOn;
-        if(!stored){
-            const uint64_t guid[2]={o->guid[0],o->guid[1]};
-            equip(target.inv,guid,putOn);
-            for(int i=0;i<10 && !stored;++i){
-                WAIT(100);
-                if(!active() || !reload() || g_c.inv!=target.inv)return;
-                const auto* item=owned(id);
-                stored=item && item->worn==putOn;
-            }
-        }
-    }
+    // A tattoo is a live overlay. Never flip a salon inventory flag.
     if(!readInk(p,ids) || bool(ids.count(id))!=putOn)return util::notify("Look changed. Try again in free roam.");
     auto& added=addedOn(p);
     added.erase(std::remove(added.begin(),added.end(),id),added.end());
-    if(!stored && putOn)added.push_back(id);
-    if(!stored && (putOn || owned(id)))util::notify("Tattoo changed on this look only");
+    if(putOn)added.push_back(id);
 }
 
 void tattooList(ui::Menu& m,bool rewardsOnly){
@@ -89,7 +73,7 @@ void tattooList(ui::Menu& m,bool rewardsOnly){
     std::set<uint32_t> live;
     readInk(target.ped,live);
     for(const auto& c:kItems){
-        if(c.cat!=tattooCat || (rewardsOnly && !challenge(c)) || !local(c))continue;
+        if(c.cat!=tattooCat || (rewardsOnly && !challenge(c)) || !accessibleInk(c))continue;
         const auto text=label(c);
         if(!filter.empty() && util::lower(text).find(filter)==std::string::npos)continue;
         const uint32_t id=c.id;
@@ -103,11 +87,20 @@ void tattooList(ui::Menu& m,bool rewardsOnly){
         }).val([on,stored=bool(owned(id)),rewardsOnly]{
             return on?"Wearing":stored?"Owned":rewardsOnly?"Wear":"Mango";
         });
+        if(!on){
+            fitting::bind(m,id,true);
+            // Reject stale rows before consuming the preview confirmation.
+            auto apply=m.items.back().fn;
+            m.items.back().fn=[target,apply]{
+                if(!target.active())return util::notify("Character changed");
+                apply();
+            };
+        }
     }
 }
 
 bool tattooCategory(ui::Menu& m){
-    if(g_cat!=tattooCat || persPed()!=game::me() || !(flags[whoMale()]&(1<<Tattoos)))return false;
+    if(g_cat!=tattooCat || persPed()!=game::me())return false;
     tattooList(m,false);
     return true;
 }

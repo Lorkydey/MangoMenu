@@ -1651,6 +1651,36 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
 // ============================================================================================
 //  Public
 // ============================================================================================
+// Read-only snapshot for an optional local character. Same validated access
+// as the wardrobe's fitting pass. Never bind by slot order or keep matrices.
+bool characterPose(const char* const* names,Vector3* out,bool* found,int count,int required) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    if(!names||!out||!found||required<1||required>count||count>32||g_simOn||
+       !check()||!g_poseWhy.empty()||g_coreFault.load()||g_poseFault.load())return false;
+    uintptr_t ped=uintptr_t(pedObject());
+    Skel sk;
+    if(!ped||!openSkel(ped,sk))return false;
+    struct Binding {
+        uintptr_t owner=0,obj=0;
+        const char* const* names=nullptr;
+        int count=0,n=0,bones[32]{};
+    };
+    static Binding slots{};
+    if(slots.owner!=ped||slots.obj!=sk.obj||slots.names!=names||slots.count!=count||slots.n!=sk.n){
+        slots={ped,sk.obj,names,count,sk.n,{}};
+        for(int i=0;i<count;++i)slots.bones[i]=boneIndex(sk.obj,names[i]);
+    }
+    for(int i=0;i<count;++i){
+        int index=slots.bones[i]; float p[3]{};
+        found[i]=index>=0&&index<int(sk.count)&&worldPos(sk.obj,index,p);
+        if(!found[i]&&i<required){slots={};return false;}
+        out[i]=game::vec(p[0],p[1],p[2]);
+    }
+    return uintptr_t(pedObject())==ped;
+#else
+    return false;
+#endif
+}
 bool palmCenter(Vector3* at) {
 #if defined(_WIN32) && defined(_MSC_VER)
     if(!at || g_simOn || !fun::colossus() || g_state!=1 || g_poseFault.load() || g_coreFault.load())return false;

@@ -103,6 +103,7 @@ static void bindPad(ui::Hotkey h, int combo) {
         return ui::refresh();
     }
     ui::settings.pads[int(h)] = combo;
+    if (h == ui::Hotkey::FavoritesWheel) ui::settings.favoritesWheel = true;  // picking a shortcut asks for the wheel
     save();
     if (combo & (0xF00F | 0x00C0 | 0x0C00)) {
         if (h == ui::Hotkey::Menu)
@@ -205,6 +206,7 @@ void rebindHotkey(ui::Hotkey h) {
             moved = j;
         }
         ui::settings.keys[int(h)] = vk;
+        if (h == ui::Hotkey::FavoritesWheel) ui::settings.favoritesWheel = true;
         save();
         if (moved >= 0)
             util::notify("%s: %s (%s moves to %s)", i18n::tr(ui::hotkeyLabel(h)).c_str(), ui::keyName(vk).c_str(),
@@ -248,6 +250,9 @@ void clearHotkey(ui::Hotkey h) {
     }
     ui::settings.keys[int(h)] = 0;
     ui::settings.pads[int(h)] = 0;
+    // The wheel has a built-in Alt+X fallback. Clearing its shortcut should
+    // also turn that fallback off, just like the Controller switch.
+    if (h == ui::Hotkey::FavoritesWheel) ui::settings.favoritesWheel = false;
     save();
     const std::string v = hotkeyValue(h);
     util::notify("%s cleared: %s", i18n::tr(ui::hotkeyLabel(h)).c_str(), v == "-" ? i18n::tr("no key").c_str() : v.c_str());
@@ -347,6 +352,7 @@ void load() {
         if (!s.pads[i] && !v.empty() && v != "none" && v != "auto")
             util::log("settings: %s = %s is not two pad buttons Mango Menu knows; none", padIniKey(h).c_str(), v.c_str());
     }
+    s.spoonerKey = ini.geti("spooner_key", 0) != 0;
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)  // two hotkeys on one combo (an edited file): the later one gives way
         for (int j = 0; j < i; ++j)
             if (s.pads[i] && ui::padCombo(ui::Hotkey(j)) == s.pads[i]) {
@@ -366,6 +372,10 @@ void load() {
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", i18n::tr(ui::hotkeyLabel(h)).c_str(), was.c_str(), i18n::tr(who).c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
+    // Beta 27 had no switch. Only an old shortcut that survived validation
+    // opts in. A rejected duplicate must not silently enable Alt+X (#32).
+    const int wheel = int(ui::Hotkey::FavoritesWheel);
+    s.favoritesWheel = ini.geti("favorites_wheel", (s.keys[wheel] > 0 || s.pads[wheel]) ? 1 : 0) != 0;
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
@@ -389,6 +399,8 @@ void save() {
     ini.seti("snow2", s.snow);
     ini.seti("mango_full_help", s.fullHelp);
     ini.seti("show_hints", s.showHints);
+    ini.seti("favorites_wheel", s.favoritesWheel);
+    ini.seti("spooner_key", s.spoonerKey);
     ini.seti("pricedown_headings", s.pricedown);
     ini.set("language", s.language.empty() ? "en-US" : s.language);
     ini.setf("text_nudge", s.textNudge);
@@ -449,10 +461,7 @@ int buildMenu() {
         .info("Weapon Zoom", "Use the triggers to zoom out and in.", pair(0x0400,0x0800))
         .info("Reset View", "Click the right stick to center the weapon.", key(0x0080))
         .info("Tools / Apply", "Apply includes the highlighted part.", pair(0x4000,0x8000))
-        .info("Favorites Wheel", "Set a pair in Hotkeys. Hold it and aim with the right stick. Release to use.", []{
-            const int combo = ui::padCombo(ui::Hotkey::FavoritesWheel);
-            return combo ? ui::padComboName(combo) : std::string("-");
-        })
+        .toggle("Favorites Wheel", &ui::settings.favoritesWheel, "Off by default. Hold Alt+X or your pair from Hotkeys, aim, then release to use.", []{save();}).noSave()
         .link("Hotkeys", keysM, "Select a shortcut, then hold one button and press another.");
     const int bindM = keybinds::buildMenu();  // Key Bindings (0.11.0, Gamen0ut's #109)
     std::vector<std::string> accents = ui::themeNames();
@@ -618,10 +627,11 @@ int buildMenu() {
                  "Reload Plugins keeps its ViceHook binding.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
+                ui::settings.favoritesWheel = false;
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
-                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str());
+                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::hotkey(ui::Hotkey::FirstPerson) ? ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str() : "-");
                 ui::refresh();
             })
             .info("Pad", "Every hotkey can have a pad combo: on its row, hold one pad button and press another (Xbox, PlayStation "

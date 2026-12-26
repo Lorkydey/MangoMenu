@@ -2,6 +2,7 @@
 *.cmd text eol=crlf
 *.png binary
 *.wav binary
+*.msk binary
 tools/preview-materials/LICENSE whitespace=-blank-at-eof
 tools/preview-materials/THIRD_PARTY_NOTICES.md whitespace=-trailing-space
 # Retain spaces in translated labels and exact upstream copies.

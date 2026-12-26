@@ -97,12 +97,50 @@ int dirtyCheck(ID2D1Factory* d2d, IDWriteFactory* dw, IWICImagingFactory* wic, c
         for (auto& it : items) b.push_back(itemBox(rt, dw, wic, it, w, h));
         return b;
     };
+    // Test the portable skin path on a real Direct2D software target without
+    // a game window. EndDraw alone must not unblock the plugin.
+    const uint32_t crop[] = {10, 20, 2, 1}, badCrop[] = {10, 20, ~0u, 1};
+    uint32_t source[] = {0xff0000ff, 0x7f800000, 0x8000ff00, 0};
+    const uint32_t empty[] = {0, 0xffffffff, 0, 0xffffffff};
+    auto submit = [&](uint64_t id, uint64_t stamp) {
+        return mangoSkinOverlayV1(w, h, crop, source, 4, id, stamp);
+    };
+    if (mangoSkinOverlayV1(w, h, badCrop, source, 4, 1, 1) ||
+        mangoSkinOverlayV1(w, h, crop, source, 3, 1, 1) ||
+        mangoSkinOverlayV1(w, h, crop, empty, 4, 1, 1) ||
+        mangoSkinOverlayV1(4096, 4096, crop, source, 4, 1, 1) ||
+        submit(0, 1) || submit(1, 0) || g_skin) {
+        printf("FAIL: skin input validation\n"); return 1;
+    }
+    if (submit(1, 100) || !g_skin) { printf("FAIL: skin submission\n"); return 1; }
+    const auto frame = g_skin;
+    std::vector<Item> skinItems{skinItem(frame)};
+    source[0] = 0xff00ff00; // caller can immediately reuse its buffer
+    if (!paintDc(rt, dw, wic, mem, skinItems, boxesOf(skinItems), w, h, whole)) return 1;
+    GdiFlush();
+    if (px[20*w+10] != 0xffff0000 || px[20*w+11] != 0x80008000 || !frame->drawn || g_skinShown) {
+        printf("FAIL: skin BGRA, placement or premature acknowledgement\n"); return 1;
+    }
+    reportSkin(frame, true);
+    if (submit(1, 101) != 100 || submit(2, 102) || !g_skin) {
+        printf("FAIL: skin receipt isolation\n"); return 1;
+    }
+    reportSkin(frame, true); // late receipt from previous session
+    mangoSkinOverlayV1(0, 0, nullptr, nullptr, 0, 1, 0);
+    if (!g_skin || g_skinShown) { printf("FAIL: stale skin session\n"); return 1; }
+    expireSkin(g_skin->received + skinLifetime);
+    if (g_skin || submit(2, 103) || !g_skin) { printf("FAIL: skin expiry\n"); return 1; }
+    mangoSkinOverlayV1(0, 0, nullptr, nullptr, 0, 2, 0);
+    if (g_skin || g_skinShown) { printf("FAIL: skin reset\n"); return 1; }
+    printf("PASS portable skin display and presentation receipts\n");
     struct Case {
         const char* what;
         std::vector<Item> before, after;
     };
     const auto base = menuList(tex, 4, "x2", 0xFF, false, 0.05f, "Vehicle Options");
     const Case cases[] = {
+        {"skin disappears under the menu", skinItems, base},
+        {"skin disappears with no menu", skinItems, {}},
         {"the highlight moves down a row", base, menuList(tex, 5, "x2", 0xFF, false, 0.05f, "Vehicle Options")},
         {"a value changes", base, menuList(tex, 4, "x16", 0xFF, false, 0.05f, "Vehicle Options")},
         {"a notification fades", base, menuList(tex, 4, "x2", 0x80, false, 0.05f, "Vehicle Options")},

@@ -6,7 +6,7 @@ const char* const names[]={"Clothing","Accessories","Tattoos","Hair & Beauty"};
 int page=-1,rewards=-1,groups[Count]{},scope=0,mode=0,tattooCat=-1,hairCat=-1;
 bool editingStyle(){
     return ui::isOpen() && (ui::currentMenu()==rewards ||
-        (ui::currentMenu()==g_catMenu && (g_cat==tattooCat || g_cat==hairCat)));
+        ui::currentMenu()==g_catMenu);
 }
 int flags[2]{};
 constexpr int all=(1<<Count)-1;
@@ -43,6 +43,16 @@ Group group(int cat){
 bool wearable(const CatItem& c){
     return c.id && !isBody(c.id) && c.cat<kCatCount && c.parts<kCatCount && !(c.flags & kFlagNever);
 }
+// Salon inventory represents applied treatments. Bulk granting those records
+// can make every colour appear applied in the native salon. Check BOTH the
+// display category and the real slot (e.g. earrings are listed as Accessories).
+// Unknown slots stay local, and existing inventory is never "repaired" by guessing.
+bool studioOnly(const CatItem& c){
+    auto localSlot=[](int cat){
+        return cat<0 || cat>=kCatCount || kCats[cat].group!=0 || !strcmp(kCats[cat].name,"Other");
+    };
+    return localSlot(c.cat) || localSlot(c.parts);
+}
 bool challenge(const CatItem& c){
     return wearable(c) && group(c.cat)==Tattoos && (c.flags&(kFlagLocked|kFlagAward));
 }
@@ -63,6 +73,8 @@ int maskFor(int selection){
     return selection>=1 && selection<=Count?1<<(selection-1):all;
 }
 bool includeGuns(int selection){return !selection || selection==weaponsOnly;}
+bool salonScope(int selection){return selection==1+Tattoos || selection==1+Beauty;}
+int destinationMode(int selection){return salonScope(selection)?1:mode;}
 bool ready(){
     return !DLC::GET_IS_LOADING_SCREEN_ACTIVE() && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() &&
            !PLAYER::IS_PLAYER_TELEPORT_ACTIVE();
@@ -166,7 +178,6 @@ bool scan(Scan& s,int selection){
     auto body=metaped::bodyGender(o.ped);
     const int mask=maskFor(selection);
     std::set<uint32_t> seen;
-    std::vector<uint32_t> priority,ink,hair;
     for(const auto& item:kItems){
         if(!wearable(item) || !genderFits(item,o.male==1,body) || !seen.insert(item.id).second)continue;
         int g=group(item.cat);
@@ -175,15 +186,9 @@ bool scan(Scan& s,int selection){
         if(flags[o.male]&(1<<g))++s.localCount;
         if(!(mask&(1<<g)))continue;
         if(!(flags[o.male]&(1<<g)))++s.missing;
-        // Never submit a story-only piece or an unverified body variant.
-        if(!(item.flags&kFlagStory) && (item.gender || (body>=0 && versions(body))))
-            (challenge(item)?priority:item.cat==hairCat?hair:g==Tattoos?ink:s.candidates).push_back(item.id);
+        if(!studioOnly(item) && !(item.flags&kFlagStory) && (item.gender || (body>=0 && versions(body))))
+            s.candidates.push_back(item.id);
     }
-    // Both salon categories should run before the thousands of ordinary clothes.
-    priority.insert(priority.end(),hair.begin(),hair.end());
-    priority.insert(priority.end(),ink.begin(),ink.end());
-    priority.insert(priority.end(),s.candidates.begin(),s.candidates.end());
-    s.candidates.swap(priority);
     return true;
 }
 void refresh(){
@@ -269,6 +274,11 @@ void block(){
         if(order.cancel)return finish();
         const uint32_t item=q.pending[q.cursor];
         if(q.owned.count(item)){q.advance(1);continue;}
+        // Recheck at the write boundary too, independent of how the queue was built.
+        if(!guns){
+            const auto* row=catalog(item);
+            if(!row || !wearable(*row) || studioOnly(*row))return stop("Unsupported wardrobe item");
+        }
         if(q.children>=storageLimit(guns))return stop("Storage limit");
         if(!q.cursor || !(q.cursor%128))
             util::log("Unlock All: %s %zu/%zu, item %08X",where,q.cursor+1,q.pending.size(),item);
@@ -309,7 +319,7 @@ void block(){
                 return stop(order.cancel?"Stopped":"Not confirmed. Refresh storage.");
             }
         }
-        // Opening the tattoo browser may have happened during WAIT.
+        // The studio may have opened during WAIT.
         if(editingStyle())break;
     }
     if(order.cancel || order.cursor()==order.total())return finish();
@@ -324,7 +334,7 @@ void tick(){
 void start(std::shared_ptr<const Scan> snapshot,int selected,int delivery,bool fromLocker=false){
     if(order.running)return;
     const auto& s=*snapshot;
-    if((!fromLocker && (scope!=selected || mode!=delivery)) || !s.owner.active())
+    if((!fromLocker && (scope!=selected || destinationMode(scope)!=delivery)) || !s.owner.active())
         return util::notify("Refresh your character first");
     if(!delivery && jobs::busy())return util::notify("Wait for the current job");
     // Keep the catalogue displayed on the page. A second full scan here
@@ -338,8 +348,7 @@ void start(std::shared_ptr<const Scan> snapshot,int selected,int delivery,bool f
     util::log("Unlock All %s: requested scope %d mode %d",key(male),selected,delivery);
     const int mask=maskFor(selected);
     if(mask && (flags[male]&mask)!=mask){
-        const bool ok=writeFlags(male,flags[male]|mask);
-        if(!ok && (delivery || (s.candidates.empty() && !s.gunRequests(selected))))return;
+        if(!writeFlags(male,flags[male]|mask))return;
     }
     if(delivery || (s.candidates.empty() && !s.gunRequests(selected))){
         util::notify(!mask?"No locker requests":"Mango access enabled for %s",male?"Jason":"Lucia");
@@ -367,15 +376,6 @@ void rewardLink(ui::Menu& m,int male){
     m.link("Reward Tattoos",rewards,"Wear challenge tattoos here. Shop requirements stay unchanged.",[]{
         g_who=0;ui::get(rewards).filter.clear();
     });
-}
-void groupsMenu(ui::Menu& m,const Scan& s){
-    for(int i=0;i<Count;++i){
-        m.link(names[i],groups[i],"Pick a piece to wear. Counts reflect your game wardrobe.",[i]{
-            g_who=0;
-            if(i==Tattoos){g_cat=tattooCat;ui::get(g_catMenu).filter.clear();}
-        }).val([own=s.native[i],n=s.total[i]]{return util::fmt("%d / %d",own,n);});
-    }
-    hairLink(m,s.owner.male);
 }
 void progressRows(ui::Menu& m){
     m.info("Requests","Items processed in this run.",status);
@@ -434,12 +434,6 @@ void review(ui::Menu& m){
     if(order.running){
         m.title+=order.owner.male?" / Jason":" / Lucia";
         progressRows(m);
-        hairLink(m,order.owner.male);
-        if(flags[order.owner.male]&(1<<Tattoos))m.link("Tattoos",g_catMenu,
-            "Apply or remove individual tattoos. Requests pause while browsing.",[]{
-                g_who=0;g_cat=tattooCat;ui::get(g_catMenu).filter.clear();
-            });
-        rewardLink(m,order.owner.male);
         return;
     }
     auto snapshot=std::make_shared<Scan>();
@@ -450,34 +444,37 @@ void review(ui::Menu& m){
     }
     int male=s.owner.male;
     m.title+=male?" / Jason":" / Lucia";
-    size_t count=mode?size_t(s.missing):s.candidates.size()+s.gunRequests(scope);
+    const int delivery=destinationMode(scope);
+    const size_t count=delivery?size_t(s.missing):s.candidates.size()+s.gunRequests(scope);
     if(count || s.missing)
-        m.action(scope?"Unlock Selection":"Unlock All",mode?
-                 "Cosmetics in Mango only. No inventory requests.":
-                 "Add missing items to game storage. No cash charge. Back up your save.",
-                 [snapshot,selected=scope,delivery=mode]{start(snapshot,selected,delivery);})
-          .val([count]()->std::string{
+        m.action(scope?"Unlock Selection":"Unlock All",delivery?
+                 "Available in Outfit Studio. The game inventory stays unchanged.":
+                 "Store eligible items. Salon styles stay in Mango only. Back up your save.",
+                 [snapshot,selected=scope,delivery]{start(snapshot,selected,delivery);})
+          .val([count,delivery]()->std::string{
               if(!count)return "Mango only";
-              if(mode)return util::fmt("%zu new",count);
+              if(delivery)return util::fmt("%zu new",count);
               return util::fmt("%zu missing",count);
           });
-    else if(!mode && includeGuns(scope) && !s.hasLocker())m.info("Locker unavailable","Refresh in free roam.");
+    else if(!delivery && includeGuns(scope) && !s.hasLocker())m.info("Locker unavailable","Refresh in free roam.");
     else m.info("Already available","No missing items eligible for this selection.");
     m.list("Scope",&scope,{"Everything",names[0],names[1],names[2],names[3],"Weapons","All Cosmetics"},
            "Choose both containers or a single group.",[]{
                if(scope==weaponsOnly)mode=0;
                refresh();
            }).noSave();
-    if(scope!=weaponsOnly)m.list("Unlock In",&mode,{"Game + Mango","Mango Only"},mode?
-           "Cosmetics only. Weapons require game storage.":"Store items in the game and keep local cosmetic access.",refresh).noSave();
+    if(salonScope(scope))m.info("Unlock In","Salon styles stay in Outfit Studio to protect your save.",[]{return "Mango Only";});
+    else if(scope!=weaponsOnly)m.list("Unlock In",&mode,{"Game + Mango","Mango Only"},mode?
+           "Cosmetics only. Weapons require game storage.":"Store eligible clothing and weapons. Salon styles stay in Mango only.",refresh).noSave();
     receipt(m,s);
     m.link("Weapon Locker",lockerPage,"See stored and missing weapons.",[]{}).val(
         [ok=s.hasLocker(),own=s.weaponCount(),n=s.weapons.size()]{
             return ok?util::fmt("%zu / %zu",own,n):std::string("Unavailable");
         });
-    if(studio>=0)m.link("Outfit Studio",studio,"Mix pieces, turn and save a look.",[]{g_who=0;});
-    groupsMenu(m,s);
-    rewardLink(m,male);
+    // Counts describe the real wardrobe, not alternate entry points into the studio.
+    for(int i=0;i<Count;++i)
+        m.info(names[i],"Game inventory only. Browse your looks in Outfit Studio.",
+               [own=s.native[i],n=s.total[i]]{return util::fmt("%d / %d",own,n);});
     m.info("Mango Only","Extra items accessible through Mango on this PC.",
            [n=s.localCount]{return std::to_string(n);});
     if(flags[male])m.action("Reset Mango Access","Keep game items. Clear local access for this character.",
@@ -506,13 +503,25 @@ void setup(){
         ui::get(groups[i]).remember=false;
         ui::get(groups[i]).rebuild=[i](ui::Menu& m){
             if(!reload() || persPed()!=game::me()){m.info("Unavailable","Open your current wardrobe.");return;}
+            // The picker merges equal names within the same catalogue group.
+            // Count them once, in catalogue order, without rescanning all items per row.
+            int first[kCatCount]{},totals[kCatCount]{},counts[kCatCount]{};
             for(int cat=0;cat<kCatCount;++cat){
-                if(group(cat)!=i)continue;
-                int total=0,available=0;
-                for(auto& c:kItems)if(c.cat==cat && wearable(c) && genderFits(c,g_male==1,g_storyKey)){
-                    ++total;
-                    if(owned(c.id)||local(c))++available;
-                }
+                first[cat]=cat;
+                for(int prev=0;prev<cat;++prev)
+                    if(kCats[cat].group==kCats[prev].group && !strcmp(kCats[cat].name,kCats[prev].name)){
+                        first[cat]=prev;
+                        break;
+                    }
+            }
+            for(const auto& c:kItems){
+                if(!wearable(c) || group(c.cat)!=i || !genderFits(c,g_male==1,g_storyKey))continue;
+                const int cat=first[c.cat];
+                ++totals[cat];
+                if(owned(c.id)||local(c))++counts[cat];
+            }
+            for(int cat=0;cat<kCatCount;++cat){
+                const int total=totals[cat],available=counts[cat];
                 if(!total || (g_ownedOnly && !available))continue;
                 m.link(catTitle(cat,g_male==1),g_catMenu,"Game and Mango access.",[cat]{
                     g_cat=cat;ui::get(g_catMenu).filter.clear();
@@ -522,7 +531,7 @@ void setup(){
     }
 }
 void shortcut(ui::Menu& m){
-    m.link("Unlock All",page,"Store cosmetics and weapons for this character.",[]{
+    m.link("Unlock All",page,"Unlock looks and weapons. Salon styles stay in Mango only.",[]{
         scope=mode=0;
     }).val(status);
 }
