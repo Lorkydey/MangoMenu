@@ -473,13 +473,24 @@ void tick(double now){
     // Keep hot reload without parsing the same file every second. Never
     // skip a Manager reply. Also refresh periodically for timestamp-preserving
     // edits and on read failure so the previous state remains recoverable.
-    static WIN32_FILE_ATTRIBUTE_DATA prev{};
+    // Both clients replace manager.ini atomically. Two toggles can have the
+    // same size and timestamps, especially on a VM. Compare file IDs too.
+    static BY_HANDLE_FILE_INFORMATION prev{};
     static double forceRead=0;
-    WIN32_FILE_ATTRIBUTE_DATA meta{};
+    BY_HANDLE_FILE_INFORMATION meta{};
     auto dir=util::dataDir();
-    bool known=!dir.empty() && GetFileAttributesExW((dir+L"manager.ini").c_str(),GetFileExInfoStandard,&meta)
-        && !(meta.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT));
+    bool known=false;
+    if(!dir.empty()){
+        mango_manager_store::storage::File file{CreateFileW((dir+L"manager.ini").c_str(),
+            FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+            nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr)};
+        known=file.h!=INVALID_HANDLE_VALUE && GetFileInformationByHandle(file.h,&meta)
+            && !(meta.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))
+            && (meta.nFileIndexLow || meta.nFileIndexHigh);
+    }
     if(!pid && !code && known && now<forceRead && mango_manager_store::storage::valid &&
+       meta.dwVolumeSerialNumber==prev.dwVolumeSerialNumber &&
+       meta.nFileIndexHigh==prev.nFileIndexHigh && meta.nFileIndexLow==prev.nFileIndexLow &&
        meta.nFileSizeLow==prev.nFileSizeLow && meta.nFileSizeHigh==prev.nFileSizeHigh &&
        CompareFileTime(&meta.ftLastWriteTime,&prev.ftLastWriteTime)==0 &&
        CompareFileTime(&meta.ftCreationTime,&prev.ftCreationTime)==0)return;

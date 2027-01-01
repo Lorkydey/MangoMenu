@@ -66,7 +66,18 @@ static void checkFavoritesWheel(bool& god){
  move(pair,31000);assert(testCopy(L"Release to use"));
  assert(mango_manager_store::setModule(0,module,false));mango_manager::tick(990001.);
  assert(!*alias.b && !mango_manager::enabled(module));
- assert(mango_manager_store::setModule(0,module,true));mango_manager::tick(990003.);
+ // Reproduce a fast desktop switch on a disk with coarse timestamps.
+ const auto configFile=util::dataDir()+L"manager.ini";
+ WIN32_FILE_ATTRIBUTE_DATA before{};
+ assert(GetFileAttributesExW(configFile.c_str(),GetFileExInfoStandard,&before));
+ assert(mango_manager_store::setModule(0,module,true));
+ {
+  mango_manager_store::storage::File f{CreateFileW(configFile.c_str(),FILE_WRITE_ATTRIBUTES,
+    FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr)};
+  assert(f.h!=INVALID_HANDLE_VALUE);
+  assert(SetFileTime(f.h,&before.ftCreationTime,nullptr,&before.ftLastWriteTime));
+ }
+ mango_manager::tick(990003.);
  move();assert(god==original && *alias.b && ui::padCombo(wheel)==pair);
  move(pair,31000);assert(testCopy(L"Release to use"));
  move(pair|b);move(pair,31000);move();assert(god==original);
