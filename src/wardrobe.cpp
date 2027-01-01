@@ -17,6 +17,9 @@
 #include "kerosene.h"
 #include "mango_unlocks.h"
 #include "mango_hair.h"
+#include "mango_character.h"
+#include "mango_actor.h"
+#include "mango_persist.h"
 #include "wear_parts.h"
 
 #include <algorithm>
@@ -1936,6 +1939,16 @@ void outfitRow(ui::Menu& m, const util::Ini& ini, const std::string& key, int sl
     const std::string name = ini.get(key + ".name");
     if (!name.empty()) m.items.back().label = prefix + util::fmt("%d. %s", slot, name.c_str());
     if (!rename) return;
+    m.items.back().onDelete = [key, raw, name, slot] {
+        util::Ini current;
+        if (!loadOutfits(current) || !wearparts::eraseSlot(current, key, raw, name)) {
+            ui::refresh();
+            return util::notify("Outfit changed. Reopen the list.");
+        }
+        if (!saveOutfits(current)) return util::notify("Could not delete outfit");
+        ui::refresh();
+        util::notify(i18n::tr("Outfit %d deleted").c_str(), slot);
+    };
     m.right([key, raw, name] {
         ui::textInput("Rename outfit", name, [key, raw, name](const std::string& input) {
             if (input == name) return;
@@ -2669,6 +2682,7 @@ void buildLiveMenus() {
                                  applyList(cur, util::fmt(i18n::tr("outfit %d").c_str(), n));
                              });
                          });
+                outfitRow(m, ini, util::fmt("%s_%d", story.c_str(), n), n, true, whoLabel() + " / ");
             }
         }
         m.link("Save Current As...", g_outfitSave, i18n::tr("Save what this ped wears, with its model, in any slot: every piece, 1:1."));
@@ -3117,11 +3131,64 @@ void liveTick(double now) {
 }
 }  // namespace
 
-namespace fitting { void bind(ui::Menu&,uint32_t,bool); }
+namespace fitting { void bind(ui::Menu&,uint32_t,bool); void orbit(int); }
 #include "mango_unlocks.inc"
 #include "mango_hair.inc"
 #include "mango_outfits.inc"
+#include "mango_model_studio.inc"
 #include "mango_fitting.inc"
+
+namespace {
+int openStudioCategory(int who, int group){
+    if((who!=0 && who!=1) || closet::studio<0 || closet::groups[group]<0 ||
+       closet::tattooCat<0 || closet::hairCat<0 || closet::order.running ||
+       STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS())return -1;
+    const Ped p=game::me();
+    if(!alive(p) || p!=game::basePed() || game::modelOf(p)!=(who?0x6B13B6B43F959856ull:0xFBF1DAE41545B75Dull))return -1;
+    const auto character=PERSCHAR::VI_GET_PERSISTENT_CHARACTER(who?kLucia:kJason);
+    if(!character.valid() || PERSCHAR::_GET_PERSCHAR_PED_INDEX(character)!=p)return -1;
+    g_liveMode=Live::Self;
+    g_who=0;
+    closet::readFlags();
+    if(group==closet::Tattoos)g_cat=closet::tattooCat;
+    ui::get(g_catMenu).filter.clear();
+    return closet::groups[group];
+}
+}
+int studioTattoos(int who){return openStudioCategory(who,closet::Tattoos);}
+int studioHair(int who){return openStudioCategory(who,closet::Beauty);}
+
+bool studioWear(int who,uint32_t item){
+    if((who!=0 && who!=1) || !item || jobs::busy() || jobs::queued() || closet::order.running ||
+       salon::running || fitting::staging.active() || fitting::display.actor.valid())return false;
+    const Ped p=game::me();
+    const int male=1-who;
+    const auto* c=catalog(item);
+    if(!c || !closet::wearable(*c) || !kCats[c->cat].group || !closet::studioOnly(*c) ||
+       !alive(p) || p!=game::basePed() || p!=persPed() || salon::lead(p)!=male ||
+       !reload() || g_male!=male || g_c.male!=male || !genderFits(*c,male==1,g_storyKey))return false;
+    closet::readFlags();
+    if(c->cat==closet::tattooCat){
+        if(!closet::accessibleInk(*c))return false;
+        closet::Owner owner;
+        owner.ped=p;owner.model=game::modelOf(p);owner.inv=g_c.inv;owner.male=male;
+        owner.guid={g_c.wardrobe[0],g_c.wardrobe[1]};
+        return jobs::post("Applying tattoo",[owner,item]{
+            closet::changeInk(owner,item,true);
+            if(ui::isOpen())ui::refresh();
+        });
+    }
+    if(salon::style(*c,male)){
+        salon::readPins();
+        return salon::applyCut(p,male,item);
+    }
+    if(closet::group(c->cat)!=closet::Beauty || c->cat==closet::hairCat || wearingLook())return false;
+    return jobs::post("Applying style",[p,male,item,name=label(*c)]{
+        if(salon::lead(p)!=male || persPed()!=p || closet::order.running || wearingLook())return;
+        wearOnPed(p,whoLabel(),item,name);
+        if(ui::isOpen())ui::refresh();
+    });
+}
 
 int buildMenu() {
     int id = ui::create("Wardrobe", "wardrobe");
@@ -3328,7 +3395,7 @@ int buildMenu() {
             ++saved;
             m.action(util::fmt("Wear Outfit %d", s), "Change into this saved outfit.", [cur, s] { applyList(cur, util::fmt("outfit %d", s)); })
                 .val([cur] { return i18n::tr(storyHasExact(cur) ? "saved 1:1" : "saved"); });
-            fitting::bind(m,uint32_t(s),false);
+            fitting::bindOutfit(m,uint32_t(s),false);
             outfitRow(m, ini, key, s, true);
         }
         if (!saved)
@@ -3907,27 +3974,36 @@ int testStoryLastLook() { return game::exists(persPed()) ? lastLook(persPed()) :
 }  // namespace wardrobe
 
 namespace wardrobe {
+void chooseSelf(){ g_liveMode=Live::Self; g_who=0; }
 int mangoStudio(){
  const int page=ui::create("Outfit Studio","mx_looks");
  const int sets=buildMangoOutfits();
+ const int actor=mango_actor::buildMenu();
+ modelStudio::build();
  fitting::saved=ui::create("Saved Looks","mango_saved_looks");
  closet::studio=page;
  ui::get(page).remember=false;
- ui::get(page).rebuild=[sets](ui::Menu& m){
+ ui::get(page).rebuild=[sets,actor](ui::Menu& m){
   g_liveMode=Live::Self;
   g_who=0;
   closet::readFlags();
+  m.link("3D Model",modelStudio::home,"Preview a new face, body and outfit for your current character.")
+    .val([]{return wearlook::model()?wearlook::status():std::string(whoName());});
   m.link("Presets",sets,"Browse complete looks. Select to wear.");
   // Browsing is independent of the locker and of the inventory worker.
   for(int group:{closet::Clothing,closet::Accessories,closet::Beauty,closet::Tattoos}){
-   m.link(closet::names[group],closet::groups[group],"Browse to preview. Select to wear.",[group]{
+   const auto title=group==closet::Tattoos?"Tattoo Studio":group==closet::Beauty?"Hair Studio":closet::names[group];
+   m.link(title,closet::groups[group],"Browse to preview. Select to wear.",[group]{
     g_who=0;
     if(group==closet::Tattoos){g_cat=closet::tattooCat;ui::get(g_catMenu).filter.clear();}
-   });
+   }).saveAs(closet::names[group]);
   }
+  if(bodyshape::studioFace()>=0)m.link("Face Studio",bodyshape::studioFace(),"Head, jaw, cheeks, eyes, ears and neck.");
+  if(bodyshape::studioBody()>=0)m.link("Body Studio",bodyshape::studioBody(),"Adjust muscle, fat and shape by region.");
+  if(actor>=0)m.link("Idle & Emotion",actor,"Choose an idle pose and facial expression.");
   closet::rewardLink(m,whoMale());
   m.link("Wearing Now",g_wearingMenu,"Review your current look.",[]{g_who=0;});
-  m.link("Saved Looks",fitting::saved,"Save, rename and wear looks.");
+  if(!mango_nav::modern())m.link("Saved Looks",fitting::saved,"Save, rename and wear looks.");
   if(ui::settings.previews)
    m.integer("Rotate Preview",&fitting::rotation,-180,180,15,"%d deg","Rotate your character.",[]{}).noSave();
   closet::shortcut(m);
@@ -3947,7 +4023,7 @@ int mangoStudio(){
     auto title=util::fmt("Look %d",n);
     m.action(title,slotSummary(slot),[n]{g_liveMode=Live::Self;wearSlot(n);})
     .val([slot]{return slotWho(slot);});
-    fitting::bind(m,uint32_t(n),false);
+    fitting::bindOutfit(m,uint32_t(n),false);
     outfitRow(m, file, k, n, true);
    }
   }
@@ -3976,8 +4052,305 @@ bool importLook(const util::Ini& f){
  if(slot.empty()||!mx::safeName(slot.id)||slot.id+"|"+encode(slot.o)!=raw||slot.o.look>2048||slot.o.exact.size()>128||slot.model!=game::modelOf(game::me()))return false;
  util::Ini ini;loadOutfits(ini);
  for(int i=1;i<=slotCount(ini,"slots");i++)if(ini.get(slotKey(i)).empty()){
-  wearparts::putSlot(ini,slotKey(i),raw);return saveOutfits(ini);
+  const auto key=slotKey(i),title=util::trim(f.get("title"));
+  wearparts::putSlot(ini,key,raw);
+  if(mx::safeName(title) && title.size()<=40 && title.find('\0')==title.npos)
+   ini.set(key+".name",title);
+  return saveOutfits(ini);
  }
  return false;
 }
+
+namespace {
+struct WorkshopLook {
+    Ped owner{};
+    Slot slot;
+    std::vector<uint32_t> build;
+    std::vector<metaped::PieceKey> keys;
+};
+struct {
+    int status=0, press=0;
+    double deadline=0;
+} pendingLook;
+
+bool workshopOwner(Ped p,uint64_t model) {
+    return alive(p) && p==game::me() && p==game::basePed() && game::modelOf(p)==model &&
+        !wearlook::active() && !closet::order.running && !salon::running &&
+        !fitting::staging.active() && !fitting::display.actor.valid() &&
+        !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() && !CAM::IS_SCREEN_FADED_OUT() &&
+        !CAM::IS_SCREEN_FADING_OUT() && !CAM::IS_SCREEN_FADING_IN() &&
+        !PED::IS_PED_RAGDOLL(p) && !PED::IS_PED_FALLING(p);
+}
+bool workshopHas(const std::vector<metaped::Worn>& list,uint32_t id) {
+    return std::any_of(list.begin(),list.end(),[id](const auto& w){return w.item==id;});
+}
+// File data is untrusted. Resolve keys with the active body, never stream a
+// key from a downloaded file directly. This pass makes no inventory changes.
+bool readWorkshopLook(const mx::File& f,WorkshopLook& plan) {
+    const auto raw=f.get("look");
+    if(f.get("type","look")!="look" || raw.empty() || raw.size()>16384 ||
+       raw.find_first_of("\r\n")!=raw.npos || raw.find('\0')!=raw.npos)return false;
+    util::Ini one;
+    one.set(slotKey(1),raw);
+    auto& slot=plan.slot;
+    slot=readSlot(one,1);
+    auto& o=slot.o;
+    if(slot.empty() || !mx::safeName(slot.id) || slot.id+"|"+encode(o)!=raw ||
+       o.look>2048 || o.keys.size()>128 || o.exact.size()>128 || o.kept.size()+o.minus.size()>128)return false;
+    const auto id=util::lower(slot.id);
+    const bool male=id=="jason" || id=="player_jason" || id=="player_story000_01" || id=="0xfbf1dae41545b75d";
+    if(!male && id!="lucia" && id!="player_lucia" && id!="player_story000_00" && id!="0x6b13b6b43f959856")return false;
+    slot.model=male?0xFBF1DAE41545B75Dull:0x6B13B6B43F959856ull;
+    const Ped p=plan.owner=game::me();
+    std::vector<metaped::Worn> worn;
+    if(!workshopOwner(p,slot.model) || !metaped::canWear(nullptr) || !metaped::worn(p,&worn,nullptr) ||
+       (o.look>=0 && o.look>=looks::count(p)))return false;
+    uint32_t covered=0;
+    auto add=[&](uint32_t item,uint32_t pack){
+        const auto* c=catalog(item);
+        const auto* x=c?nullptr:extra(item,pack);
+        if(!item || isBody(item) || (c && (c->flags&kFlagNever)) ||
+           (c && c->gender && c->gender!=(male?1:2)) || (x && x->gender && x->gender!=(male?1:2)))return false;
+        if(std::any_of(plan.keys.begin(),plan.keys.end(),[item](const auto& k){return uint32_t(k.lo)==item;}))return true;
+        metaped::PieceKey key;
+        if(!metaped::pieceKey(p,item,&key,nullptr,pack) && !(x && extraKey(p,item,pack,&key)))return false;
+        if(uint32_t(key.lo)!=item)return false;
+        plan.keys.push_back(allLods(key));
+        if(c){
+            plan.build.push_back(item);
+            covered|=placesOf(item).places;
+        }
+        return true;
+    };
+    for(auto& k:o.keys)if(!add(uint32_t(k.lo),uint32_t(k.lo>>32)))return false;
+    for(auto& w:o.exact){
+        if(w.keyAt>=0 && uint32_t(w.key.lo)!=w.item)return false;
+        if(isBody(w.item) || metaped::buildPart(w.cat)){
+            if(!workshopHas(worn,w.item))return false;
+            continue;
+        }
+        if(!catalog(w.item) && w.keyAt<0 && workshopHas(worn,w.item))continue;
+        if(!add(w.item,uint32_t(w.key.lo>>32)))return false;
+    }
+    if(o.look>=0)return true;
+    // A partial or accessory-only download must not undress the player.
+    if((covered&(kTop|kLegs))!=(kTop|kLegs) || !metaped::canDress(nullptr))return false;
+    // The Manager exports complete outfits as item IDs. The engine can keep
+    // extra layers from the last fitting (e.g. a mask under the new cap).
+    // Retire only old layers we added on this same actor. Preserve
+    // personal accessories, salon items and the exact/keep/remove formats.
+    const auto previous=g_peds.find(pedKey(p));
+    if(o.exact.empty() && o.kept.empty() && o.minus.empty() &&
+       std::all_of(o.keys.begin(),o.keys.end(),[](const auto& k){return k.hi==0 && (k.lo>>32)==0;}) &&
+       previous!=g_peds.end() && previous->second.ped==p && previous->second.model==slot.model){
+        for(auto item:previous->second.added){
+            const auto* c=catalog(item);
+            if(!c || c->flags || !isClothing(item) || !workshopHas(worn,item))continue;
+            const auto place=placesOf(item).places;
+            const bool replaced=(place & covered & (kTop|kLegs|kFeet))!=0;
+            const bool layer=(place & (kOuter|kVest))!=0 || c->cat==17 || (c->cat>=19 && c->cat<=25);
+            if(!replaced && !layer)continue;
+            if(std::none_of(plan.keys.begin(),plan.keys.end(),[item](const auto& k){return uint32_t(k.lo)==item;}) &&
+               std::find(o.minus.begin(),o.minus.end(),item)==o.minus.end())o.minus.push_back(item);
+        }
+    }
+    // Keep salon choices not edited in the desktop builder. Ink is additive.
+    if(o.exact.empty())for(const auto& w:worn){
+        const auto* c=catalog(w.item);
+        if(!c || !kCats[c->cat].group || isBody(w.item))continue;
+        if(std::any_of(plan.build.begin(),plan.build.end(),[&](uint32_t other){
+            const auto* d=catalog(other);
+            return other==w.item || (c->cat!=closet::tattooCat && d && d->parts==c->parts && d->cat==c->cat);
+        }))continue;
+        plan.build.push_back(w.item);
+    }
+    return !plan.build.empty() && plan.build.size()<=128;
+}
+
+bool runWorkshopLook(const WorkshopLook& plan,int press,const std::function<bool()>& snapshotOwner={}) {
+    const Ped p=plan.owner;
+    const auto& o=plan.slot.o;
+    auto current=[&]{
+        if(snapshotOwner)return snapshotOwner() && press==g_outfitPress && workshopOwner(p,plan.slot.model);
+        return pendingLook.status==1 && press==pendingLook.press && press==g_outfitPress &&
+               util::now()<pendingLook.deadline && workshopOwner(p,plan.slot.model);
+    };
+    if(!current())return false;
+    // Wait for the requested meshes together before changing a single piece.
+    const auto loaded=loadAll(plan.keys,kLoadWaitMany,p,nullptr);
+    if(!current() || std::find(loaded.begin(),loaded.end(),0)!=loaded.end())return false;
+    auto matches=[&](const std::vector<metaped::Worn>& worn){
+        if(worn.empty())return false;
+        for(const auto& k:plan.keys)if(!workshopHas(worn,uint32_t(k.lo)))return false;
+        for(auto id:o.minus)if(workshopHas(worn,id))return false;
+        for(auto id:o.kept)if(!workshopHas(worn,id))return false;
+        if(!o.exact.empty()){
+            for(const auto& w:o.exact)if(!workshopHas(worn,w.item))return false;
+            for(const auto& w:worn)if(w.item && !workshopHas(o.exact,w.item))return false;
+        }
+        return true;
+    };
+    const auto before=everyPiece(p);
+    snapshot(p);
+    // Build the whole outfit once so the engine hides the body under clothes.
+    // Do not touch the persistent player's wardrobe or reserve a save slot.
+    if(o.look>=0){
+        if(looks::wear(p,o.look,nullptr)!=looks::Result::Done)return false;
+    }else if(!metaped::dress(p,plan.build,nullptr))return false;
+    const double started=util::now();
+    g_dressAt=started;
+    lookReplaced(p);
+    int stable=0;
+    bool retried=false;
+    while(current() && util::now()-started<kBuildLands+3.0){
+        WAIT(100);
+        if(!current())return false;
+        std::vector<metaped::Worn> worn;
+        if(!metaped::worn(p,&worn,nullptr)){stable=0;continue;}
+        if(matches(worn)){
+            if(++stable<3 || util::now()-started<1.)continue;
+            auto& st=stateOf(p);
+            st.look=o.look;
+            st.added.clear();
+            for(auto& k:plan.keys)st.added.push_back(uint32_t(k.lo));
+            wearlook::chose(p);
+            ui::refresh();
+            return true;
+        }
+        stable=0;
+        // A late build can replace hand-applied accessories. Give it time to
+        // settle, retry only missing pieces, then verify the actual worn IDs.
+        if(retried || util::now()-started<kBuildLands)continue;
+        retried=true;
+        for(auto& k:plan.keys)if(!workshopHas(worn,uint32_t(k.lo))){
+            if(!current())return false;
+            metaped::wearPiece(p,k);
+            WAIT(0);
+        }
+        if(!current())return false;
+        for(const auto& w:worn){
+            if(!w.item || isBody(w.item) || metaped::bodyPart(w.cat))continue;
+            if(std::find(o.minus.begin(),o.minus.end(),w.item)!=o.minus.end() ||
+               (!o.exact.empty() && isClothing(w.item) && !workshopHas(o.exact,w.item)))
+                metaped::removeItem(p,w.item,nullptr);
+        }
+    }
+    // Best-effort restore after a refused part. Never touch another character.
+    if(current() && !before.empty() && metaped::canDress(nullptr)){
+        std::vector<uint32_t> restore;
+        for(auto& w:before)if(!isBody(w.item) && catalog(w.item))restore.push_back(w.item);
+        if(!restore.empty())metaped::dress(p,restore,nullptr);
+    }
+    return false;
+}
+} // namespace
+
+bool packReady(const mx::File& f) {
+    WorkshopLook plan;
+    return readWorkshopLook(f,plan);
+}
+int packState() {
+    if(pendingLook.status==1 && (!jobs::busy() || pendingLook.press!=g_outfitPress ||
+       util::now()>=pendingLook.deadline))pendingLook.status=-1;
+    return pendingLook.status;
+}
+namespace {
+struct FittingCheckpoint {
+    Ped owner{};
+    uint64_t model=0;
+    std::vector<metaped::Worn> worn;
+    std::vector<uint32_t> added;
+    int look=-1;
+} beforeKit;
+}
+bool beginPackUndo(){
+    const Ped p=game::me();
+    if(!game::exists(p))return false;
+    const auto model=game::modelOf(p);
+    if(!workshopOwner(p,model))return false;
+    auto worn=everyPiece(p);
+    if(worn.empty())return false;
+    const auto& st=stateOf(p);
+    beforeKit={p,model,std::move(worn),st.added,st.look};
+    return true;
+}
+bool undoPack(){
+    const auto& saved=beforeKit;
+    if(saved.worn.empty() || !workshopOwner(saved.owner,saved.model) ||
+       jobs::busy() || packState()==1 || !metaped::canWear(nullptr))return false;
+    const int press=g_outfitPress+1;
+    if(!jobs::post("Undo equipped pack",[copy=saved,press]{
+        if(pendingLook.press!=press || pendingLook.status!=1)return;
+        const auto p=copy.owner;
+        auto current=[&]{return workshopOwner(p,copy.model) && press==g_outfitPress &&
+            pendingLook.status==1 && util::now()<pendingLook.deadline;};
+        if(!current()){pendingLook.status=-1;return;}
+        // Restore actual live pieces, never an edited/saved slot. No wardrobe purchase.
+        // Replace the engine's active build before restoring individual pieces.
+        // Otherwise removing a pack's mask / watch only lasts until the next
+        // clothing refresh. Never request an incomplete body reconstruction.
+        std::vector<uint32_t> build;
+        unsigned covered=0;
+        for(const auto& item:copy.worn){
+            if(isBody(item.item)||!catalog(item.item))continue;
+            build.push_back(item.item);
+            covered|=placesOf(item.item).places;
+        }
+        if((covered&(kTop|kLegs))==(kTop|kLegs) && build.size()<=128 &&
+           metaped::canDress(nullptr) && metaped::dress(p,build,nullptr)){
+            g_dressAt=util::now();
+            lookReplaced(p);
+            for(int i=0;i<25 && current();++i)WAIT(100);
+        }
+        if(!current()){pendingLook.status=-1;return;}
+        exactly(p,copy.worn,"Workshop");
+        // Weapons and scripted ped layers can add auxiliary components while
+        // the character is dressed. Check the original pieces and the absence
+        // of any extra wardrobe / salon choice, not the raw entity count.
+        bool same=false;
+        for(int i=0,stable=0;i<28 && current();++i){
+            WAIT(100);
+            if(!current())break;
+            const auto worn=everyPiece(p);
+            const bool restored=std::all_of(copy.worn.begin(),copy.worn.end(),
+                [&](const auto& w){return workshopHas(worn,w.item);});
+            const bool extra=std::any_of(worn.begin(),worn.end(),[&](const auto& w){
+                return !workshopHas(copy.worn,w.item) && !isBody(w.item) &&
+                    (catalog(w.item)||metaped::listable(w.cat)||isBeardCat(w.cat));
+            });
+            if(!restored || extra){stable=0;continue;}
+            if(++stable>=10){same=true;break;}
+        }
+        if(!current() || !same){pendingLook.status=-1;return;}
+        auto& st=stateOf(p);
+        st.added=copy.added;st.look=copy.look;
+        g_dressAt=util::now();
+        wearlook::chose(p);
+        pendingLook.status=2;
+        ui::refresh();
+    }))return false;
+    g_outfitPress=press;
+    pendingLook={1,press,util::now()+85.};
+    return true;
+}
+bool applyPack(const mx::File& f) {
+    if(packState()==1)return false;
+    WorkshopLook plan;
+    pendingLook.status=-1;
+    if(jobs::busy() || !readWorkshopLook(f,plan))return false;
+    const int press=g_outfitPress+1;
+    if(!jobs::post("Dressing",[plan,press]{
+        if(pendingLook.status!=1 || pendingLook.press!=press)return;
+        if(util::now()>=pendingLook.deadline){pendingLook.status=-1;return;}
+        pendingLook.deadline=util::now()+40.;
+        const bool ok=runWorkshopLook(plan,press);
+        if(pendingLook.press==press && pendingLook.status==1)pendingLook.status=ok?2:-1;
+        util::log("Mango workshop: outfit %s (%zu requested pieces)",ok?"confirmed":"failed",plan.keys.size());
+    }))return false;
+    g_outfitPress=press;
+    pendingLook={1,press,util::now()+10.};
+    return true;
+}
+
+#include "mango_persist_look.inc"
 }

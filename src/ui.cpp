@@ -8,6 +8,8 @@
 // Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "mango_hotkey_guard.h"
+#include "mango_manager.h"
 #include "mango_ports.h"
 #include "mango_credit.h"
 #include "mango_startup.h"
@@ -101,7 +103,7 @@ double g_nextWatch = 0;
 uint32_t g_acc = 0, g_acc2 = 0;
 struct ThemeLook {
     bool snow = false, candy = false, stripes = true, bannerLines = true, site = true, version = true,
-         pageTitles = true, selBar = true;
+         pageTitles = true, selBar = true, compact = false;
     int logo = -1, banner = -1, background = -1, selection = -1, description = -1, footer = -1;
     float logoAspect = 1.f, logoScale = 1.f, bannerAlpha = 1.f, backgroundAlpha = 1.f, selectionAlpha = 1.f;
 };
@@ -229,6 +231,7 @@ void applyTheme() {
     flag("show_version", &g_look.version);
     flag("page_title_images", &g_look.pageTitles);
     flag("selection_bar", &g_look.selBar);
+    flag("compact_controls", &g_look.compact);
     g_look.logo = themeImage(ini, "logo_image", &g_look.logoAspect);
     g_look.banner = themeImage(ini, "banner_image");
     g_look.background = themeImage(ini, "background_image");
@@ -632,6 +635,13 @@ void push(int id) {
     g_nav.push_back({id, 0, 0});
     g_snap = true;
 }
+void pushAt(int id,int index) {
+    if(id<0 || id>=menuCount())return;
+    push(id);
+    auto& n=g_nav.back();
+    const int count=int(get(id).items.size());
+    if(index>=0 && index<count){n.sel=index;clampScroll(n,count);}
+}
 void pop() {
     if(!g_nav.empty() && get(g_nav.back().menu).image=="weapon_workbench")releaseArmory();
     if (g_nav.size() > 1) {
@@ -647,6 +657,28 @@ void refresh() {
     if (g_nav.empty()) return;
     runRebuild(g_nav.back().menu);
     clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
+}
+// A change from Desktop can remove rows above the player's cursor. Keep
+// the same command selected, including when returning from another page.
+void replaceModuleRows(int id, std::vector<Item> rows) {
+    auto& items = get(id).items;
+    items.swap(rows);
+    if (get(id).rebuild) runRebuild(id);
+    for (auto& f : g_nav) {
+        if (f.menu != id) continue;
+        const int before = f.sel;
+        if (size_t(before) < rows.size()) {
+            const auto& old = rows[before];
+            for (int i = 0; i < int(items.size()); ++i) {
+                if (items[i].key != old.key || items[i].quickOrigin != old.quickOrigin) continue;
+                f.sel = i;
+                if (f.top) f.top = std::max(0, f.top + i - before);
+                break;
+            }
+        }
+        clampScroll(f, int(items.size()));
+        if (f.sel != before && currentMenu() == id) g_snap = true;
+    }
 }
 void refreshHome() {
     if (g_menus.empty() || get(0).items.empty()) return; // built on first open
@@ -701,6 +733,7 @@ bool g_down[256];
 int g_presses[256];       // presses since last frame (a tap shorter than a frame still counts)
 int g_arrowCount[4]{}; // preserve quick repeated steps inside the workshop
 bool g_pressedNow[256];   // this frame's view
+bool g_deleteEdge = false, g_deleteNow = false;  // unlike navigation, never accept key auto-repeat for deletion
 int g_pressMods[256];     // the modifiers held when each key was last pressed (kModCtrl | kModAlt | kModShift)
 int g_capturedMods = 0;   // the modifiers held with the key a capture got (captureAnyKey)
 double g_keepAllUntil = 0;  // every key kept from the game until then: Esc that ended a capture (no pause menu)
@@ -755,7 +788,7 @@ const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_
                                   "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key",
                                   "reload_plugins_key", "favorites_wheel_key"};  // ViceHook owns reload_plugins_key
 const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
-const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, 0, 0, 0, 0, 0, 0, 0, 0};
+const int kAutoDarner[] = {VK_F11, VK_F10, 0, VK_F4, 0, 0, 0, 0, 0, 0, 0, 0};
 // larp and its forks (0.10.2, PR #49 by Marek-Codex; issues #43 and #39). larp uses F6 (lets the mouse go, in its
 // mouse-and-keyboard mode), F7 (its first-person view, since 4.3), F9 (its performance panel) and F10 (its settings
 // menu); GIMZZY's build F2 (lets the mouse go). Read in larp-amd's source, 2026-12-06 (crates/larp-hle/src/modules/
@@ -861,10 +894,11 @@ bool reservedKey(int vk, std::string* who) {
         if (who) *who = "Vodka's aim sensitivity";
         return true;
     }
-    if (underDarner() && (vk == VK_F1 || vk == VK_F2 || vk == VK_F3 || vk == VK_F7 || vk == VK_F8)) {
-        if (who) *who = vk == VK_F1 ? "darner's settings menu" : vk == VK_F2 ? "darner's what-limits-fps line"
-                      : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
-        return true;
+    if (underDarner()) {
+        if (const char* action=mango_keys::darnerAction(vk)) {
+            if (who) *who=action;
+            return true;
+        }
     }
     if (layer() == Layer::Larp && !mango_ports::is("shadder")) {
         struct Taken { int vk; const char* who; };
@@ -955,7 +989,9 @@ int autoHotkey(Hotkey h) {
     if (h == Hotkey::Menu) return VK_F11;
     if (h == Hotkey::Noclip) return underNerr() ? VK_F5 : VK_F4;
     switch (layer()) {
-        case Layer::Darner: return kAutoDarner[int(h)];
+        case Layer::Darner:
+            if (h == Hotkey::CleanMode && mango_keys::extended()) return VK_F3;
+            return kAutoDarner[int(h)];
         case Layer::Larp: return (underMiniXS() ? kAutoMiniXS : underNerr() ? kAutoNerr : kAutoLarp)[int(h)];
         case Layer::Vodka: return kAutoVodka[int(h)];
         default: return kAutoVictory[int(h)];
@@ -966,7 +1002,7 @@ int autoHotkey(Hotkey h) {
 int hotkey(Hotkey h) {
     if (h == Hotkey::ReloadPlugins) return vhKey(1);  // ViceHook's own key (Insert unless changed), 0 for none
     const int i = int(h);
-    if (i >= int(Hotkey::Count)) return 0;
+    if (i < 0 || i >= int(Hotkey::Count)) return 0;
     if (settings.keys[i] < 0) return 0;  // no key (0.11.0: Esc on its row)
     if (pickedKey(settings.keys[i])) return settings.keys[i];
     const int automatic = autoHotkey(h);
@@ -989,9 +1025,18 @@ int hotkey(Hotkey h) {
         if (manual[j] || settings.keys[j] < 0 || j == int(Hotkey::ReloadPlugins)) continue;
         int key = j == i ? automatic : autoHotkey(Hotkey(j));
         if (!key) continue;
-        if (!free(key)) {
-            for (int vk : kSpare)
-                if (free(vk)) { key = vk; break; }
+        // Avoid taking a game action or a custom shortcut when an automatic
+        // key has to move. A host-reserved key is never a fallback.
+        const auto available = [&](int vk) { return free(vk) && !keybinds::keyUsed(vk,-1,nullptr); };
+        if (!available(key) || !mango_keys::gameAction(key).empty()) {
+            int fallback=available(key) ? key : 0;
+            key=0;
+            for (int vk : kSpare) {
+                if (!available(vk)) continue;
+                if (!fallback) fallback=vk;
+                if (mango_keys::gameAction(vk).empty()) { key=vk; break; }
+            }
+            if (!key) key=fallback;
         }
         if (j == i) return key;
         used[key] = true;
@@ -1077,7 +1122,7 @@ bool comboPressed(int c) {
 int padCombo(Hotkey h) {
     const int c = settings.pads[int(h)];
     if (validCombo(c)) return c;
-    return h == Hotkey::Menu ? kMenuPadAuto : 0;
+    return h == Hotkey::Menu && c == 0 ? kMenuPadAuto : 0;
 }
 std::string padComboName(int combo, bool forIni) {
     if (!validCombo(combo) && (forIni || combo <= 0 || combo > 0xffff || bitCount(combo) != 1)) return {};
@@ -1161,6 +1206,7 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) 
         g_down[key] = false;
         return;
     }
+    if (key == VK_DELETE && !isUp && !wasDown && !g_down[key] && modsFrom(alt) == 0) g_deleteEdge = true;
     g_down[key] = !isUp;
     if (!isUp) {
         ++g_presses[key];
@@ -1302,6 +1348,8 @@ static void overlayWatch(double now, bool open) {
 }
 
 static void updateInput(double now) {
+    g_deleteNow = g_deleteEdge;
+    g_deleteEdge = false;
     overlayWatch(now, isOpen());
     pollPad();
     for(int key=VK_LEFT;key<=VK_DOWN;++key)g_arrowCount[key-VK_LEFT]=std::clamp(g_presses[key],0,16);
@@ -1342,8 +1390,10 @@ static void updateInput(double now) {
         case B_BACK:   return any({VK_BACK, VK_NUMPAD0, VK_OEM_MINUS}, VK_GAMEPAD_B, 0x2000);
         case B_TOGGLE: {
             // The menu hotkey, or its pad combo (RB + d-pad LEFT unless you picked another; ViceMenu uses RB + d-pad right).
-            const bool pad = !g_capturing && padComboHeld(menuPad);
-            const bool padP = !g_capturing && comboPressed(menuPad);
+            // A D-pad selection with both shoulders held belongs to the game's item wheel.
+            const bool wheel = menuPad == kMenuPadAuto && (livePad & 0x0100);
+            const bool pad = !g_capturing && !wheel && padComboHeld(menuPad);
+            const bool padP = pad && comboPressed(menuPad);
             const int key = hotkey(Hotkey::Menu);
             const bool kb = !textInputActive();  // a letter or digit menu key while you type a name is text, not the menu
             return {(kb && g_down[key]) || pad, (kb && g_pressedNow[key]) || padP};
@@ -1429,7 +1479,11 @@ void textInputFrame() {
             return;
         }
         if (vk == VK_BACK) {
-            if (!g_text.value.empty()) g_text.value.pop_back();
+            if (keyMods(vk) == kModCtrl) {
+                auto& s = g_text.value;
+                while (!s.empty() && s.back() == ' ') s.pop_back();
+                while (!s.empty() && s.back() != ' ') padKeyboard.erase();
+            } else padKeyboard.erase();
             continue;
         }
         char c = charFor(vk, shift);
@@ -1784,7 +1838,7 @@ bool gateExperimental(const Item& it) {
 void adjust(Item& it, int dir) {
     usedNew(it);
     if (!gateExperimental(it)) return;
-    mx::logUse(it); mx::capture(it);
+    mx::capture(it);
     bool changed = false;
     switch (it.type) {
     case Type::Toggle: *it.b = !*it.b; changed = true; break;
@@ -1814,6 +1868,7 @@ void adjust(Item& it, int dir) {
     }
     default: break;
     }
+    if (changed) mx::logUse(it);
     const bool remembered = it.remember;  // read first: the handler may rebuild the page and replace this item
     if (changed && it.fn) {
         auto action = it.fn;  // a copy: an onChange that refreshes the page (Show Rejected Models) replaces this item
@@ -1823,11 +1878,12 @@ void adjust(Item& it, int dir) {
 }
 
 void activate(Item& it) {
-    if(!it.adjustable())mx::logUse(it);
     usedNew(it);
     switch (it.type) {
     case Type::Action:
         if (gateExperimental(it) && it.fn) {
+            mx::logUse(it);
+            world::menuAction();
             auto action = it.fn;  // a copy: the action may rebuild the menu, which replaces this item (woxa99, #20)
             action();
         }
@@ -1835,6 +1891,8 @@ void activate(Item& it) {
     case Type::Toggle: adjust(it, +1); break;
     case Type::List:
         if (it.enter && gateExperimental(it)) {
+            mx::logUse(it);
+            world::menuAction();
             auto action = it.enter;  // a copy, as for actions
             action();
         }
@@ -1895,12 +1953,67 @@ void stepVehicle(Frame& frame,int delta,uint32_t slot=0,uint32_t installed=0){
     clampScroll(frame,n);
 }
 bool armoryInput(Frame&,double);
-void navigate() {
+// The number is the visible Home position, excluding release notices and
+// the byline. No shortcut may run an action (including launching Manager).
+bool homeShortcut(Frame& f,const std::vector<Item>& items) {
+    if (f.menu!=0 || g_nav.size()!=1) return false;
+    const int first = !items.empty() && items.front().key==updates::alertLabel ? 1 : 0;
+    const int last = int(items.size())-int(!items.empty() && items.back().key==mango::byline);
+    const bool ctrl=modsNow()==kModCtrl;
+    for (int vk='1';vk<='9' && first+vk-'1'<last;++vk) {
+        if (ctrl) pads::blockKey(vk);
+        if (!keyPressed(vk) || keyMods(vk)!=kModCtrl) continue;
+        // A user's global hotkey takes precedence over menu navigation.
+        for (int k=0;k<int(Hotkey::Count);++k) if (hotkey(Hotkey(k))==vk) return false;
+        f.sel=first+vk-'1';
+        clampScroll(f,int(items.size()));
+        g_snap=true;
+        const auto& item=items[size_t(f.sel)];
+        if (item.type==Type::Link && !item.fn && item.badge==Badge::None &&
+            item.target>0 && item.target<menuCount()) push(item.target);
+        return true;
+    }
+    return false;
+}
+void navigate(double now) {
     if (g_nav.empty()) return;
     Frame& f = g_nav.back();
     std::vector<Item>& items = get(f.menu).items;
     const int n = int(items.size());
+    if (!g_pick && !g_capturing && !g_usingPad) {
+        if (keyPressed(VK_BACK) && keyMods(VK_BACK)==kModCtrl && g_nav.front().menu==0) {
+            if (g_nav.size()>1) {
+                if (size_t(f.sel)<items.size()) items[f.sel].deleteUntil=0;
+                g_nav.resize(1);
+                refresh();
+                g_snap=true;
+            }
+            return;
+        }
+        if (homeShortcut(f,items)) return;
+        // A page stride independent of the current item's adjustment, preview
+        // or secondary action. Leave ordinary arrows and controllers alone.
+        auto pageKey=[](int vk){
+            return (keyPressed(vk) || keyDown(vk)) && keyMods(vk)==kModCtrl;
+        };
+        const bool prev=pageKey(VK_LEFT),next=pageKey(VK_RIGHT);
+        if (n>0 && (prev || next)) {
+            // Until the key comes up, repeat is still paging. Never let a held
+            // chord change a switch or value on the row it just reached.
+            const int direction=int(next && g_btn[B_RIGHT].fired)-int(prev && g_btn[B_LEFT].fired);
+            if (!direction) return;
+            if (size_t(f.sel)<items.size()) items[f.sel].deleteUntil=0;
+            int amount=std::max(1,visibleLimit()-1);
+            f.sel=std::clamp(f.sel+direction*amount,0,n-1);
+            clampScroll(f,n);
+            g_snap=true;
+            return;
+        }
+    }
     if (n > 0) {
+        const bool navigating = g_btn[B_UP].fired || g_btn[B_DOWN].fired || g_btn[B_LEFT].fired ||
+                                g_btn[B_RIGHT].fired || g_btn[B_BACK].pressed || g_btn[B_SELECT].pressed;
+        if (navigating && f.sel >= 0 && f.sel < n) items[size_t(f.sel)].deleteUntil = 0;
         if (g_btn[B_UP].fired) {
             if (f.sel > 0) f.sel--;
             else if (g_btn[B_UP].pressed) { f.sel = n - 1; g_snap = true; }
@@ -1911,6 +2024,19 @@ void navigate() {
         }
         clampScroll(f, n);
         Item& it = items[size_t(f.sel)];
+        if (it.onDelete && !g_pick && !g_capturing) pads::blockKey(VK_DELETE);
+        if (g_deleteNow && !navigating && !g_pick && !g_capturing && it.onDelete) {
+            if (!gateExperimental(it)) return;
+            if (now >= it.deleteUntil) {
+                it.deleteUntil = now + 3.0;
+                util::notify("Press Delete again to confirm");
+            } else {
+                it.deleteUntil = 0;
+                auto action = it.onDelete;  // refreshing the list replaces this item
+                action();
+            }
+            return;
+        }
         // A row with a second action (Menu::right): one press of Right runs it, held Right doesn't repeat it, and Right
         // doesn't page that row's list.
         // Picking a row for a key binding (0.11.0): Right on a link binds its page (the key opens the menu there).
@@ -1989,7 +2115,8 @@ bool runRow(int menu, int index) {
     if (index < 0 || index >= int(items.size())) return false;
     Item& it = items[size_t(index)];
     if (!runnable(it)) return false;
-    const std::string label = i18n::tr(it.label), key = it.key;
+    const bool announce = ui::notificationsEnabled();
+    const std::string label = announce ? i18n::tr(it.label) : std::string(), key = it.key;
     const size_t navBefore = g_nav.size();
     // The value after a change, read from the row as it is then (a change can rebuild its page).
     auto valueNow = [&]() -> std::string {
@@ -2000,6 +2127,7 @@ bool runRow(int menu, int index) {
         return valueText(r);
     };
     auto say = [&] {
+        if (!announce || !ui::notificationsEnabled()) return;
         const std::string v = valueNow();
         if (!v.empty()) util::notify("%s: %s", label.c_str(), v.c_str());
     };
@@ -2086,8 +2214,9 @@ void badge(const char* txt, float right, float cy, uint32_t col, uint32_t textCo
     text(txt, right - w * 0.5f + PX(1), cy, th::TextSmall - 0.001f, textCol ? textCol : col, 1);
 }
 
+#include "mango_controls.inc"
 // Draws the right side of a row; returns where the label must end.
-float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+float drawValue(const Item& it, float right, float rowY, float cy, bool sel,int slot,double now) {
     const uint32_t acc = accent();
     float end = right;
     if (it.badge == Badge::NA) {
@@ -2096,18 +2225,9 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         return right - std::max(PX(52), estW(na, th::TextSmall) + PX(18));  // a longer translation (N/D, Н/Д...)
     }
     switch (it.type) {
-    case Type::Toggle: {
-        bool on = *it.b;
-        float tw = PX(30), tht = PY(14), tx = right - tw, ty = cy - tht * 0.5f;
-        rect(tx, ty, tw, tht, on ? WithA(th::On, 0x48) : th::TrackOff);
-        rect(tx, ty, tw, PY(1), on ? WithA(th::On, 0x90) : 0xFFFFFF18);
-        float kw = PX(12), kh = PY(10);
-        rect(on ? tx + tw - kw - PX(2) : tx + PX(2), cy - kh * 0.5f, kw, kh, on ? th::On : th::Off);
-        const std::string state = i18n::tr(on ? "ON" : "OFF");
-        text(state, tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
-        end = tx - PX(8) - estW(state, th::TextSmall) - PX(8);
+    case Type::Toggle:
+        end = controls::toggle(it.b, right, cy, slot, now);
         break;
-    }
     case Type::Int:
     case Type::Float: {
         float bw = th::SliderBoxW, bx = right - bw, t = fraction(it);
@@ -2131,11 +2251,12 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         break;
     }
     case Type::Link: {
-        text(">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
+        text(g_look.compact?"›":">", right, cy, th::TextRow*(g_look.compact?1.32f:1.f), sel ? acc : th::TextMuted, 2);
         end = right - PX(18);
         std::string v = valueText(it);
         if (!v.empty()) {
-            text(v, end, cy, th::TextSmall, th::TextMuted, 2);
+            v=fit(v,std::min(th::ListBoxW,settings.width*.41f),th::TextSmall);
+            text(v, end, cy, th::TextSmall, sel?th::TextDim:th::TextMuted, 2);
             end -= estW(v, th::TextSmall) + PX(8);
         }
         break;
@@ -2385,6 +2506,7 @@ void drawMenu(double frameTime) {
     ensureTheme();
     watchTheme();
     const uint32_t acc = accent(), acc2 = accent2();
+    const bool compact = g_look.compact;
     const uint32_t selc = th::Sel ? th::Sel : acc;
     const float ease = 1.f - (1.f - g_fade) * (1.f - g_fade);
     g_alpha = ease;
@@ -2434,9 +2556,10 @@ void drawMenu(double frameTime) {
     if (g_look.bannerLines)
         for (int i = 0; i < 3; ++i)
             rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
-    hgrad(x, y, w, PY(2), acc, acc2);
+    if (!compact) hgrad(x, y, w, PY(2), acc, acc2);
     const int logo = settings.showLogo ? logoTex() : -1;
-    if (logo >= 0) {
+    if (compact) controls::masthead(x,y,w,logo);
+    else if (logo >= 0) {
         const int fruit = fruitTexture();
         float lh = std::min(th::BannerH * .84f, w * winAspect() / 4.65f);
         const float u = lh / winAspect();
@@ -2456,7 +2579,8 @@ void drawMenu(double frameTime) {
     else {
         if (fancySnow) menuImage(xmas::sprites().cap, x, y, w, 0.21f * th::BannerH, g_alpha);
         else if (snowOn) xmas::snowCap(x, y, w);
-        hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
+        if (compact) rect(x,y+th::BannerH-PY(1),w,PY(1),0xFFFFFF1A);
+        else hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
     }
     y += th::BannerH;
 
@@ -2466,7 +2590,7 @@ void drawMenu(double frameTime) {
         const float bh = th::TitleH - PY(16), seg = PY(4);
         for (int k = 0; float(k) * seg < bh; ++k)
             rect(x, y + PY(8) + float(k) * seg, PX(3), std::min(seg, bh - float(k) * seg), (k & 1) ? 0xFFFFFFFF : acc);
-    } else {
+    } else if (!compact) {
         rect(x, y + PY(8), PX(3), th::TitleH - PY(16), acc2);
     }
     float tcy = y + th::TitleH * 0.5f;
@@ -2481,6 +2605,8 @@ void drawMenu(double frameTime) {
             const float tw = pd::width(title, cap), room = w * 0.68f;
             if (tw > room) cap *= room / tw;
             pd::draw(title, x + th::PadX, tcy, cap, pd::White, 1.f, 0);
+        } else if (compact) {
+            text(fit(title,w*.71f,th::TextTitle),x+th::PadX,tcy,th::TextTitle,th::TextSel,0);
         } else {
             textShadow(fit(title, w * 0.68f, th::TextTitle), x + th::PadX, tcy, th::TextTitle, th::TextSel, 0);
         }
@@ -2489,7 +2615,7 @@ void drawMenu(double frameTime) {
     if (hasAlert && f.sel==0)
         text("GitHub",x+w-th::PadX,tcy,th::TextSmall,acc,2);
     else if (!hasCredit || f.sel<n-1)
-        text(util::fmt("%d / %d",n>0?f.sel+1-int(hasAlert):0,pages),x+w-th::PadX,tcy,th::TextSmall,th::TextDim,2);
+        text(util::fmt("%d / %d",n>0?f.sel+1-int(hasAlert):0,pages),x+w-th::PadX,tcy,th::TextSmall,compact?acc:th::TextDim,2);
     y += th::TitleH;
 
     if (box.warningH > 0.f) {
@@ -2522,9 +2648,9 @@ void drawMenu(double frameTime) {
     }
 
     // 4. Rows
-    const int vis = std::min(n, visibleLimit());
+    const int vis = std::min(n, box.rows);
     const float listH = float(std::max(vis, 1)) * th::RowH;
-    const bool scroll = n > visibleLimit();
+    const bool scroll = n > box.rows;
     rect(x, y, w, listH, th::Panel);
     if (g_look.background >= 0) menuImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
     if (n == 0) {
@@ -2532,6 +2658,7 @@ void drawMenu(double frameTime) {
     } else {
         float hy = y + g_hl * th::RowH;
         if (g_look.selection >= 0) menuImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
+        else if (compact) controls::selection(x,hy,w,th::RowH,selc);
         else hgrad(x, hy, w, th::RowH, WithA(selc, 0x64), WithA(acc2, 0x32));
         if (g_look.selBar) {
             rect(x, hy, PX(4), th::RowH, selc);
@@ -2550,7 +2677,7 @@ void drawMenu(double frameTime) {
                 const float left=x+th::PadX+(sel?PX(4):0.f);
                 const float nameX=left+th::TextRow*1.88f/winAspect();
                 text(u8"\u2197",left,cy,th::TextRow,acc,0);
-                const auto tag=fit(it.value(),(right-nameX)*.36f,th::TextSmall);
+                const auto tag=fit(i18n::tr(it.value()),(right-nameX)*.36f,th::TextSmall);
                 badge(tag.c_str(),right,cy,acc,sel?th::TextSel:acc);
                 const float space=right-nameX-estW(tag,th::TextSmall)-PX(22);
                 const float font=estW(rowLabel,th::TextRow)>space ? th::TextSmall : th::TextRow;
@@ -2560,15 +2687,17 @@ void drawMenu(double frameTime) {
             if (hasCredit && idx==n-1) {
                 const float left=x+th::PadX+th::TextRow*1.88f/winAspect()+(sel?PX(4):0.f);
                 text(fit(rowLabel,right-left-PX(18),th::TextSmall),left,cy,th::TextSmall,sel?th::TextSel:th::TextMuted,0);
-                text(">",right,cy,th::TextSmall,sel?acc:th::TextMuted,2);
+                text(compact?"›":">",right,cy,th::TextSmall,sel?acc:th::TextMuted,2);
                 continue;
             }
-            float lx = x + th::PadX + (sel ? PX(4) : 0.f);
+            float lx = x + th::PadX + (sel && !compact ? PX(4) : 0.f);
             if (g_nav.size() == 1) {
-                text(util::fmt("%02d",idx+1-int(hasAlert)),lx,cy,th::TextSmall,sel?acc:th::TextMuted,0);
+                int ordinal=idx+1-int(hasAlert);
+                if (compact) controls::category(it.key,ordinal,lx,cy,sel);
+                else text(util::fmt("%02d",ordinal),lx,cy,th::TextSmall,sel?acc:th::TextMuted,0);
                 lx += th::TextRow * 1.88f / winAspect();
             }
-            float end = drawValue(it, right, rowY, cy, sel);
+            float end = drawValue(it, right, rowY, cy, sel,i,frameTime);
             uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
             if (it.type == Type::Info && !sel) col = th::TextDim;
             // NEW tags: a pill after the name (the row, or the new page it opens), else a dot (something new further in).
@@ -2591,8 +2720,8 @@ void drawMenu(double frameTime) {
             float thumbY = ty + (tH - thumbH) * float(f.top) / float(n - vis);
             rect(tx, ty, PX(3), tH, th::Track);
             rect(tx, thumbY, PX(3), thumbH, acc);
-            if (f.top > 0) hgrad(x, y, w, PY(2), WithA(acc2, 0), acc2);
-            if (f.top + vis < n) hgrad(x, y + listH - PY(2), w, PY(2), acc2, WithA(acc2, 0));
+            if (!compact && f.top > 0) hgrad(x, y, w, PY(2), WithA(acc2, 0), acc2);
+            if (!compact && f.top + vis < n) hgrad(x, y + listH - PY(2), w, PY(2), acc2, WithA(acc2, 0));
         }
     }
     y += listH;
@@ -2614,6 +2743,9 @@ void drawMenu(double frameTime) {
             if (end!=std::string::npos && end>=6) desc.resize(end+1);
         }
     }
+    if (cur && cur->onDelete)
+        desc = cur->deleteUntil > frameTime ? i18n::tr("Press Delete again to confirm") :
+               "DEL  " + i18n::tr("Delete") + "   |   " + desc;
     if (cur && cur->badge==Badge::Exp && !settings.experimental) desc=i18n::tr("Locked. Enable Experimental Options.");
     if (cur && cur->badge==Badge::NA && !settings.fullHelp) desc=i18n::tr("Unavailable right now.");
     if (jobs::busy()) desc=i18n::tr(jobs::current())+"...";
@@ -2652,10 +2784,13 @@ void drawMenu(double frameTime) {
         const float descH=PY(12)+lineH*float(std::max<size_t>(lines.size(),1));
         rect(x,y,w,descH,th::DescBg);
         if (g_look.description >= 0) menuImage(g_look.description,x,y,w,descH,g_alpha);
-        hgrad(x,y,w,PY(1),WithA(acc,0xA0),WithA(acc2,0x40));
-        rect(x,y+PY(6),PX(2),descH-PY(12),acc2);
+        if (compact) rect(x,y,w,PY(1),0xFFFFFF19);
+        else {
+            hgrad(x,y,w,PY(1),WithA(acc,0xA0),WithA(acc2,0x40));
+            rect(x,y+PY(6),PX(2),descH-PY(12),acc2);
+        }
         for (size_t i=0;i<lines.size();++i)
-            text(lines[i],x+th::PadX+PX(4),y+PY(6)+lineH*(float(i)+.5f),descSize,th::TextDim,0);
+            text(lines[i],x+th::PadX+(compact?0.f:PX(4)),y+PY(6)+lineH*(float(i)+.5f),descSize,th::TextDim,0);
         y+=descH;
     }
 
@@ -2669,7 +2804,7 @@ void drawMenu(double frameTime) {
         const bool alternate = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
         adj = adj || cars || spin;
-        bool page = !cars && !adj && !alternate && n > visibleLimit();
+        bool page = !cars && !adj && !alternate && scroll;
         const auto browseLabel=[&](bool pad)->std::string{
             if(spin)return std::string(pad?"D-Pad L/R   ":"← →   ")+i18n::tr("Spin");
             if(carRow(*cur))return (pad?padButtonName(0x4000)+"   ":i18n::tr("Space")+"   ")+i18n::tr(rightHint);
@@ -2678,7 +2813,7 @@ void drawMenu(double frameTime) {
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
         if (g_look.footer >= 0) menuImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
-        hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
+        if (!compact) hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (draft.active) {
             footerCell("↑ ↓ ← →   Move",x,w*.5f,r1,true);
@@ -2687,8 +2822,11 @@ void drawMenu(double frameTime) {
             footerCell((g_usingPad ? padButtonName(0x2000)+"   "+i18n::tr("Cancel") : "Backspace   Cancel").c_str(),x+w*.5f,w*.5f,r2,true);
         } else if (!g_usingPad) {
             footerCell(cars && alternate?"← →   Browse":"↑ ↓   Browse", x, w * 0.5f, r1, true);
-            footerCell((cars || spin ? browseLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "← →   Page" : "← →   Adjust")).c_str(),
-                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
+            const bool shortcuts=compact && !adj && !alternate && !g_pick && !g_capturing;
+            const auto shortcut=f.menu==0 ? (pages==1 ? std::string("Ctrl+1   ") : util::fmt("Ctrl+1–%d   ",std::min(pages,9)))+i18n::tr("Select") :
+                                           "Ctrl+⌫   "+i18n::tr("Home");
+            footerCell((shortcuts?shortcut:cars || spin ? browseLabel(false) : alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "← →   Page" : "← →   Adjust")).c_str(),
+                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate || shortcuts);
             footerCell(g_pick ? "Enter   Bind" : creditLink ? "Enter   Open" : "Enter   Select", x, w / 3.f, r2, !creditPage || creditLink);
             footerCell("⌫   Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + "   " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
@@ -2711,12 +2849,13 @@ void drawMenu(double frameTime) {
             footerCell(relabel(i18n::tr("B: Back"), "B", back).c_str(), x + w / 3.f, w / 3.f, r2, true);
             (void)shoulder;
             std::string combo = padComboName(padCombo(Hotkey::Menu));  // in this pad's labels, without the spaces
+            if (combo.empty()) combo = keyName(hotkey(Hotkey::Menu));
             for (size_t at; (at = combo.find(" + ")) != std::string::npos;) combo.replace(at, 3, "+");
             footerCell(util::fmt(i18n::tr("%s: Close").c_str(), combo.c_str()).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         }
         y += fh * 2.f + PY(4);
     } else {
-        hgrad(x, y, w, PY(2), acc, acc2);
+        if (!compact) hgrad(x, y, w, PY(2), acc, acc2);
         y += PY(2);
     }
     s_lastH = y - menuTop;
@@ -2739,7 +2878,11 @@ void drawMenu(double frameTime) {
     }
     // 7. Text entry box over the list
     if (g_text.active && g_usingPad) padKeyboard.draw();
-    else if (g_text.active) {
+    else if (g_text.active && compact) {
+        const float inputY=menuTop+th::BannerH;
+        rect(x,inputY,w,y-inputY,0x07090CB8);
+        controls::input(x,inputY,w,frameTime);
+    } else if (g_text.active) {
         float bw = w - PX(24), bh = PY(84), bx = x + PX(12), by = menuTop + th::BannerH + th::TitleH + PY(40);
         rect(bx - PX(2), by - PY(2), bw + PX(4), bh + PY(4), acc);
         rect(bx, by, bw, bh, 0x0B0814FA);
@@ -2844,7 +2987,7 @@ void Startup::tick(double now){
 }
 void Startup::present(double now,bool visible){
     if(done)return;
-    if(settings.cleanMode || isOpen()){
+    if(!notificationsEnabled() || isOpen()){
         done=true;return;
     }
     if(since>=0 && now-since>=mango_startup::duration){
@@ -2882,6 +3025,7 @@ static void drawConflictNotice(float dt) {
     constexpr float duration = 7.f;
     static float elapsed = 0.f;
     if (!instance::menuConflict()) { elapsed = 0.f; return; }
+    if (!allowsNotifications(settings.messages)) { elapsed = duration; return; }
     if (elapsed >= duration || settings.cleanMode || !padReachesMenu()) return;
 
     const auto title = i18n::tr(instance::conflictTitle);
@@ -2914,12 +3058,35 @@ static void drawConflictNotice(float dt) {
     elapsed += std::clamp(dt, 0.f, .1f);
 }
 
+// WebView2 and the native companion take time to start on a busy machine.
+// Give immediate feedback inside the game until the overlay takes focus.
+static void drawManagerStart(double now) {
+    DWORD pid=0;
+    if (!GetWindowThreadProcessId(GetForegroundWindow(),&pid) || pid!=GetCurrentProcessId()) return;
+    const float u=1.f/std::max(.7f,winAspect());
+    const float x=.5f-.142f*u, w=.284f*u, y=.459f;
+    const float pulse=.5f-.5f*std::cos(float(std::fmod(now,1.6)*3.9269908));
+    rect(x,y,w,.082f,0x100F15F5);
+    const int icon=fruitTexture();
+    if (icon>=0) menuImage(icon,x+.022f*u,y+.019f,.042f*u,.042f,1.f);
+    text("Mango Manager",.5f+(icon>=0?.019f:0.f)*u,.499f,.0235f,0xFFF9F2FF,1);
+    rect(x,y+.079f,w,.003f,0x392F2AFF);
+    rect(x+w*.72f*pulse,y+.079f,w*.28f,.003f,0xFFB338FF);
+}
+
 void releaseArmory(){benchPointer.end();bench={};}
 void tick(double now, float dt) {
     displayCaptureTick(now);
     updateInput(now);
     captureTick(now);
 
+    if (mango_manager::overlayOpen()) {
+        // The companion owns keyboard and pad navigation until it closes.
+        if (notificationsEnabled()) drawManagerStart(now);
+        pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+        g_fade = 0.f;
+        return;
+    }
     if (g_text.active) {
         textInputFrame();
         pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
@@ -2928,7 +3095,7 @@ void tick(double now, float dt) {
         else if (draft.active) editFrame(now,dt);
         else if (g_open) {
             if(g_nav.empty() || get(g_nav.back().menu).image!="weapon_workbench" ||
-               !armoryInput(g_nav.back(),now))navigate();
+               !armoryInput(g_nav.back(),now))navigate(now);
         }
         newTick(now);
         // Every key while a hotkey is being set, and (0.11.0) while the Esc that cleared one is held and half a second

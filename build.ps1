@@ -38,6 +38,7 @@ try {
     Copy-Item -LiteralPath 'out\bin\ViceHook.dll','out\bin\MangoMenu.asi' -Destination 'out\package\mods'
     Copy-Item -LiteralPath 'phone' -Destination 'out\package\mods\PhoneSDK' -Recurse
     Copy-Item -LiteralPath 'resources' -Destination 'out\package\mods\MangoMenu' -Recurse
+    Copy-Item -LiteralPath 'art\startup.wav' -Destination 'out\package\mods\MangoMenu\nextbot-intro.wav'
     Copy-Item -LiteralPath 'out\bin\MangoPreviewCache.exe' -Destination 'out\package\mods\MangoMenu'
     Copy-Item -LiteralPath 'src\mango_breaker.hlsl' -Destination 'out\package\mods\MangoMenu'
     Copy-Item -LiteralPath 'licenses' -Destination 'out\package\licenses' -Recurse

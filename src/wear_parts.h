@@ -58,6 +58,11 @@ template <class Ini> void putSlot(Ini& ini, const std::string& key, const std::s
     if (value.empty() || ini.get(key).empty()) ini.set(key + ".name", "");
     ini.set(key, value);
 }
+template <class Ini> bool eraseSlot(Ini& ini, const std::string& key, const std::string& raw, const std::string& oldName) {
+    if (raw.empty() || ini.get(key) != raw || ini.get(key + ".name") != oldName) return false;
+    putSlot(ini, key, "");
+    return true;
+}
 template <class Ini> bool rename(Ini& ini, const std::string& key, const std::string& raw,
                                   const std::string& oldName, const std::string& name) {
     if (raw.empty() || ini.get(key) != raw || ini.get(key + ".name") != oldName ||

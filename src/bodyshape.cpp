@@ -47,9 +47,11 @@
 //     session and says so;
 //   - nothing is written while every slider is at its start; Unload Kerosene puts the character's own body back.
 #include "kerosene.h"
+#include "mango_character.h"
 
 #include <atomic>
 #include "mango_motion.h"
+#include "mango_actor.h"
 #include <cstring>
 #include <map>
 #include <set>
@@ -806,8 +808,13 @@ template <class T> struct Ring {
 };
 
 // ---- face shape -----------------------------------------------------------------------------
-struct FaceEnt { int slot = -1, bone = -1; float t[3] = {0, 0, 0}, s[3] = {1, 1, 1}, lt[3] = {}, bt[3] = {}, ls[3] = {}, bs[3] = {1, 1, 1}; bool seen = false; };
-struct FaceSet { uintptr_t skel = 0; int n = 0, slots = 0; FaceEnt e[40]; };
+struct FaceEnt {
+    int slot = -1, bone = -1;
+    float t[3] = {}, s[3] = {1, 1, 1}, lt[3] = {}, bt[3] = {}, ls[3] = {}, bs[3] = {1, 1, 1};
+    float expression[mango_actor::detail::kMoodCount][3] = {};
+    bool seen = false;
+};
+struct FaceSet { uintptr_t skel = 0; int n = 0, slots = 0; FaceEnt e[56]; };
 Ring<FaceSet> g_face;
 void facePose(uintptr_t skel) {
     FaceSet* S = g_face.live.load(std::memory_order_acquire);
@@ -815,13 +822,16 @@ void facePose(uintptr_t skel) {
     const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
     const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
     if (!buf || n != S->slots) return;
+    const auto actor = mango_actor::detail::layer();
+    const int mood = unsigned(actor.mood) < mango_actor::detail::kMoodCount ? actor.mood : 0;
     for (int i = 0; i < S->n; ++i) {
         FaceEnt& e = S->e[i];
         if (e.slot < 0 || e.slot >= n) continue;
         float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
         if (!e.seen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2]) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];  // the game's own value
         if (!e.seen || d[8] != e.ls[0] || d[9] != e.ls[1] || d[10] != e.ls[2]) e.bs[0] = d[8], e.bs[1] = d[9], e.bs[2] = d[10];
-        const float nt[3] = {e.bt[0] + e.t[0], e.bt[1] + e.t[1], e.bt[2] + e.t[2]};
+        float nt[3];
+        for (int j = 0; j < 3; ++j) nt[j] = e.bt[j] + e.t[j] + e.expression[mood][j] * actor.expression;
         const float ns[3] = {e.bs[0] * e.s[0], e.bs[1] * e.s[1], e.bs[2] * e.s[2]};
         if (!std::isfinite(nt[0] + nt[1] + nt[2] + ns[0] + ns[1] + ns[2])) continue;
         d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
@@ -833,7 +843,8 @@ void facePose(uintptr_t skel) {
 }
 // (Re)binds the face offsets to the player's skeleton; false when none could be bound.
 bool faceBind(uintptr_t ped, const Shape& sh) {
-    if (!anyFace(sh)) { g_face.live.store(nullptr, std::memory_order_release); return true; }
+    const bool emotion = mango_actor::detail::layer().mood != 0;
+    if (!anyFace(sh) && !emotion) { g_face.live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
     if (!openSkel(ped, s)) return false;
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
@@ -865,7 +876,7 @@ bool faceBind(uintptr_t ped, const Shape& sh) {
         if (slot < 0) return nullptr;
         for (int i = 0; i < S->n; ++i)
             if (S->e[i].slot == slot) return &S->e[i];
-        if (S->n >= 40) return nullptr;
+        if (S->n >= int(sizeof S->e / sizeof S->e[0])) return nullptr;
         FaceEnt& e = S->e[S->n++];
         e.slot = slot, e.bone = b;
         if (live && live->skel == S->skel)  // what is known of the game's own values carries over
@@ -910,6 +921,44 @@ bool faceBind(uintptr_t ped, const Shape& sh) {
                 if (!std::isfinite(lv[0] + lv[1] + lv[2])) continue;
                 for (int i = 0; i < 3; ++i) e->t[i] += lv[i];
             }
+        }
+    }
+    if (emotion) {
+        // Offsets are millimetres measured in the player's own head axes.
+        // Keep these out of Shape, so editing or saving the face mid-expression
+        // cannot bake the expression into it. Only use resolved rig channels.
+        auto lift = [&](FaceEnt* e, const float* axis, float smile, float stern, float surprise, float tired) {
+            if (!e) return;
+            float q[4];
+            if (!worldRot(s.obj, parentOf(s, e->bone), q)) return;
+            const float inverse[4] = {-q[0], -q[1], -q[2], q[3]};
+            const float mm[] = {0.f, smile, stern, surprise, tired};
+            float v[3];
+            qrot(inverse, axis, v);
+            if (!(std::abs(vlen(v) - 1.f) < .05f)) return;
+            for (int m = 1; m < mango_actor::detail::kMoodCount; ++m)
+                for (int j = 0; j < 3; ++j) e->expression[m][j] += v[j] * mm[m] * .001f;
+        };
+        auto available = [&](const char* a, const char* b) {
+            FaceEnt* e = entry(a);
+            return e ? e : entry(b);
+        };
+        lift(entry("fb_jaw"), up, .8f, 1.2f, -7.f, -2.4f);
+        lift(entry("fb_jaw"), fwd, .3f, 2.8f, -1.6f, -.7f);
+        lift(entry("bm_chin"), up, .7f, 1.f, -1.5f, -.5f);
+        for (bool left : {true, false}) {
+            lift(entry(left ? "bm_l_cheek" : "bm_r_cheek"), up, 4.f, 1.5f, -2.3f, -3.2f);
+            auto corner = available(left ? "fb_l_lip_corner" : "fb_r_lip_corner",
+                                    left ? "fb_l_lipcorner" : "fb_r_lipcorner");
+            lift(corner, up, 5.f, -2.4f, -.8f, -1.5f);
+            lift(corner, side, left ? 2.f : -2.f, 0, 0, 0);
+            auto brow = available(left ? "fb_l_brow_inner" : "fb_r_brow_inner",
+                                  left ? "fb_l_brow" : "fb_r_brow");
+            lift(brow, up, 1.f, -3.4f, 4.5f, -1.5f);
+            lift(entry(left ? "fb_l_brow_outer" : "fb_r_brow_outer"), up, 1.8f, -.4f, 3.2f, -1.5f);
+            auto lid = available(left ? "fb_l_upper_lid" : "fb_r_upper_lid",
+                                 left ? "fb_l_lid_upper" : "fb_r_lid_upper");
+            lift(lid, up, -.6f, -1.2f, 1.1f, -2.3f);
         }
     }
     g_face.live.store(S, std::memory_order_release);
@@ -1086,8 +1135,10 @@ void fitPose(uintptr_t skel) {
     }
     float* bones=reinterpret_cast<float*>(buf);
     if (S->rig.restore(bones) || wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
-    if (S->rig.bound && S->rig.apply(bones,n,atlas::clip(atlas::cue())))
-        reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
+    if (S->rig.bound) {
+        const auto pose = atlas::clip(atlas::cue());
+        if (S->rig.apply(bones, n, pose)) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
+    }
 }
 bool fitBind(uintptr_t ped, const Shape& sh) {
     const bool giant=fun::colossus()!=0;
@@ -1582,7 +1633,8 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     const float own = sh.own > 0 ? sh.own : 1.f;
     const float onPed = sizeNow(ped);
     const float hipShare = sh.stand && onPed > 0 ? std::max(0.f, onPed / own - 1.f) : 0.f;
-    const bool need = fun::colossus() || anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
+    const bool need = fun::colossus() || mango_actor::detail::layer().mood ||
+                      anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
     if (!need) {
         if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_hlOff.load() != 0) {
             g_face.live.store(nullptr);
@@ -1744,7 +1796,10 @@ void tick(double now) {
     const bool giant = fun::colossus() != 0;
     static bool lastGiant = false;
     if (lastGiant != giant) { g_bodyDirty = true; lastGiant = giant; }
-    if (!giant && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
+    const bool emotion = mango_actor::detail::layer().mood != 0;
+    static bool lastEmotion = false;
+    if (emotion != lastEmotion) { g_faceDirty = true; lastEmotion = emotion; }
+    if (!giant && !emotion && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
         !g_fit.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
@@ -1873,6 +1928,7 @@ void shutdown(bool processExit) {
 // ============================================================================================
 namespace {
 void refreshWho() {
+    if (g_simOn) { g_who = g_simWho; return; }
 #if defined(_WIN32) && defined(_MSC_VER)
     if (check()) g_who = playedWho();
 #else
@@ -1887,7 +1943,7 @@ std::string status() {
     return whoName(g_who);
 }
 bool usable(std::string* why) {
-    if (!supported(why)) return false;
+    if (!g_simOn && !supported(why)) return false;
     refreshWho();
     if (g_who < 0) {
         if (why) *why = "Body Shape works on Jason and Lucia: go back to your story character (Model Changer > Restore Original Character).";
@@ -1944,6 +2000,8 @@ void randomFace(Shape& s) {
 void groupPage(ui::Menu& m, int g) {
     if (!header(m)) return;
     Shape& s = cur();
+    const int who = g_who;
+    static float draft[NC]{};
     const std::set<uint32_t> have = presentControls();  // empty: not known (no game, loading): every row shows
     for (int i = 0; i < NC; ++i) {
         const Control& c = kControls[i];
@@ -1953,7 +2011,10 @@ void groupPage(ui::Menu& m, int g) {
                          : c.kind == 2 ? "Muscle here: right is more. Body Muscle moves it with the rest."
                          : pair ? "Right is more, left is less than the character's own."
                                 : "Right is more than the character's own.";
-        m.real(c.label, &s.body[i], pair ? -100.f : -50.f, 150.f, 5.f, "%+.0f%%", desc, [] { g_bodyDirty = true; touch(); }).exp();
+        draft[i] = s.body[i];
+        m.real(c.label, &draft[i], pair ? -100.f : -50.f, 150.f, 5.f, "%+.0f%%", desc, [i,who] {
+            if (!studioEdit(who, {{std::string("body.") + kControls[i].key, int(draft[i])}})) ui::refresh();
+        }).noSave();
     }
     m.action("Reset This Page", "Every slider on this page back to the character's own.", [g] {
         Shape& s = cur();
@@ -1968,29 +2029,46 @@ void groupPage(ui::Menu& m, int g) {
 void facePage(ui::Menu& m, int sect) {
     if (!header(m)) return;
     Shape& s = cur();
+    const int who = g_who;
+    static float draft[NF]{};
     for (int i = 0; i < NF; ++i) {
         if (kFace[i].section != sect) continue;
-        m.real(kFace[i].label, &s.face[i], -100.f, 100.f, 5.f, "%+.0f%%", "Right is more, left is less. 0 is the character's own.",
-               [] { g_faceDirty = true; touch(); }).exp();
+        draft[i] = s.face[i];
+        m.real(kFace[i].label, &draft[i], -100.f, 100.f, 5.f, "%+.0f%%", "Right is more, left is less. 0 is the character's own.",
+               [i,who] {
+                   if (!studioEdit(who, {{std::string("face.") + kFace[i].key, int(draft[i])}})) ui::refresh();
+               }).noSave();
     }
+    m.action("Reset This Page", "Every slider on this page back to the character's own.", [sect] {
+        for (int i = 0; i < NF; ++i) if (kFace[i].section == sect) cur().face[i] = 0;
+        g_faceDirty = true;
+        touch();
+        ui::refresh();
+    });
 }
 }  // namespace
 
 int buildMenu() {
     load();
     const int firstPage = ui::menuCount();  // every page made here keeps its values in bodyshape.ini, not Remember Options
-    g_root = ui::create("Body Shape", "body_shape");
+    g_root = ui::create("Body Studio", "body_shape");
     for (int g = 0; g < G_COUNT; ++g) {
         g_groupMenu[g] = ui::create(kGroupName[g]);
         ui::get(g_groupMenu[g]).rebuild = [g](ui::Menu& m) { groupPage(m, g); };
     }
-    g_faceMenu = ui::create("Face Shape");
+    g_faceMenu = ui::create("Face Studio");
     for (int f = 0; f < S_COUNT; ++f) {
         g_faceSect[f] = ui::create(kFaceSection[f]);
         ui::get(g_faceSect[f]).rebuild = [f](ui::Menu& m) { facePage(m, f); };
     }
     ui::get(g_faceMenu).rebuild = [](ui::Menu& m) {
         if (!header(m)) return;
+#if defined(_WIN32) && defined(_MSC_VER)
+        if (!g_simOn && (!g_poseWhy.empty() || g_poseFault.load())) {
+            m.info("Not Available", "Check game compatibility.").na();
+            return;
+        }
+#endif
         static const char* const desc[S_COUNT] = {"Head width, height and depth, the back of the head.", "Jaw and chin: size, width, forward, height.",
                                                   "Cheek fullness, out, height.", "Eye size, spacing, height and depth; iris and pupil size.",
                                                   "Ear size, out, height; earlobes, ear tips.", "Teeth size, throat, neck sides."};
@@ -2038,9 +2116,9 @@ int buildMenu() {
         g_macro[0] = avgOf(s, 1);
         g_macro[1] = avgOf(s, 2);
         m.real("Body Fat", &g_macro[0], -100.f, 120.f, 5.f, "%+.0f%%", "Fat on every body part at once (right is more, left is less). The pages below fine-tune each part.",
-               [] { setAll(cur(), 1, g_macro[0]); g_bodyDirty = true; touch(); }).exp();
+               [] { setAll(cur(), 1, g_macro[0]); g_bodyDirty = true; touch(); });
         m.real("Body Muscle", &g_macro[1], -40.f, 120.f, 5.f, "%+.0f%%", "Muscle on every body part at once. The pages below fine-tune each part.",
-               [] { setAll(cur(), 2, g_macro[1]); g_bodyDirty = true; touch(); }).exp();
+               [] { setAll(cur(), 2, g_macro[1]); g_bodyDirty = true; touch(); });
         const float own = s.own > 0 ? s.own : 1.f;
         const float maxPct = std::floor(kMaxSize / own * 100.f);
         m.real("Body Size", &s.size, 100.f, maxPct, 1.f, "%.0f%%", "The whole body bigger, as a share of the character's own size (100%). Never smaller than their own.",
@@ -2082,5 +2160,59 @@ int buildMenu() {
 }
 
 #include "mango_physique.inc"
+
+int studioBody() { return g_root; }
+int studioFace() { return g_faceMenu; }
+StudioView studioView(int page) {
+    if (page < 0 || g_root < 0) return StudioView::Off;
+    if (page == g_root || page == g_fitMenu || page == g_bounceMenu) return StudioView::Full;
+    if (page == g_faceMenu) return StudioView::Head;
+    for (int i = 0; i < S_COUNT; ++i) if (page == g_faceSect[i]) {
+        if (i == S_EARS) return StudioView::Side;
+        if (i == S_JAW || i == S_NECK) return StudioView::Jaw;
+        return StudioView::Head;
+    }
+    constexpr StudioView regions[] = { StudioView::Chest, StudioView::Waist, StudioView::Waist,
+                                       StudioView::Legs, StudioView::Arms, StudioView::Back };
+    static_assert(std::size(regions) == G_COUNT);
+    for (int i = 0; i < G_COUNT; ++i) if (page == g_groupMenu[i]) return regions[i];
+    return StudioView::Off;
+}
+
+bool studioEdit(int who, const std::map<std::string,int>& edits) {
+    if ((who != JASON && who != LUCIA) || edits.empty() || edits.size() > NC + NF ||
+        !canShape() || physiqueWho(true) != who) return false;
+    load();
+    // Validate the entire batch before touching sliders. Retain the game's
+    // original neutral controls and never overwrite unrelated user choices.
+    const bool bodyRequested = edits.begin()->first.rfind("body.", 0) == 0;
+    const auto have = (g_simOn || !bodyRequested) ? std::set<uint32_t>{} : presentControls();
+    std::map<int,int> body, face;
+    for (const auto& [key, value] : edits) {
+        if (key.rfind("body.", 0) == 0) {
+            int i = 0;
+            while (i < NC && key.compare(5, std::string::npos, kControls[i].key)) ++i;
+            if (i == NC || value < (kControls[i].less ? -100 : -50) || value > 150) return false;
+            if (value && !g_simOn && !have.count(kControls[i].more)) return false;
+            body[i] = value;
+        } else if (key.rfind("face.", 0) == 0) {
+            int i = 0;
+            while (i < NF && key.compare(5, std::string::npos, kFace[i].key)) ++i;
+            if (i == NF || value < -100 || value > 100) return false;
+#if defined(_WIN32) && defined(_MSC_VER)
+            if (value && !g_simOn && (g_poseFault.load() || !g_poseWhy.empty())) return false;
+#endif
+            face[i] = value;
+        } else return false;
+    }
+    auto& shape = g_s[who];
+    for (auto [i,value] : body) shape.body[i] = float(value);
+    for (auto [i,value] : face) shape.face[i] = float(value);
+    if (!body.empty()) g_bodyDirty = true;
+    if (!face.empty()) g_faceDirty = true;
+    touch();
+    if (ui::isOpen() && studioView(ui::currentMenu()) != StudioView::Off) ui::refresh();
+    return true;
+}
 
 }  // namespace bodyshape

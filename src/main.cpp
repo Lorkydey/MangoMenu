@@ -2,11 +2,15 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Mango runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "mango_next_chase.h"
+#include "mango_manager.h"
+#include "mango_health.h"
 #include "mango_credit.h"
 #include "mango_world.h"
 #include "release_feed.h"
 
 #include <chrono>
+#include "mango_navigation.inc"
 
 HMODULE g_module = nullptr;
 bool g_unloaded = false;
@@ -170,10 +174,28 @@ void buildMenus() {
             if (!releases::openContact(url)) util::notify("Could not open link. Check your default browser.");
         }).val(address).noSave();
     }
+    mango_nav::prepare(wardrobeM,mangoTarget(playerM,"Outfits"));
     const int quick=mx::quickMenu();
     ui::get(quick).link("Mango Creator",createM,"Place objects, record shots and build scenes.")
       .link("Workshop",workshop,"Local packs and community catalog.")
       .link("Challenges",challenges,"One-minute events.");
+    mango_manager::build(funPage,quick,workshop);
+    const int playerMore=mangoTarget(playerM,"More");
+    {
+        auto& m=ui::get(mango_nav::legacyHome());
+        m.link("Player",playerM,"Fly, health, ammo and money.")
+         .link("Vehicles",vehicleM,"Spawn, unlock and customize.")
+         .link("Weapons",weaponsM,"Inventory and attachments.")
+         .link("Loadouts",loadouts,"Cars and guns.")
+         .link("World",explore,"Time, weather and teleport.")
+         .link("FUN",funPage,"Playground, powers and community creations.")
+         .link("Settings",settingsM,"Controls and appearance.")
+         .link("Quick Access",quick,"Ctrl+F search  /  Ctrl+P pin.");
+        mango_manager::addHomeLink(m);
+        m.link(mango::byline,credits,"View links.");
+    }
+    mango_nav::build(playerM,playerMore,mangoTarget(playerMore,"Wanted Level"),vehicleM,weaponsM,
+        mangoTarget(playerM,"Money"),explore,funPage,settingsM,quick);
     ui::get(home).rebuild = [=](ui::Menu& m) {
         if (updates::hasAlert()) {
             // Point players to the Windows asset even when the source archive
@@ -183,16 +205,25 @@ void buildMenus() {
             m.action(updates::alertLabel, "MangoMenu-"+version+"-win64.zip  →  mods/MangoMenu.asi", updates::openRelease)
              .val(updates::latestText).noSave();
         }
-        m.link("Player",playerM,"Fly, health, ammo and money.")
-         .link("Vehicles",vehicleM,"Spawn, unlock and customize.")
-         .link("Weapons",weaponsM,"Inventory and attachments.")
-         .link("Loadouts",loadouts,"Cars and guns.")
-         .link("World",explore,"Time, weather and teleport.")
-         .link("FUN",funPage,"Playground, powers and community creations.")
-         .link("Settings",settingsM,"Controls and appearance.")
-         .link("Quick Access",quick,"Ctrl+F search  /  Ctrl+P pin.")
-         .link(mango::byline,credits,"View links.");
+        if(mango_nav::modern()){
+            mango_nav::home(m);
+            m.link(mango::byline,credits,"View links.");
+            return;
+        }
+        const auto& original=ui::get(mango_nav::legacyHome()).items;
+        m.items.insert(m.items.end(),original.begin(),original.end());
     };
+}
+
+// ViceHook resolves its native table before dispatching script fibers. Never
+// inspect it under the Windows loader lock or queue work on an invalid build.
+mango_health::Issue startupIssue() {
+    static const auto issue = mango_health::checkGame(getGameVersion(), KEROSENE_GAME_BUILD, nativeExists);
+    return issue;
+}
+
+void startWorker() {
+    if (startupIssue() == mango_health::Issue::None) jobs::workerMain();
 }
 
 void uiMain() {
@@ -203,7 +234,18 @@ void uiMain() {
         return;
     }
     started = true;
-    if (getGameVersion() != KEROSENE_GAME_BUILD) { util::log("Mango Menu: unsupported story build"); return; }
+    if (const auto issue = startupIssue(); issue != mango_health::Issue::None) {
+        // Read the preference without creating the data directory or loading a
+        // profile. The hook's toast renderer does not execute game natives.
+        util::Ini prefs;
+        const auto dir = util::moduleDir();
+        if (!dir.empty()) prefs.load(dir + L"MangoMenu\\settings.ini");
+        const auto* warning = mango_health::message(issue, prefs.get("language", "en-US"));
+        util::log("%s (game %u, ViceHook %06X)", warning, getGameVersion(), getHookVersion());
+        if (ui::allowsNotifications(ui::messageMode(prefs.geti("mango_messages", ui::MessagesAll))))
+            showNotification(warning);
+        return;
+    }
     instance::waitForTurn();  // wait only for another active copy of Mango Menu
     srand(GetTickCount());
     settingsm::load();
@@ -254,10 +296,14 @@ void uiMain() {
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
                 tide::recoverAfterReload();
+                nextbots::chase::recoverAfterReload();
+                fun::recoverSkin();
                 noclip::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
+            PERF("mango_manager::tick", mango_manager::tick(now));
+            PERF("mango_nav::tick", mango_nav::tick(now));
             PERF("ui::tick", ui::tick(now, dt));  // input first: features below read this frame's keys
             if (ui::hotkeyPressed(ui::Hotkey::CleanMode)) {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
@@ -294,7 +340,8 @@ void uiMain() {
             PERF("game::transformTick", game::transformTick(now));
             PERF("npc::tick", npc::tick(now));
             PERF("bodyguards::tick", bodyguards::tick(now));
-            PERF("world::tick", world::tick(now));
+            bool managerPaused = false;
+            PERF("world::tick", managerPaused = world::tick(now, mango_manager::overlayRunning()));
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
@@ -312,6 +359,7 @@ void uiMain() {
             PERF("speedometer::draw", speedometer::draw());
             if(!welcome.done)welcome.tick(util::now());
             perf::frameEnd(now);
+            if (managerPaused) mango_manager::idleBehindOverlay();
         }
         WAIT(0);
     }
@@ -329,7 +377,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         g_module = module;
         DisableThreadLibraryCalls(module);
         scriptRegister(module, uiMain);
-        scriptRegister(module, jobs::workerMain);
+        scriptRegister(module, startWorker);
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:

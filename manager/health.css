@@ -1,0 +1,33 @@
+﻿/* Installation report and non-blocking Library warning. */
+.depPanel,.depNote{background:var(--tile);border:1px solid var(--outline);border-radius:15px;margin:0 0 16px;overflow:hidden}
+.depPanel.attention,.depNote{background:linear-gradient(108deg,#ffae3910,transparent 58%),var(--tile);border-color:#ffb95044}
+.depPanel summary,.depNote{display:flex;align-items:center;gap:12px;padding:14px 18px;font-size:13px}
+.depPanel summary{list-style:none;cursor:pointer}
+.depPanel summary::-webkit-details-marker{display:none}
+.depPanel summary:hover{background:#ffffff04}
+.depPanel summary:focus-visible{outline:2px solid var(--peach);outline-offset:-3px;border-radius:14px}
+.depPanel summary>b{flex:1}
+.depPanel summary>span,.depRows li>span{font-size:12px;font-weight:600;color:#89e1b5}
+.depPanel summary>svg,.depNote>svg{color:var(--peach);flex:none}
+.depPanel summary>svg:last-child{color:var(--muted);transition:transform .18s ease}
+.depPanel[open] summary>svg:last-child{transform:rotate(180deg)}
+.depPanel.attention summary>span,.depRows .needsFile>span,.depRows .needsFile i{color:var(--peach)}
+.depPanel p,.depNote p{font-size:13px;color:#d0ced8;line-height:1.55;overflow-wrap:anywhere}
+.depAdvice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 18px 12px}
+.depAdvice button{flex:none}
+.depPanel[open].attention:has(.depAdvice button)~.installGrid .summaryFoot [data-act="review"]{display:none}
+.depPanel code{font-size:12px;color:var(--peach)}
+.depRows{display:grid;grid-template-columns:1fr 1.6fr;gap:24px;padding:0 18px 8px}
+.depRows h4{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.07em;text-transform:uppercase;margin:4px 0 6px}
+.depRows ul{list-style:none;padding:0;margin:0}
+.depRows li{padding:8px 0;border-top:1px solid var(--outline);display:flex;align-items:center;gap:10px;font-size:13px}
+.depRows li i{color:#89e1b5;display:flex}
+.depRows li div{min-width:0;flex:1}
+.depRows li b{color:#f4f3fa;font-weight:600}
+.depRows .needsFile b{color:var(--peach)}
+.depRows small{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.depRows li>span{max-width:45%;text-align:right}
+.depNote>div{flex:1}
+.depNote p{margin:3px 0 0}
+@media(max-width:850px){.depRows{grid-template-columns:1fr;gap:8px}}
+@media(prefers-reduced-motion:reduce){.depPanel summary>svg:last-child{transition:none}}

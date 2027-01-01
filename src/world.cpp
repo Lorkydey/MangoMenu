@@ -283,12 +283,80 @@ int g_speedPreset = 0;
 int g_menuSpeed = 0;
 constexpr float kMenuSpeeds[] = {1.f, .01f, .1f, .25f, .5f};
 const char* const kMenuSpeedNames[] = {"Off", "0.01x", "0.1x", "0.25x", "0.5x"};
-bool g_slowed = false;
+int g_menuPause = 0;
+bool g_pauseChanged = false;
+double g_playUntil = 0;
 const float kSpeeds[] = {1.0f, 0.5f, 0.25f, 0.1f};
 const char* const kSpeedNames[] = {"1.0x (normal)", "0.5x", "0.25x", "0.1x"};
 int g_hour = 12, g_minute = 0;
 bool g_clockFrozen = false;
 // Weather: weather.cpp (0.9.2).
+
+// ViceHook can replace the plugin between ticks. A process-local marker lets
+// the next copy release our scale without invoking game natives in DllMain.
+constexpr wchar_t kScaleOwner[] = L"MANGOMENU_STORY_TIME_SCALE_OWNER";
+bool recoveringSpeed() {
+    wchar_t text[32]{};
+    const DWORD n = GetEnvironmentVariableW(kScaleOwner, text, DWORD(std::size(text)));
+    return n && n < std::size(text) && text == std::to_wstring(GetCurrentProcessId());
+}
+
+void setSpeed(float scale) {
+    static bool held = recoveringSpeed();
+    const bool change = std::fabs(scale - 1.f) > .001f;
+    if ((!change && !held) || !game::nativeOk(0xAF7AB7A9697D509Full)) return;
+    if (change && !held && !SetEnvironmentVariableW(kScaleOwner, std::to_wstring(GetCurrentProcessId()).c_str()))
+        return;
+    // Keep script ticks, input and rendering alive. SET_GAME_PAUSED can stop
+    // the very script that needs to notice the close key and release it.
+    MISC::SET_TIME_SCALE(change ? scale : 1.f);
+    if (!change) SetEnvironmentVariableW(kScaleOwner, nullptr);
+    held = change;
+}
+
+bool livePreview() {
+    if (freecam::active() || spooner::active() || noclip::active() ||
+        vshop::inspecting() || wardrobe::fittingCamera()) return true;
+    const int page = ui::currentMenu();
+    if (page < 0) return false;
+    const auto& id = ui::get(page).image;
+    if (id == "animations" || id == "anim_group" || id == "anim_search" || id == "weapon_workbench") return true;
+    const auto* row = ui::focused();
+    return row && (row->partSlot || row->focusSlot || (row->fittingId && ui::settings.previews));
+}
+
+float menuSpeed(const Ped& me, double now, bool managerOpen) {
+    if (!me.valid()) return 1.f;
+    // The Manager closes F11 and takes focus. Keep time stopped while its
+    // process is alive, including startup, independently of Smart Pause.
+    if (!managerOpen && !ui::isOpen()) return g_speed;
+    if (!managerOpen && g_menuPause != 1 && g_menuPause != 2)
+        return g_menuSpeed > 0 && g_menuSpeed < int(std::size(kMenuSpeeds)) ? kMenuSpeeds[g_menuSpeed] : g_speed;
+
+    // Give collision and physics time to settle through teleport.cpp's
+    // post-landing watch. Jobs include model changes and vehicle spawns.
+    const bool moving = teleport::busy() || PLAYER::IS_PLAYER_TELEPORT_ACTIVE();
+    if (moving) g_playUntil = now + 2.5;
+    if (managerOpen) {
+        if (moving) return g_speed;
+    } else {
+        if (jobs::busy()) g_playUntil = std::max(g_playUntil, now + .35);
+        if (now < g_playUntil || livePreview() || !ui::padReachesMenu()) return g_speed;
+    }
+
+    // This SDK exposes camera transitions, fades and Focus, but no direct
+    // cutscene or time-scale getter. Never overwrite the Game Speed slider.
+    if (!game::exists(me) || ENTITY::IS_ENTITY_DEAD(me) || DLC::GET_IS_LOADING_SCREEN_ACTIVE() ||
+        STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || !CAM::IS_GAMEPLAY_CAM_RENDERING() ||
+        CAM::IS_INTERPOLATING_FROM_SCRIPT_CAMS() || CAM::IS_INTERPOLATING_TO_SCRIPT_CAMS() ||
+        CAM::IS_SCREEN_FADED_OUT() || CAM::IS_SCREEN_FADING_OUT() || CAM::IS_SCREEN_FADING_IN() ||
+        (game::nativeOk(0x0430B50DC8065BD9ull) && !CAM::IS_SCREEN_FADED_IN()) ||
+        (game::nativeOk(0xCE552407408387F8ull) && CAM::IS_CINEMATIC_CAM_RENDERING()) ||
+        (game::nativeOk(0x93551A734004CA67ull) && !PLAYER::IS_PLAYER_PLAYING(game::player())) ||
+        (game::nativeOk(0x82569A0F4E9DDC34ull) && PLAYER::IS_SPECIAL_ABILITY_ACTIVE(me, 0)))
+        return g_speed;
+    return !managerOpen && g_menuPause == 1 ? .1f : 0.f;
+}
 
 // ---- mission ----
 double g_failArmed = 0;
@@ -322,7 +390,33 @@ template <typename T>
 std::vector<std::string> names(const T& arr) { return std::vector<std::string>(std::begin(arr), std::end(arr)); }
 }  // namespace
 
+int& menuPauseMode() { return g_menuPause; }
+
+void addMenuPause(ui::Menu& menu) {
+    menu.list("Smart Pause", &g_menuPause, {"Off", "Slow Motion 10%", "Freeze"},
+              "Slow or freeze the game while Mango Menu is open. Previews and actions can run at your usual speed. Closing the menu restores Game Speed.",
+              [] {
+                  g_menuSpeed = 0;
+                  g_pauseChanged = true;
+                  remember::changed();
+                  settingsm::save();
+              }).noSave();
+}
+
+// Called before synchronous actions. Use the same real-time clock as the
+// menu, even when the game clock has stopped.
+void menuAction() {
+    if (!ui::isOpen() || !g_menuPause) return;
+    g_playUntil = std::max(g_playUntil, util::now() + .5);
+    setSpeed(g_speed);
+}
+
 void reset() {
+    g_menuPause = g_menuSpeed = g_speedPreset = 0;
+    g_pauseChanged = true;
+    g_playUntil = 0;
+    g_speed = 1.f;
+    setSpeed(g_speed);
     unfreezeAll();
     stopRiot();
     g_freeze = g_riot = g_flee = g_keepClear = false;
@@ -331,11 +425,6 @@ void reset() {
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
     if (g_clockFrozen) { g_clockFrozen = false; CLOCK::PAUSE_CLOCK(FALSE, FALSE); }
-    g_speedPreset = 0;
-    g_menuSpeed = 0;
-    if (g_slowed || std::fabs(g_speed - 1.f) > 0.001f) MISC::SET_TIME_SCALE(1.0f);
-    g_slowed = false;
-    g_speed = 1.f;
     weather::reset();
 }
 
@@ -443,7 +532,16 @@ int buildTime() {
         .noSave();
     weather::addItems(id);
     ui::get(id).list("Menu Slow Motion", &g_menuSpeed, names(kMenuSpeedNames),
-        "Slow the game while Mango Menu is open. Close it to resume your previous speed.");
+        "Slow the game while Mango Menu is open. Close it to resume your previous speed.", [] {
+            // A delayed Remember Options restore must not undo an explicit
+            // Smart Pause choice (including Off) or Turn Everything Off.
+            if (remember::restoring()) {
+                if (g_menuPause || g_pauseChanged) g_menuSpeed = 0;
+            } else if (g_menuPause) {
+                g_menuPause = 0;
+                settingsm::save();
+            }
+        });
     // Keep daylight, night, sunshine, rain, storms and restore on the first screen.
     auto& rows = ui::get(id).items;
     std::rotate(rows.begin(), rows.begin() + 2, rows.end());
@@ -476,13 +574,11 @@ int buildMission() {
     return id;
 }
 
-void tick(double now) {
+bool tick(double now, bool managerOpen) {
     Ped me = game::me();
-    const bool hold = ui::isOpen() && g_menuSpeed > 0 && g_menuSpeed < int(std::size(kMenuSpeeds));
-    const float scale = !me.valid() ? 1.f : hold ? kMenuSpeeds[g_menuSpeed] : g_speed;
-    if (std::fabs(scale - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(scale); g_slowed = true; }
-    else if (g_slowed) { MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
-    if (!me.valid()) return;
+    const float speed = menuSpeed(me, now, managerOpen);
+    setSpeed(speed);
+    if (!me.valid()) return false;
 
     if (g_traffic != 4) {
         VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_traffic]);
@@ -571,6 +667,7 @@ void tick(double now) {
         }
         g_rioters.erase(std::remove_if(g_rioters.begin(), g_rioters.end(), [](const Ped& e) { return !game::exists(e); }), g_rioters.end());
     }
+    return managerOpen && speed == 0.f && game::nativeOk(0xAF7AB7A9697D509Full);
 }
 
 }  // namespace world

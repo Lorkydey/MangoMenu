@@ -77,6 +77,17 @@ static void release(){
     owner={};
 }
 static void off(){release();on=false;std::vector<uint32_t>().swap(scratch);}
+static void unload(){
+    off();
+    std::lock_guard<std::mutex> lock(guard);
+    published={};
+    asset.reset();
+}
+static bool cameraSupported(){
+    return game::nativeOk(0x13D4BE90ACAD1FDAull)&&game::nativeOk(0x7A22D9359FD97A42ull)&&
+        game::nativeOk(0xE1AF7095FB508868ull)&&game::nativeOk(0x37B27ED0E86B4B03ull)&&
+        game::nativeOk(0x805BFB3500369134ull);
+}
 static void fail(const char* msg){
     off();util::log("CJ: %s",msg);util::notify(msg);
 }
@@ -91,9 +102,7 @@ static void change(){
         if(!overlay)return fail("CJ needs the matching ViceHook.dll");
     }
     if(!alphaSupported())return fail("CJ body transparency unavailable");
-    if(!game::nativeOk(0x13D4BE90ACAD1FDAull)||!game::nativeOk(0x7A22D9359FD97A42ull)||
-       !game::nativeOk(0xE1AF7095FB508868ull)||!game::nativeOk(0x37B27ED0E86B4B03ull)||
-       !game::nativeOk(0x805BFB3500369134ull))return fail("CJ camera unavailable");
+    if(!cameraSupported())return fail("CJ camera unavailable");
     if(!asset){
         auto file=std::make_shared<Mesh>();
         if(!file->read(path()))return fail("CJ model missing or invalid");
@@ -232,6 +241,7 @@ static void tick(Ped ped,bool play){
 extern "C" __declspec(dllexport) int WINAPI MangoSkinFrameV1(unsigned w,unsigned h,float lens,
     uint32_t* rect,uint32_t* target,unsigned count) noexcept {
     try {
+        if(physgun::frame(w,h,lens,rect,target,count))return 1;
         cjskin::Snapshot shot;std::shared_ptr<const cjskin::Mesh> mesh;
         {
             std::lock_guard<std::mutex> lock(cjlocal::guard);

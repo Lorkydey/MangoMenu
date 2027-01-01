@@ -49,6 +49,7 @@ VH_API BOOL nativeExists(uint64_t){return TRUE;}
 // A street, a mission car, one ambient car, and a tiny aircraft pool. Game-free.
 struct Street {
     uint64_t key=0;
+    uint64_t nextbotModel=0;
     int height=0, lifts=0, throws=0, dash=0, dive=0, regen=0;
     bool occupied=false;
     bool shooting=false, swing=false, lost=false, taken=false, useJet=false;
@@ -111,6 +112,7 @@ VH_API int testStreet(int op,uint64_t value){
     case 27:return s.extraShots;
     case 28:return s.infiniteClip;
     case 29:return s.refills;
+    case 30: s.nextbotModel=value;break;
     }
     return 0;
 }
@@ -854,6 +856,9 @@ VH_API int testAdSheet(int i){
     }
     return found;
 }
+// Scoped wanted/native fixture. Other scenarios keep their original two stars.
+static int storyStars=-1;
+VH_API void testPursuit(int stars){storyStars=stars;}
 static StartupPhase introPhase=StartupPhase::Off;
 static uint32_t introTime=0;
 VH_API void testStartupState(StartupPhase phase,uint32_t ms){
@@ -862,6 +867,8 @@ VH_API void testStartupState(StartupPhase phase,uint32_t ms){
 }
 // The scripted lens and the asynchronous clothing calls, scoped to testFitting.
 static struct FittingFixture {
+    bool allowCut=false;
+    unsigned cut=0;
     bool on=false,render=false,other=false,inCar=false;
     unsigned stored=0;
     bool noLens=false;
@@ -911,6 +918,9 @@ VH_API unsigned testFitting(int op, Vector3* v) {
         case 20:f.stored+=1;break;
         case 21:f.visible=!f.visible;break;
         case 22:f.wall=1.48f;f.inside=true;break;
+        case 31:f.allowCut=true;break;
+        case 32:return f.cut;
+        case 33:f.stored=0xFFFFFFFFu;break;
     }
     return 0;
 }
@@ -918,6 +928,18 @@ VH_API unsigned testFitting(int op, Vector3* v) {
 VH_API uint64_t* nativeCall(){
     static uint64_t r[64]={};
     memset(r,0,sizeof(r));
+    if(argcells && (args[0]==0x257E5BACu || args[0]==0x2FE5AF54u)){
+        static struct {float score; int condition;} temperament[2]{};
+        auto& character=temperament[args[0]==0x2FE5AF54u];
+        auto& score=character.score;
+        switch(current){
+            case 0xDBC5FD94E329B1B7ull:memcpy(r,&score,sizeof(score));return r;
+            case 0x4FA3A918D3A62600ull:memcpy(&score,args+1,sizeof(score));return r;
+            case 0x6FD083FFCF8D1155ull:r[0]=score>-11?7:score>-41?5:score>-71?4:2;return r;
+            case 0x8E7E5529D775CC9Full:r[0]=character.condition;return r;
+            case 0xB99BA0E3611EFFBBull:character.condition=int(args[1]);return r;
+        }
+    }
     if(trafficScene.active){trafficNative(r);return r;}
     if(fitting.on){
         auto& f=fitting;
@@ -952,7 +974,11 @@ VH_API uint64_t* nativeCall(){
             case 0xF6BAC47309907DF6ull:case 0x3BD903475A3C78C9ull:
                 assert(helper && "fitting touched the player transform or physics");return r;
             case 0xE5D157829F6B52FEull:r[0]=f.inCar?100:0;return r;
-            case 0x33E80177B03DA5B6ull:assert(false && "unsolicited wear on hover");return r;
+            case 0x33E80177B03DA5B6ull:
+                assert(f.allowCut && h==42 && args[2] && "unsolicited wear on hover");
+                f.allowCut=false;
+                f.stored=f.cut=uint32_t(args[2]); // last worn piece becomes GET_OUTFIT
+                r[0]=1;return r;
             case 0x5CE1AA79C886F927ull:
                 assert(args[4]==83 && args[5]==42 && args[7]==4);
                 memcpy(&f.from,args,sizeof(Vector3));memcpy(&f.to,args+2,sizeof(Vector3));r[0]=91;return r;
@@ -1061,6 +1087,7 @@ VH_API uint64_t* nativeCall(){
         }
     }
     if(current==0xB7CB1BED799F158Eull)r[0]=1;
+    if(current==0x292E82253C0F6216ull && street.nextbotModel && args[0]==street.nextbotModel)r[0]=1;
     if(args[0]==42) {
         if(current==0x597BAD5A9A7A26AAull) care|=1;
         if(current==0x5A5BA7E8701DD98Aull) care|=2;
@@ -1228,7 +1255,11 @@ VH_API uint64_t* nativeCall(){
     if(current==0x92E8F3C3EA28A89Full)r[0]=100;
     if(current==0x8A0D044446E8FB87ull){float f=55.f;memcpy(r,&f,sizeof(f));}
     if(current==0x9B2B5774602469A3ull){float f=100.f;memcpy(r,&f,sizeof(f));}
-    if(current==0xF6740262543ACD06ull)r[0]=args[0]==42?2:0;
+    if(storyStars>=0 && args[0]==42){
+        if(current==0x6D738559B1B46693ull)storyStars=0;
+        if(current==0x88C97E5E37D82C5Full)storyStars=int(args[2]);
+    }
+    if(current==0xF6740262543ACD06ull)r[0]=args[0]==42?(storyStars<0?2:storyStars):0;
     if(current==0x04D21127C5AD3A60ull)clockHour=(unsigned)args[0];
     if(current==0xAF7AB7A9697D509Full)memcpy(&timeScale,args,sizeof(float));
     if(current==0x6D40C881B2E5A6F3ull)clockPaused=(unsigned)args[0];

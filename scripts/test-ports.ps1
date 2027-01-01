@@ -43,7 +43,7 @@ $cases = @(
     @{ id = 'vodka-rdna';       exe = 'vodka';     layout = 'rdna-notes' }
     @{ id = 'larp-more-better'; exe = 'larp';      layout = 'lmb-build' }
     @{ id = 'larp';             exe = 'larp';      layout = 'unrelated' }
-    @{ id = 'darner';           exe = 'menu-test'; override = 'darner' }
+    @{ id = 'darner';           exe = 'menu-test'; override = 'darner'; mangoKeys = '1' }
     @{ id = 'generic';          exe = 'menu-test'; override = 'garbage' }
     @{ id = 'clancy';           exe = 'Clancy' }
     @{ id = 'larpslop';         exe = 'larpslop' }
@@ -119,6 +119,11 @@ foreach ($case in $cases) {
     $envBlock['TMP'] = $envBlock['TEMP']
     $envBlock['MANGO_EXPECT_PORT'] = $id
     if ($case['override']) { $envBlock['MANGO_PORT'] = $case.override }
+    if ($case['mangoKeys']) {
+        $envBlock['DARNER_MANGO_KEYS'] = '1'
+        $envBlock['DARNER_MNK_BINDINGS'] = Join-Path $bin 'bindings.ini'
+        [IO.File]::WriteAllText($envBlock['DARNER_MNK_BINDINGS'], "View=V`nLB=Tab`nRB=Q, Mouse5`n", $utf8)
+    }
 
     $process = [Diagnostics.Process]::Start($info)
     try {
@@ -134,6 +139,15 @@ foreach ($case in $cases) {
         $stderr = $errors.GetAwaiter().GetResult()
         [IO.File]::WriteAllText((Join-Path $folder 'stdout.log'), $stdout, $utf8)
         [IO.File]::WriteAllText((Join-Path $folder 'stderr.log'), $stderr, $utf8)
+        if ($timedOut -or $process.ExitCode -ne 0) {
+            # The runner's temporary log directory disappears after the job.
+            # Print only the tail of this isolated fixture's diagnostics.
+            foreach ($stream in @($stdout, $stderr)) {
+                foreach ($line in ($stream -split '\r?\n' | Select-Object -Last 15)) {
+                    if ($line) { Write-Output ("  [host test] " + $line.Substring(0, [Math]::Min(500, $line.Length))) }
+                }
+            }
+        }
         if ($timedOut) { throw "Menu test timed out for $id. See $folder" }
         if ($process.ExitCode -ne 0) { throw "Menu test failed for $id (exit $($process.ExitCode)). See $folder" }
         if ($stdout -cnotmatch ('(?m)^PASS port ' + [regex]::Escape($id) + '\r?$')) {

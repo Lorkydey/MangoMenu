@@ -1,0 +1,55 @@
+/* Native selects remain the controls. The menu is portalled to the top
+   layer, so a short scroll container never clips the last row. */
+.choice > svg:last-of-type{color:#aaa7b4;transition:transform .16s ease,color .16s ease}
+.choice.picking > svg:last-of-type{transform:rotate(180deg);color:var(--peach)}
+.choice.picking,.optionWheel.picking{
+ border-color:#ffb9508a;
+ background-color:#ffb9500d;
+ box-shadow:0 0 0 3px #ffae430a;
+}
+.choice select{height:100%;margin:0}
+#mango-options{
+ position:fixed;inset:auto;margin:0;padding:5px;
+ z-index:9999;isolation:isolate;
+ width:max-content;max-width:min(360px,calc(100vw - 20px));max-height:328px;
+ overflow:hidden auto;overscroll-behavior:contain;
+ border-radius:14px;border:1px solid #ffffff20;
+ background:linear-gradient(160deg,#ffffff06,transparent 58%),#1c1c23;
+ box-shadow:0 18px 44px -10px #000b,0 4px 16px -3px #0005,inset 0 1px #ffffff04;
+ -webkit-app-region:no-drag;
+ color:#e7e6ed;font:550 13.5px/1.35 'Segoe UI Variable Text','Segoe UI',sans-serif;
+ transform-origin:top;
+}
+#mango-options[data-side=above]{transform-origin:bottom}
+#mango-options.shown{animation:mangoUnfold .14s cubic-bezier(.15,.78,.28,1)}
+@keyframes mangoUnfold{from{opacity:0;transform:scale(.986,.94)}}
+#mango-options [role=option]{
+ display:flex;align-items:center;gap:10px;padding:8px 11px;min-height:36px;
+ border-radius:9px;cursor:pointer;transition:background-color .1s,color .1s;
+}
+#mango-options [role=option]+[role=option]{margin-top:2px}
+#mango-options span{overflow-wrap:anywhere;white-space:normal;min-width:0;flex:1}
+#mango-options svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;color:#b9b8c5}
+#mango-options i{width:8px;height:8px;margin-inline:3px;border-radius:50%;border:1.5px solid #c1c0cc}
+#mango-options [data-index="1"] i{background:#88deba;border:none;box-shadow:0 0 7px #76ebb632}
+#mango-options [data-index="2"] i{background:#9392a2;border:none}
+#mango-options [role=option]::after{
+ content:"";width:6px;height:11px;margin:0 4px 3px 6px;
+ border:solid currentColor;border-width:0 2px 2px 0;
+ transform:rotate(45deg);opacity:0;
+}
+#mango-options .pointed{background-color:#ffffff0f;color:white}
+#mango-options [aria-selected=true]{font-weight:650;color:#ffbe69;background-color:#ffb14d14}
+#mango-options [aria-selected=true] svg{color:inherit}
+#mango-options [aria-selected=true]::after{opacity:1}
+#mango-options [aria-selected=true].pointed{background-color:#ffb14d20}
+#mango-options [aria-disabled=true]{cursor:default;opacity:.5}
+#mango-options::-webkit-scrollbar{width:7px}
+#mango-options::-webkit-scrollbar-thumb{background:#ffffff30;border:2px solid transparent;background-clip:padding-box}
+@media (prefers-reduced-motion:reduce){
+ #mango-options.shown{animation:none}
+ #mango-options [role=option],.choice > svg:last-of-type{transition:none}
+}
+@media (forced-colors:active){
+ #mango-options .pointed{outline:2px solid Highlight;outline-offset:-2px}
+}

@@ -1,6 +1,8 @@
 #include "kerosene.h"
 #include "mango_cast.h"
+#include "mango_manager.h"
 #include "mango_traffic.h"
+#include <cstdio>
 
 namespace castmode {
 namespace {
@@ -113,7 +115,7 @@ void restore(){
 }
 void switchTo(bool officer){
     if(actor.busy || jobs::busy())return util::notify("Wait for the current action");
-    if(const char* msg=game::npcSwitchBlocked())return util::notify("%s",msg);
+    if(const char* msg=game::npcSwitchBlocked())return util::notify("%s",i18n::tr(msg).c_str());
     if(game::transformed() || wearlook::active())return util::notify("Restore your story character first");
     if(shift.active && !officer)return util::notify("End your patrol first");
     const auto target=officer?Ped{}:findTarget();
@@ -164,7 +166,7 @@ void switchTo(bool officer){
             ENTITY::SET_ENTITY_HEADING(target,yaw);
         }
         if(!officer && !borrowed)animals::becameAnimal(actor.controlled);
-        util::notify("%s",officer?"Patrol uniform ready":borrowed?"Control acquired":"Animal form ready");
+        util::notify(officer?"Patrol uniform ready":borrowed?"Control acquired":"Animal form ready");
     });
     actor.uniformPending=actor.busy && officer;
 }
@@ -191,6 +193,19 @@ void dismiss(){
     releaseBackup(backup,backupKey);
     backup={};backupKey=0;
 }
+std::string patrolTitle(const std::string& model,const vpresets::Setup& kit){
+    // Same vehicle_variant key as the spawner. Keep the preset hashes locale independent.
+    std::string key=model+"|";
+    auto append=[&](uint32_t preset){
+        char hash[11];
+        std::snprintf(hash,sizeof(hash),"0x%08X",static_cast<unsigned>(preset));
+        if(key.back()!='|')key+=',';
+        key+=hash;
+    };
+    if(kit.preset)append(kit.preset);
+    else for(auto preset:kit.presets)append(preset);
+    return i18n::name("vehicle_variant",key,kit.name);
+}
 void patrolFleet(ui::Menu& m){
     // The game uses police kits on ordinary models. Pick the actual service
     // entry, since the base civilian car has the very same model key.
@@ -199,11 +214,12 @@ void patrolFleet(ui::Menu& m){
             if(model.name!=id||model.state<0||!model.key||model.setup.empty())continue;
             const auto kit=vpresets::decode(model.setup);
             if(kit.empty()||kit.name.rfind("Police ",0)!=0)continue;
-            m.action(kit.name,"Spawn the police version using your Vehicle Spawner settings.",[model,title=kit.name]{
+            const auto title=patrolTitle(model.name,kit);
+            m.action(title,"Spawn the police version using your Vehicle Spawner settings.",[model,title]{
                 if(!checkDuty())return;
                 if(!vpresets::supported())return util::notify("Police equipment is unavailable on this build");
                 vehicles::spawnWith(model.key,title,model.setup,{});
-            });
+            }).saveAs(kit.name);
             m.items.back().mangoImage="cars/"+model.name;
             m.items.back().vehiclePreview=model.state>0?model.key:0;
             break;
@@ -282,7 +298,7 @@ void takeCall(Ped p,const char* task,Vehicle car={}){
     shift.typeSixDriver=car.valid() && ENTITY::GET_ENTITY_POPULATION_TYPE(p)==6 &&
         ENTITY::GET_ENTITY_POPULATION_TYPE(car)==6;
     shift.until=util::now()+120;
-    util::notify("Dispatch / %s",task);
+    util::notify("Dispatch / %s",i18n::tr(task).c_str());
 }
 void dispatch(){
     if(!checkDuty())return;
@@ -477,7 +493,10 @@ void patrol(){
 bool shortcut(int dir){
     const int combo=0x100|dir;
     if(!ui::padComboPressed(combo))return false;
-    for(int k=0;k<int(ui::Hotkey::Count);++k)if(ui::padCombo(ui::Hotkey(k))==combo)return false;
+    for(int k=0;k<int(ui::Hotkey::Count);++k){
+        if(ui::Hotkey(k)==ui::Hotkey::FavoritesWheel && !mango_manager::enabled(mango_manager::FavoritesWheel))continue;
+        if(ui::padCombo(ui::Hotkey(k))==combo)return false;
+    }
     std::string reserved;
     return !keybinds::padUsed(combo,&reserved);
 }
@@ -508,16 +527,21 @@ void policeTick(double now,Ped me){
     ui::rect(.749f,.055f,.225f,.081f,0x051524C9);
     ui::rect(.749f,.055f,.002f,.081f,0x71D8F4FF);
     if(live && std::fmod(now,1.)<.7)ui::rect(.761f,.072f,.005f,.009f,0xFF4545FF);
-    ui::text(live?"REC   /   UNIT 06":"PATROL   /   06",.771f,.077f,.015f,0xF5FAFFFF,0);
-    ui::text(util::fmt("%02d:%02d:%02d",CLOCK::GET_CLOCK_HOURS(),CLOCK::GET_CLOCK_MINUTES(),CLOCK::GET_CLOCK_SECONDS()),.962f,.077f,.015f,0xF5FAFFFF,2);
-    ui::text(active?shift.task:"Available",.761f,.111f,.016f,0x9DE4FFFF,0);
+    const auto clock=util::fmt("%02d:%02d:%02d",CLOCK::GET_CLOCK_HOURS(),CLOCK::GET_CLOCK_MINUTES(),CLOCK::GET_CLOCK_SECONDS());
+    const auto unit=i18n::tr(live?"REC   /   UNIT 06":"PATROL   /   06");
+    ui::text(ui::fitText(unit,.183f-ui::textWidth(clock,.015f),.015f),.771f,.077f,.015f,0xF5FAFFFF,0);
+    ui::text(clock,.962f,.077f,.015f,0xF5FAFFFF,2);
+    float room=.201f;
     if(active){
         const auto q=game::coords(shift.subject);
-        ui::text(util::fmt("%.0f m",game::dist(game::coords(me),q)),.962f,.111f,.016f,0x9DE4FFFF,2);
+        const auto distance=util::fmt("%.0f m",game::dist(game::coords(me),q));
+        room-=ui::textWidth(distance,.016f)+.008f;
+        ui::text(distance,.962f,.111f,.016f,0x9DE4FFFF,2);
         float x,y;
         if(game::worldToScreen(game::offset(shift.subject,0,0,1.25f),&x,&y) && x>.06f&&x<.94f&&y>.05f&&y<.95f)
-            ui::text("CONTACT",x,y,.013f,0x9DE4FFFF,1);
+            ui::text(i18n::tr("CONTACT"),x,y,.013f,0x9DE4FFFF,1);
     }
+    ui::text(ui::fitText(i18n::tr(active?shift.task:"Available"),room,.016f),.761f,.111f,.016f,0x9DE4FFFF,0);
 }
 }
 bool validForm(const std::string& name){return findForm(name)!=nullptr;}
@@ -558,7 +582,7 @@ bool tryForm(const std::string& name){
             return;
         }
         if(animals::controlling())animals::becameAnimal(actor.controlled);
-        util::notify("%s • NPC Possession > Return to Player",form->label);
+        util::notify("%s • NPC Possession > Return to Player",i18n::tr(form->label).c_str());
     });
     return actor.busy;
 }
@@ -624,7 +648,7 @@ void build(int page){
         .action("Release","Close the call and let them leave.",[]{contact(2);})
         .info("Calls Closed","Resolved this shift.",[]{return std::to_string(shift.cleared);})
         .toggle("Pad Shortcuts",&shift.shortcut,"Hold the left bumper and tap the D-pad. Custom bindings take priority.").noSave()
-        .info("Radio Controls","Only when the menu is closed.",[]{return ui::padButtonName(0x100)+" + D-pad";})
+        .info("Radio Controls","Only when the menu is closed.",[]{return util::fmt("%s + D-pad",ui::padButtonName(0x100).c_str());})
         .info("Up / Down","New incident or request a partner.",[]{return "Dispatch / Backup";})
         .info("Right / Left","Right signals traffic while driving. On foot it challenges the contact.",[]{return "Stop / Release";});
 }

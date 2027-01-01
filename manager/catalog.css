@@ -1,0 +1,110 @@
+/* Two real outfits in a single editorial frame. Keep silhouettes full-size. */
+.templateShelf:has(.look){grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}
+.templateShelf .templateCard.look{
+ --wash:#413d43;--light:#bcb4aa;--edgeTone:#24232a;
+ position:relative;display:block;isolation:isolate;border-radius:16px;border:0;
+ height:clamp(188px,17vw,326px);
+ background:radial-gradient(ellipse 75% 100% at 62% 27%,var(--light) 0%,var(--wash) 85%,var(--edgeTone) 125%);
+ box-shadow:inset 0 0 0 1px #ffffff18;
+}
+.templateCard.look.suit{--light:#a4a8ba;--wash:#424860;--edgeTone:#393547}
+.templateCard.look.vacation{--light:#96cec2;--wash:#37676a;--edgeTone:#283743}
+.templateCard.look.night-ride{--light:#a49baa;--wash:#3b385f;--edgeTone:#342744}
+.templateCard.look.track-day{--light:#d7ad93;--wash:#804638;--edgeTone:#3d232c}
+.templateCard.look.ocean-drive{--light:#93bada;--wash:#385975;--edgeTone:#212c43}
+.templateCard.look.after-hours{--light:#c5a1b5;--wash:#633e53;--edgeTone:#35212e}
+.templateCard.look:before,.templateCard.look:after{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit}
+.templateCard.look:before{background:linear-gradient(122deg,#fff1,transparent 35%,#fff0 55%,#fff1 55%,#fff0 77%);z-index:-1}
+.templateCard.look:after{background:linear-gradient(0deg,#080911f2 0%,#08091390 20%,transparent 50%);box-shadow:inset 0 0 0 1px #ffffff22;transition:box-shadow .16s}
+.templateCard.look:is(:hover,:focus-visible):after{box-shadow:inset 0 0 0 2px var(--peach)}
+.templateCard.look .lookStrip,.templateCard.look .lookStrip.rendered{
+ position:absolute;display:block;inset:1% auto auto 22%;width:61%;height:100%;
+ padding:0;overflow:visible;background:none;pointer-events:none;z-index:-1;
+}
+.templateCard.look .lookStrip:before{display:none}
+.templateCard.look .lookStrip.modelJason{left:36%;height:103%}
+.templateCard.look .lookStrip.modelLucia{left:1%;top:9%;height:99%}
+.templateCard.look .lookStrip canvas{position:absolute;bottom:0;left:50%;height:100%;width:auto;transform:translateX(-50%);filter:drop-shadow(3px 4px 8px #100f1f42);animation:none}
+.sampleLook{display:flex;position:absolute;inset:0 -12%;transform:skewX(-13deg);z-index:-1;pointer-events:none}
+.sampleLook i{flex:1;display:grid;place-items:center;align-content:center;padding-bottom:14%;background:
+ linear-gradient(110deg,#fff1,transparent 30%,#0002 70%,#0006),
+ linear-gradient(160deg,transparent 35%,#14141973 77%,#101115da),
+ color-mix(in srgb,var(--cloth,var(--wash)) 66%,var(--wash))}
+.sampleLook i+i{border-left:1px solid #ffffff30;box-shadow:-8px 0 16px #100f181c}
+.sampleLook i svg{width:clamp(28px,3vw,49px);height:auto;color:#fff;stroke-width:1.35;transform:skewX(13deg);filter:drop-shadow(0 1px 5px #0006)}
+.sampleLook i:first-child svg{translate:61%}
+.sampleLook i:last-child svg{translate:-76%}
+.templateCard.look:has(.rendered) .sampleLook{display:none}
+.templateCard.look .templateTitle{position:absolute;bottom:0;left:0;width:calc(100% - 36px);padding:16px 0 16px 18px;z-index:1}
+.templateCard.look .templateTitle b{font:740 clamp(17px,1.52vw,28px)/1.2 var(--ui);letter-spacing:-.03em;color:#fff;text-shadow:0 2px 6px #0006}
+.templateCard.look .templateTitle small{display:none}
+.templateCard.look>svg{position:absolute;z-index:1;right:17px;bottom:18px;color:#fffd;height:18px;width:18px}
+.templateCard.look:hover>svg{color:var(--peach)}
+.personal .lookStrip.avatar.rendered{display:block;padding:0}
+.personal .lookStrip.avatar canvas{left:0;transform:none;object-position:top}
+.cutout canvas{position:absolute;inset:4% 5%;width:90%;height:92%;object-fit:contain;filter:drop-shadow(0 6px 6px #0005)}
+.cutout.black canvas{filter:grayscale(1) contrast(1.35) brightness(.35) drop-shadow(0 6px 6px #0007)}
+.fromGame.rendered svg{display:none}
+/* The bundled Tempesta artwork is also a local fallback for this exact
+   model. A generated preview takes precedence as soon as it arrives. */
+.fromGame[data-model=car][data-key=tempesta]:not(.rendered)>svg{display:none}
+.fromGame[data-model=car][data-key=tempesta]:not(.rendered)::before{
+ content:"";position:absolute;inset:5%;background:url(tempesta.png) center/contain no-repeat;
+ filter:drop-shadow(0 6px 6px #0005)
+}
+.fromGame.black[data-model=car][data-key=tempesta]:not(.rendered)::before{
+ filter:grayscale(1) contrast(1.35) brightness(.35) drop-shadow(0 6px 6px #0006)
+}
+
+/* Product browser, with an always visible route back to the clothing slots. */
+.atelier #deskLayout.choosing #manifest{flex:none;padding:14px 15px 2px;overflow:visible}
+.pickerTop{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pickerTop .kitBar,.pickerTop .pickHead,.pickerTop .duo{margin:0}
+.pickerTop .kitBar>.between,.pickerTop .kitBar>.optionWheel{display:none}
+.pickerTop .duo button{height:28px;padding:0 clamp(9px,1.4vw,25px)}
+.pickerTop .pickHead{gap:4px}
+.pickerTop .pickHead>.ghost{text-overflow:ellipsis;overflow:hidden;padding-right:2px}
+.pickerTop .pickHead>.icon svg{width:15px}
+#deskLayout.choosing #catalog{padding:0 7px 4px 13px}
+#deskLayout.choosing #catalogHead .controls{margin:10px 8px 10px 1px;gap:9px}
+#deskLayout.choosing #catalogHead .field{min-width:0;height:36px}
+#deskLayout.choosing #catalogHead #itemSearch{font-size:13px;min-width:0}
+#deskLayout.choosing #catalogHead .choice{height:36px;max-width:49%;min-width:0}
+#catalogHead #garmentType{width:100%}
+#catalogHead .choice strong{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:12px}
+#resultsCount{font-variant-numeric:tabular-nums;color:#afacb9}
+.typeRail{display:flex;position:relative;gap:7px;overflow-x:auto;margin:0 8px 5px 0;padding:1px 0 6px;scrollbar-width:thin;scrollbar-color:#ffffff20 transparent}
+.typeRail button{height:28px;border-radius:20px;padding:0 13px;background:#ffffff09;color:#c4c0ce;border:1px solid #ffffff0b;font:570 12px var(--ui)}
+.typeRail button[aria-pressed=true]{color:#ffc474;background:#ffb84e18;border-color:#ffc97555}
+.typeRail button:hover{border-color:#ffcb8f77;color:#fff}
+#deskLayout.choosing #inventory{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;padding:1px 8px 8px 1px}
+#deskLayout.choosing .pick.clothingCard{
+ display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;overflow:hidden;gap:0;isolation:isolate;
+ min-width:0;position:relative;border-radius:12px;padding:0;background:#ffffff04;border:1px solid #ffffff10;
+}
+#deskLayout.choosing .clothingCard:hover{border-color:#ffffff54;background:#ffffff0b}
+#deskLayout.choosing .clothingCard[aria-pressed=true]{border-color:#ffbf66;background:#ffbf6514}
+#deskLayout.choosing .clothingCard .garment{
+ position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;aspect-ratio:1.28;
+ background:radial-gradient(ellipse at 50% 25%,#55545d,#35353f 65%,#302f38);
+}
+.clothingCard .garment canvas{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;filter:drop-shadow(0 4px 4px #0004)}
+#deskLayout.choosing .clothingCard .garment .fabric{background:none;color:#b9b6c177}
+#deskLayout.choosing .clothingCard .garment.rendered .fabric{display:none}
+#deskLayout.choosing .clothingCard .pLabel{padding:9px 10px 10px;overflow:hidden}
+#deskLayout.choosing .clothingCard .pLabel b{font:620 12px/1.26 var(--ui);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;letter-spacing:-.012em}
+#deskLayout.choosing .clothingCard .detail{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font:450 12px/1.24 'Segoe UI';color:#b6b5c3;margin-top:3px}
+#deskLayout.choosing .clothingCard .detail em{display:inline-block;width:9px;height:9px;margin-right:5px;border:1px solid #ffffff36;border-radius:50%}
+#deskLayout.choosing .clothingCard i{position:absolute;top:7px;right:7px;height:20px;width:20px}
+@media(min-width:1500px){#deskLayout.choosing #inventory{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1110px){
+ .templateShelf:has(.look){gap:10px}
+ .templateCard.look .templateTitle{padding-left:12px}
+ .templateCard.look>svg{right:12px}
+ .templateShelf .templateCard.look{height:18vw}
+ #deskLayout.choosing .clothingCard .pLabel{padding:8px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .templateCard.look .lookStrip canvas,.clothingCard .garment canvas,.fromGame canvas{animation:swatchFade .19s ease-out both}
+ @keyframes swatchFade{from{opacity:0}}
+}

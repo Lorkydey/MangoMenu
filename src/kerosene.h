@@ -133,6 +133,7 @@ extern const int kWeaponSetCount;
 // a lock. UI fiber (criminal::tick from the main loop).
 namespace criminal {
 bool supported();
+void reset();
 std::string current(int who);   // 0 Jason, 1 Lucia: "Professional (0)", "" when unsupported
 void tick(double now);
 int buildMenu();
@@ -320,6 +321,8 @@ Setup decode(const std::string& text);
 // first option looks for the records on the worker fiber (a few seconds); the ones found are kept while they hold a
 // heat, so the icon switches after it act at once. Game build 1.0.2.1 only. UI fiber.
 namespace heat {
+void loseCops(Ped p);
+void cancelPursuit();
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
 void clearIdentification();  // the clothing, appearance and vehicle icons off
 std::string levelText();     // the highest heat level in the records found ("-" none, "..." while looking)
@@ -468,7 +471,8 @@ namespace npc       { int buildMenu(); void tick(double now); void drawHud(); vo
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
-namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
+namespace mango_nav { bool modern(); int legacyHome(); int playerLinks(); const std::string* alias(int source,const std::string& key); }
+namespace world     { int& menuPauseMode(); void addMenuPause(ui::Menu&); void menuAction(); int buildWorld(int timeM); int buildTime(); int buildMission(); bool tick(double now, bool managerOpen = false); void reset(); void labArea(float r, uint32_t flags); }
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);
@@ -652,6 +656,7 @@ bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain wri
 }  // developer command file (lab.cpp)
 // Clothing, hair and cosmetics of the story characters, through their inventory (wardrobe.cpp).
 namespace wardrobe {
+void chooseSelf();
 int buildMangoOutfits();
 bool fittingCamera();
 int lockerMenuId();
@@ -789,6 +794,8 @@ int count(const Ped& p, std::string* why = nullptr);                // how many;
 Result wear(const Ped& p, int index, std::string* why = nullptr);  // worker fiber: waits (up to ~8 s) until it's on
 // Wear Their Look (0.11.0): look `index` of another model's (donor) put on p, who stays the same ped (Jason or Lucia).
 Result wearFrom(const Ped& p, uint64_t donor, int index, std::string* why = nullptr);  // worker fiber
+// Only for the disposable fitting double. Abort as soon as the user browses away.
+Result previewFrom(const Ped& p, uint64_t donor, int index, const std::function<bool()>& current, std::string* why);
 int countOf(const Ped& p, uint64_t donor, std::string* why = nullptr);                // the donor's looks; -1 unreadable
 // The looks of p's model whose files are in now (worn by a ped near you, or put on lately): the ones worth trying first.
 bool loaded(const Ped& p, std::vector<int>* indices, std::string* why = nullptr);

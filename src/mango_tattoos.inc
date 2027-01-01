@@ -1,6 +1,8 @@
 // Included in wardrobe::closet. The catalog groups every tattoo into one
 // clothing slot. setPiece/unequipReplaced would remove *all* the other ink,
 // and a wardrobe's worn bit alone does not say what is on the character.
+int inkCamera=0;
+bool inkSportswear=false;
 bool accessibleInk(const CatItem& c){
     return c.cat==tattooCat && wearable(c) && genderFits(c,g_male==1,g_storyKey) &&
            (local(c) || owned(c.id) || (!g_ownedOnly && !challenge(c)));
@@ -69,6 +71,11 @@ void tattooList(ui::Menu& m,bool rewardsOnly){
     m.title=rewardsOnly?"Reward Tattoos":"Tattoos";
     m.action("Search","Find a tattoo.",[pageId]{search(pageId);});
     if(!m.filter.empty())m.action("Clear Search","Show all.",[pageId]{ui::get(pageId).filter.clear();ui::refresh();});
+    if(ui::settings.previews){
+        m.list("Preview Camera",&inkCamera,{"Full Body","Chest","Back view","Arms","Legs","Head"},
+               "Use left and right on a tattoo to rotate.").noSave();
+        m.toggle("Preview in sportswear",&inkSportswear,"Show more skin on the preview only.").noSave();
+    }
     const auto filter=util::lower(m.filter);
     std::set<uint32_t> live;
     readInk(target.ped,live);
@@ -87,6 +94,7 @@ void tattooList(ui::Menu& m,bool rewardsOnly){
         }).val([on,stored=bool(owned(id)),rewardsOnly]{
             return on?"Wearing":stored?"Owned":rewardsOnly?"Wear":"Mango";
         });
+        if(on)m.items.back().browse=[](int step){fitting::orbit(step);};
         if(!on){
             fitting::bind(m,id,true);
             // Reject stale rows before consuming the preview confirmation.

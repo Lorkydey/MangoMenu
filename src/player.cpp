@@ -8,6 +8,7 @@
 // (github.com/lemonteaau, pull request #16).
 #include "kerosene.h"
 #include "mango_wallet.h"
+#include "mango_actor.h"
 
 namespace player {
 namespace {
@@ -241,7 +242,7 @@ void runBoost(const Ped& p, float mult, float dt) {
     if (p != b.ped) { b = Boost{}; b.ped = p; }
     dt = std::max(0.f, std::min(0.1f, dt));
     b.sincePush += dt;
-    PED::SET_PED_MOVE_RATE_OVERRIDE(p, std::min(mult, 1.15f));
+    if(mult>1.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(p, std::min(mult, 1.15f));
     const Vector3 v = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, p, FALSE);  // GET_ENTITY_SPEED_VECTOR, world space (the SDK types its first argument wrong)
     const float hs = std::sqrt(v.x * v.x + v.y * v.y);
     const bool air = ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_FALLING(p) || PED::IS_PED_JUMPING(p);
@@ -813,6 +814,7 @@ void applyOffs(const State& b) {
 }
 
 void reset() {
+    mango_actor::reset();
     State before = S;
     S = State{};
     applyOffs(before);
@@ -995,17 +997,18 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                 changed(&State::neverWanted))
         .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
         .rememberUnder("player")  // on the Player page before 0.11.0: its remembered value comes back here
-        .action("Clear Wanted Level", "Clears your current wanted level (and puts the usual 5-star cap back after 6 stars). During "
-                "a chase the police may still have the crime and come back at a lower level: Never Wanted ends it for good.", [] {
+        .action("Clear Wanted Level", "Clear wanted stars and end the police search.", [] {
+            const auto ped=game::me();
+            if (!ped.valid()) return util::notify("Try again in free roam");
             sixCapOff();
-            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
             if (g_lockWanted) g_lockedWanted = 0;
-            util::notify("Wanted level cleared");
+            heat::loseCops(ped);
         })
         .integer("Stars", &S.wanted, 0, 6, 1, "%d", "Pick a level, then Set Wanted Level. 6 is the sixth star, above the game's "
                  "usual cap of 5, the way the game allows it at its highest level.")
         .action("Set Wanted Level", "Clears, then raises your wanted level to the stars above.", [] {
             if (S.neverWanted) return util::notify("Never Wanted is on: turn it off first");
+            heat::cancelPursuit();
             setWanted(S.wanted);
             if (g_lockWanted) g_lockedWanted = S.wanted;
             util::notify(S.wanted == 1 ? "Wanted level %d star" : "Wanted level %d stars", S.wanted);  // the game applies it a moment later
@@ -1094,6 +1097,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
 #include "mango_care.inc"
 
 void tick(double now) {
+    mango_actor::tick();
     Ped p = game::me();
     if (!p.valid()) return;
     wantedLockTick(p, now);
@@ -1102,7 +1106,11 @@ void tick(double now) {
     const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
     g_lastTick = now;
     const float speed = std::max(S.runSpeed, fun::runSpeed());
-    if (speed > 1.001f) runBoost(p, speed, dt);
+    // Super Speed drops out immediately on sprint release or takeoff.
+    // Keep the existing airborne clamp for the last push, never add a new
+    // impulse at 1x, and reset the integrator before the next sprint.
+    if (speed > 1.001f || (p==g_boost.ped && g_boost.sincePush<.6f)) runBoost(p, speed, dt);
+    else boostIdle(g_boost);
     S.jumpHeight = std::max(2.0f, std::min(50.0f, S.jumpHeight));
     const float height = std::max(S.superJump ? S.jumpHeight : 0.f, fun::jumpHeight());
     if (height > 0) superJump(p, height, dt);

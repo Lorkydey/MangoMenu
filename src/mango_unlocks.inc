@@ -410,7 +410,7 @@ void lockerMenu(ui::Menu& m){
         m.action("Refresh","Check storage.",refresh);
         return;
     }
-    m.title+=s.owner.male?" / Jason":" / Lucia";
+    m.title=i18n::tr(m.title)+" / "+i18n::tr(s.owner.male?"Jason":"Lucia");
     auto count=s.gunRequests(weaponsOnly);
     if(count){
         m.action("Store All Weapons","Add missing weapons to this locker. Back up your save first.",[snapshot]{
@@ -432,7 +432,7 @@ void review(ui::Menu& m){
     readFlags();
     m.title="Unlock All";
     if(order.running){
-        m.title+=order.owner.male?" / Jason":" / Lucia";
+        m.title=i18n::tr(m.title)+" / "+i18n::tr(order.owner.male?"Jason":"Lucia");
         progressRows(m);
         return;
     }
@@ -443,7 +443,7 @@ void review(ui::Menu& m){
         m.action("Refresh","Read your active wardrobe again.",refresh);return;
     }
     int male=s.owner.male;
-    m.title+=male?" / Jason":" / Lucia";
+    m.title=i18n::tr(m.title)+" / "+i18n::tr(male?"Jason":"Lucia");
     const int delivery=destinationMode(scope);
     const size_t count=delivery?size_t(s.missing):s.candidates.size()+s.gunRequests(scope);
     if(count || s.missing)
@@ -499,7 +499,7 @@ void setup(){
             groups[i]=g_catMenu;
             continue;
         }
-        groups[i]=ui::create(names[i],("wardrobe_unlocked_"+std::to_string(i)).c_str());
+        groups[i]=ui::create(i==Beauty?"Hair Studio":names[i],("wardrobe_unlocked_"+std::to_string(i)).c_str());
         ui::get(groups[i]).remember=false;
         ui::get(groups[i]).rebuild=[i](ui::Menu& m){
             if(!reload() || persPed()!=game::me()){m.info("Unavailable","Open your current wardrobe.");return;}

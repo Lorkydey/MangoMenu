@@ -329,13 +329,13 @@ void controls(Ped p, Vector3 at, double now) {
     drawText(green?"ATLAS":"EMBER",x+.008f,.916f,.014f,tint,0);
     const auto status=power.charge>=100.f ? std::string("READY") : util::fmt("%d%%",int(power.charge));
     drawText(status.c_str(),x+w-.008f,.916f,.014f,tint,2);
-    if (shortcuts) {
+    if (shortcuts && ui::gameplayHintsEnabled()) {
         const auto& hand=power.hand;
-        const auto text=hand.lower?std::string("Lowering car"):
+        const auto text=hand.lower?i18n::tr("Lowering car"):
             hand.wind>0?util::fmt("Throw %d%%   Release H",int(100*atlas::sat(float((hand.push?hand.push:now)-hand.wind-.19)/.96f))):
-            hand.car.valid()?std::string("H Throw   Hold H Charge   Shift+H Drop"):
+            hand.car.valid()?i18n::tr("H Throw   Hold H Charge   Shift+H Drop"):
             util::fmt("H Lift   J Clap   K %s   L %s",
-            player::canDive(p)?"Dive":"Rush",green?"Rift":"Flare");
+            i18n::tr(player::canDive(p)?"Dive":"Rush").c_str(),i18n::tr(green?"Rift":"Flare").c_str());
         drawText(text.c_str(),.5f,.916f,.014f,0xFAF8F5FF,1);
     }
 }

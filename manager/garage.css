@@ -1,0 +1,86 @@
+.garagePanel{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;color:#f5f3f6}
+.garageHeading{display:grid;grid-template-columns:66px minmax(0,1fr) 28px 28px;align-items:center;gap:4px;padding-bottom:12px}
+.garageHeading .cutout{height:44px;width:62px;background:radial-gradient(ellipse at 50% 70%,#50505870,transparent 71%)}
+.garageHeading strong,.garageHeading small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.garageHeading strong{font-size:15px;line-height:1.35;letter-spacing:-.02em}
+.garageHeading small{color:#aaa9b5;font-size:12px;margin-top:3px}
+.garageHeading .icon{width:28px;height:28px;color:#acaab8;border-radius:8px}
+.garageHeading .icon:hover{background:#ffffff10;color:#ffd084}
+.garageHeading .icon svg{width:16px;height:16px}
+.garageTabs,.garageOptions,.garageAngles{display:flex;align-items:stretch;gap:5px}
+.garageTabs{border-bottom:1px solid #ffffff17}
+.garageGroup{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0}
+.garageGroup+.garageGroup{border-top:1px solid #ffffff13}
+.garageGroup label,.garageGroup b,.garageGlass button:first-child{color:#e6e5ec;font-size:13px;font-weight:600}
+.garageGroup .garageNote{font-size:11.5px;line-height:1.4;color:#b8b6c4}
+.garageOptions,.garageDust{flex-wrap:wrap}
+.garageTabs button,.garageOptions button,.garageAngles button{flex:1 0 auto;min-width:0;max-width:100%;padding:7px 9px;border-radius:8px;font-size:12px;line-height:1.35;font-weight:550;white-space:normal;color:#c0bfca;transition:background .16s ease,color .16s ease,border-color .16s ease}
+.garageOptions button{border:1px solid #ffffff12;background:#25252e}
+.garageTabs button{border-bottom:2px solid transparent;border-radius:0;font-size:13px;font-weight:650;padding:7px}
+.garageOptions button:hover,.garageAngles button:hover{background:#ffffff16;color:white}
+.garageTabs button:hover{color:white}
+.garageOptions button[aria-pressed=true]{color:#ffcb83;background:#ffb34212;border-color:#ffb34288}
+.garageTabs button[aria-pressed=true]{color:#ffbe61;border-bottom-color:#ffb646}
+.garagePaint button{display:flex;align-items:center;justify-content:center;gap:7px;padding:8px;font-size:13px}
+.garageChip{display:grid;place-items:center;flex:none;width:20px;height:20px;border:1px solid #ffffff30;border-radius:50%;box-shadow:0 1px 5px #0005}
+.garageChip.stock{background:linear-gradient(148deg,#e1e3e5,#979ca5 49%,#565c67 51%,#818690)}
+.garageChip.ebony{background:linear-gradient(148deg,#42434c,#19191e 49%,#030304 51%,#141416)}
+.garageChip svg{width:14px;height:14px;color:#fff;stroke-width:3;filter:drop-shadow(0 1px 1px #0009)}
+.garageGlass{display:flex;align-items:center;justify-content:space-between}
+.garageGlass button:first-child{display:flex;align-items:center;gap:7px;padding:3px 0}
+.garageGlass button:first-child:hover{color:#ffcb83}
+.garageGlass svg{width:15px;height:15px}
+.garageDust button{padding-inline:7px}
+.garageAngles{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:2;max-width:96%;padding:3px;gap:1px;background:#121219ba;border:1px solid #ffffff1a;border-radius:11px;width:max-content}
+.garageAngles button{padding:5px 12px;color:#ebeaf0}
+.garageAngles button:focus-visible{color:#ffcb83}
+#stage:not(.vehicleMode) .garageAngles,#stage:not([data-state=ready]) .garageAngles{display:none}
+@media (max-width:1080px){.garageAngles button{padding:4px 8px;font-size:11px}}
+@media (prefers-reduced-motion:reduce){.garagePanel button,.garageAngles button{transition:none}}
+.garagePanel .garageTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding-bottom:12px}
+.garagePanel .garageTabs button{display:flex;align-items:center;gap:4px;padding:8px 3px;border:1px solid #ffffff0f;border-radius:8px;line-height:1.16;font-size:12px;background:#272730;overflow-wrap:anywhere;min-height:34px}
+.garagePanel .garageTabs button[aria-pressed=true]{color:#ffcb83;background:#ffb34212;border-color:#ffb34288}
+.garagePanel .garageTabs button:hover{border-color:#ffffff30}
+.garageTabs svg{width:15px;height:15px;flex-shrink:0}
+.garageTabs button:nth-child(4):nth-last-child(2){grid-column:span 2}
+.garageLayers button{flex:1;min-width:0;padding:6px 4px;line-height:1.2}
+.garagePalette{display:grid;grid-template-columns:repeat(8,1fr);gap:7px;padding:3px 1px}
+.garagePalette button{position:relative;max-height:34px;aspect-ratio:1.15;background:linear-gradient(155deg,#ffffff36,#ffffff06 49%,#0002 50%,transparent 90%),var(--chip);border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff18;transition:box-shadow .16s ease}
+.garagePalette button:hover{box-shadow:inset 0 0 0 2px #ffffff65}
+.garagePalette button[aria-pressed=true]{outline:2px solid #ffbd62;outline-offset:2px}
+.garagePalette button:focus-visible{outline:2px solid white;outline-offset:2px}
+.garagePalette button svg{width:17px;color:#fff;filter:drop-shadow(0 1px 2px #000);stroke-width:3}
+.garageTools,.garagePicker{display:flex;align-items:center;gap:8px}
+.garageTools .garagePicker{flex:1;cursor:pointer;padding:6px 9px;border-radius:8px;background:#ffffff09;font-size:12px;font-weight:550}
+.garagePicker:hover{background:#ffffff16}
+.garagePicker input{border:0;width:25px;height:22px;border-radius:6px;overflow:hidden;padding:0;cursor:pointer}
+.garagePicker input::-webkit-color-swatch-wrapper{padding:0}
+.garagePicker input::-webkit-color-swatch{border:none}
+.garageTools .garagePicker{min-width:0;white-space:normal;line-height:1.16;min-height:36px}
+.garagePicker input{flex:none}
+.garageCode{display:flex;align-items:center;gap:4px;padding:3px 4px 3px 9px;border-radius:8px;background:#141419;border:1px solid var(--outline)}
+.garageCode:focus-within{border-color:var(--gold-rim);box-shadow:0 0 0 2px var(--gold-dim)}
+.garageCode:has([aria-invalid=true]){border-color:#ff9090aa}
+#garageHex{width:7.5ch;min-width:0;padding:0;outline:none;text-transform:uppercase;user-select:text;font:600 13px/1.2 Consolas,monospace;color:#e3e3ec}
+.garageTools .garageCode .icon{color:var(--peach);background:var(--gold-dim);width:23px}
+.garageTools .garageCode .icon:disabled{background:transparent;color:var(--muted)}
+.garageTools .garageCode .icon:enabled:hover{background:var(--peach);color:#141419}
+.garageTools .icon{width:27px;height:25px}
+.garageTools .icon svg{width:16px}
+.garagePanel>.garageNote{display:block;color:#a8a6b5;padding:12px 0;line-height:1.45;font-size:12px}
+.garageMod{border-top:1px solid #ffffff12}
+.garageModHead{display:flex;align-items:center;gap:4px}
+.garageModHead button:first-child{display:grid;justify-items:start;justify-content:stretch;grid-template-columns:minmax(0,1fr);flex:1;min-width:0;gap:3px;text-align:left;padding:9px 3px}
+.garageModHead b{font-size:13px;font-weight:650}
+.garageModHead small{font-size:12px;color:#aba9b8;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.garageModHead button:first-child:hover b,.garageModHead button[aria-expanded=true] b{color:#ffce85}
+.garageModHead button[aria-expanded=true] small{color:#f7d6a5}
+.garageModHead .icon{width:30px;height:30px;background:#ffffff09;border-radius:8px}
+.garageModHead .icon:hover{background:#ffffff16;color:#ffce85}
+.garageModHead .icon svg{width:16px}
+.garageList:not([hidden]){display:grid;gap:2px;background:#11111785;border:1px solid #ffffff0c;padding:4px;border-radius:9px;overflow:auto;max-height:204px;margin-bottom:8px}
+.garageList button{padding:7px 10px;text-align:left;justify-content:flex-start;border-radius:6px;font-size:12px;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.garageList button:hover{background:#ffffff10}
+.garageList button[aria-pressed=true]{color:#ffcb83;background:#ffb34212}
+.garageList button[aria-pressed=true]:after{content:"✓";margin-left:auto}
+@media(max-width:1210px){.garageTabs button svg{display:none}.garageTools .garagePicker{font-size:11.5px}}

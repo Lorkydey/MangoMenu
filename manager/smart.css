@@ -1,0 +1,51 @@
+.smartLaunch,.smartEditor{--gold:#ffbf62;--stroke:#ffffff17}
+.smartLaunch{
+ width:100%;margin:1px 0 11px;padding:10px 12px;border-radius:10px;display:flex;justify-content:flex-start;
+ color:#ffd391;font-size:13px;border:1px solid #ffc16f36;background:linear-gradient(100deg,#e8953520,#ffa85a09)
+}
+.smartLaunch:hover{background:#ffbc5f20;border-color:#ffc16f60}
+.smartLaunch svg{width:16px;height:16px}
+.smartLaunch svg:last-child{margin-left:auto;width:14px}
+.smartEditor{padding:0 1px 6px}
+.smartEditor button{font-size:13px}
+.smartHeading,.smartCap{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.smartHeading{padding-bottom:8px;border-bottom:1px solid var(--stroke)}
+.smartHeading .ghost{padding:0;gap:6px;height:28px;font-size:15px;overflow-wrap:anywhere;white-space:normal}
+.smartHeading>span{font-size:12px;color:var(--muted)}
+.smartCap{font-size:12px;font-weight:600;margin:13px 0 7px;line-height:1.35;color:#e5e3eb}
+.smartCap span,.smartCap svg{color:var(--muted);max-width:65%;overflow-wrap:anywhere}
+.smartCap svg{width:14px;height:14px}
+.smartStyles,.smartColors,.smartItems,.smartControls{display:grid;min-width:0;gap:6px}
+.smartStyles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.smartColors{grid-template-columns:repeat(5,minmax(0,1fr))}
+.smartStyles button,.smartColors button,.smartItems button{
+ color:#c8c6d0;min-width:0;background:#ffffff06;border:1px solid var(--stroke);border-radius:9px;
+ white-space:normal;text-align:center;justify-content:center;overflow-wrap:anywhere;line-height:1.16;padding:7px 3px;min-height:33px
+}
+.smartStyles button:hover,.smartColors button:hover,.smartItems button:hover{background-color:#ffffff0f;color:white}
+.smartEditor button[aria-pressed=true]{color:var(--gold);background:#ffb85515;border-color:#ffbd5a87}
+.smartColors button{font-size:12px}
+.smartDots{display:flex;padding-left:4px;align-items:center}
+.smartDots i{width:13px;aspect-ratio:1;border:1px solid #ffffff38;box-shadow:0 0 0 1px #201e24;margin-left:-4px;border-radius:50%}
+.smartControls{display:flex;align-items:stretch;gap:8px;margin:14px 0}
+.smartControls button{flex:1;min-width:0;min-height:37px;height:auto;padding:8px;line-height:1.15;white-space:normal;text-align:center;overflow-wrap:anywhere}
+.smartControls .primary{background:linear-gradient(112deg,#ffce62,#ffa145)}
+.smartControls .primary:hover{filter:brightness(1.09)}
+.smartItems{grid-template-columns:repeat(2,minmax(0,1fr))}
+.smartEditor .smartItems button{display:flex;text-align:left;gap:8px;justify-content:flex-start;padding:7px 9px;white-space:nowrap;overflow:hidden}
+.smartEditor .smartItems .fabric{display:grid;width:28px;height:29px;border-radius:7px}
+.smartItems svg{width:15px;height:15px}
+.smartItems button>svg{margin-left:auto;width:13px;color:var(--muted)}
+.smartItems button[aria-pressed=true]>svg{color:var(--gold)}
+.smartItems button>span:nth-child(2){min-width:0;display:grid;gap:3px}
+.smartItems small,.smartItems b{display:block;min-width:0;text-overflow:ellipsis;overflow:hidden}
+.smartItems small{font-size:11px;color:var(--muted);font-weight:500}
+.smartItems b{font-size:12px;font-weight:600}
+@media (max-width:1080px){
+ .smartItems{gap:4px}.smartEditor .smartItems button{padding:6px;gap:5px}
+ .smartControls button,.smartStyles button{font-size:12px}
+}
+@media (prefers-reduced-motion:no-preference){
+ .smartLaunch,.smartEditor{animation:workIn .18s ease-out backwards}
+ .smartEditor button,.smartLaunch{transition:background-color .15s,color .15s,border-color .15s}
+}

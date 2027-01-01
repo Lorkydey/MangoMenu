@@ -247,6 +247,8 @@ struct Item {
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
     std::function<void()> onRight;       // optional second action, on one press of Right (woxa99, #20): Saved NPCs
+    std::function<void()> onDelete;      // optional action, confirmed by a second, separate DEL press on this row
+    double deleteUntil = 0;
     std::string rightHint;               // what it does, for the footer ("Save Here")
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
     std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
@@ -297,6 +299,7 @@ struct Menu {
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
 void push(int id);
+void pushAt(int id,int index);
 void pop();
 void open();
 void close();
@@ -361,6 +364,13 @@ void text(const std::string& s, float x, float cy, float size, uint32_t rgba, in
 uint32_t accent();
 uint32_t accent2();
 
+// Stable settings.ini values. This only filters Mango's own non-interactive messages.
+enum MessageMode : int { MessagesAll = 0, NotificationsOnly = 1, HintsOnly = 2, MessagesOff = 3 };
+inline int messageMode(int raw) {
+    return raw >= MessagesAll && raw <= MessagesOff ? raw : MessagesAll;
+}
+inline bool allowsNotifications(int mode) { return mode == MessagesAll || mode == NotificationsOnly; }
+
 struct Settings {
     float x = 0.027f, y = 0.055f, width = 0.258f;
     int zoom = 100;
@@ -373,6 +383,7 @@ struct Settings {
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool fullHelp = false;
     bool showHints = true;      // footer key hints
+    int messages = MessagesAll; // pop-ups and controls shown during gameplay
     bool favoritesWheel = false; // quick wheel with the menu closed: Alt+X, a key or a pad pair (issue #32: opt-in)
     bool spoonerKey = false;     // Ctrl+G starts Spooner Mode with the menu closed (opt-in; it always leaves it)
     bool pricedown = false;      // page titles in Pricedown (Kerosene\pricedown letter images)
@@ -380,9 +391,15 @@ struct Settings {
     bool newTags = false;        // NEW tags on what's new in this version (0.11.0)
     int versionState = 0;       // the update check's answer (updates.cpp, not saved): 0 unknown, 1 up to date, 2 outdated
     int keys[16] = {};             // hotkeys by ui::Hotkey; 0: automatic (see hotkey()). Room to spare: Hotkey::Count is checked against it
-    int pads[16] = {};             // their pad combos (two buttons, padCombo()); 0: none (the menu's: automatic)
+    int pads[16] = {};             // two-button combos, 0 for default (menu only: RB + Left), -1 for a disabled menu shortcut
 };
 extern Settings settings;
+inline bool notificationsEnabled() {
+    return !settings.cleanMode && allowsNotifications(settings.messages);
+}
+inline bool gameplayHintsEnabled() {
+    return !settings.cleanMode && (settings.messages == MessagesAll || settings.messages == HintsOnly);
+}
 
 // Hotkeys, set in Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key, first_person_key: a key
 // name such as F6, or auto). Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,

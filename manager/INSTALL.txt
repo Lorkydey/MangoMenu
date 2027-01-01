@@ -1,0 +1,61 @@
+﻿MANGO MENU + MANGO MANAGER   /   Windows x64
+English below
+
+INSTALLATION
+
+Déjà des mods ou un ViceHook installé ? Copie uniquement le dossier
+"Mango Manager" à côté de "mods" et ouvre MangoManager.exe avant le jeu.
+Dans Réglages > Installation, sélectionne le bon dossier puis relance la
+détection. La réparation ajoute les fichiers absents après confirmation.
+Si les versions diffèrent, garde une sauvegarde et vérifie le profil avant
+tout remplacement. Sans ViceHook, F11 ne peut pas afficher d'avertissement.
+
+1. Ferme le jeu et Mango Manager. Repère le dossier "mods" actif dans ton
+   lanceur. Sauvegarde tes anciens fichiers Mango et ViceHook à part.
+2. Ouvre le ZIP. Glisse ensemble "mods" et "Mango Manager" dans le dossier
+   qui CONTIENT "mods". Fusionne les dossiers. Ne supprime pas l'ancien
+   dossier "mods" et ne crée pas de dossier "mods\mods".
+3. Tu dois retrouver ces fichiers côte à côte dans le même profil :
+
+   Mango Manager\MangoManager.exe
+   mods\MangoMenu.asi
+   mods\ViceHook.dll
+   mods\MangoMenu\settings.default.ini
+
+Windows : double-clique sur Mango Manager\MangoManager.exe.
+En jeu : démarre le jeu normalement, puis F11 > Mango Manager (F4 sur SHADDER).
+Pour l'interface en jeu, utilise le mode fenêtré ou plein écran sans bordure.
+
+Histoire hors ligne uniquement. Requiert GTA VI Xbox 1.0.2.1, un environnement
+compatible ASI/ViceHook avec les mods activés, .NET Framework 4.8 et Microsoft
+Edge WebView2 Runtime. Si un autre mod impose sa propre version de ViceHook,
+utilise un profil séparé. Le ZIP ne fournit ni jeu ni lanceur.
+
+---
+
+INSTALLATION
+
+Already using mods or ViceHook? Copy only the "Mango Manager" folder next
+to "mods" first. Open MangoManager.exe before the game. In Settings >
+Installation, select the active folder and scan again. Repair adds missing
+files after confirmation. If versions differ, back up your files and check
+the profile before replacing anything. Without ViceHook, F11 cannot warn you.
+
+1. Close the game and Mango Manager. Find the active "mods" folder in your
+   launcher. Back up your existing Mango and ViceHook files separately.
+2. Open the ZIP. Drag BOTH "mods" and "Mango Manager" into the folder that
+   CONTAINS "mods". Merge the folders. Keep your existing "mods" folder.
+   Make sure you don't end up with "mods\mods".
+3. Check the four paths shown above. Keep the entire Mango Manager folder.
+
+Windows: double-click Mango Manager\MangoManager.exe.
+In game: launch as usual, then F11 > Mango Manager (F4 on SHADDER).
+Use windowed or borderless mode for the in-game overlay.
+
+Offline story mode only. Requires your own GTA VI Xbox 1.0.2.1, a compatible
+ASI/ViceHook runtime with mods enabled, .NET Framework 4.8 and Microsoft Edge
+WebView2 Runtime. If another mod needs a different ViceHook build, use a
+separate profile. Game and launcher are not included.
+
+Licenses and third-party credits are in Mango.NOTICES.zip and the license
+files next to MangoManager.exe.

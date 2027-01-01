@@ -22,8 +22,24 @@ cl %CXX% /Foout\test\ /Feout\test\release-feed-test.exe tests\release_feed.cpp o
 out\test\release-feed-test.exe || exit /b 1
 cl %CXX% /Foout\test\ /Feout\test\cj-scene-test.exe tests\cj_scene.cpp || exit /b 1
 out\test\cj-scene-test.exe resources || exit /b 1
+for %%i in (body input render) do (
+    cl %CXX% /Foout\test\ /Feout\test\phys-%%i.exe tests\phys_%%i.cpp || exit /b 1
+    out\test\phys-%%i.exe || exit /b 1
+)
+cl %CXX% /Foout\test\ /Feout\test\tool-props-test.exe tests\tool_props.cpp || exit /b 1
+out\test\tool-props-test.exe || exit /b 1
+for %%i in (profiles audio chase draw) do (
+    cl %CXX% /Foout\test\ /Feout\test\next-%%i.exe tests\next_%%i.cpp || exit /b 1
+    out\test\next-%%i.exe || exit /b 1
+)
+for %%i in (rider street hud deck) do (
+    cl %CXX% /Foout\test\ /Feout\test\chaos-%%i.exe tests\chaos_%%i.cpp || exit /b 1
+    out\test\chaos-%%i.exe || exit /b 1
+)
 cl %CXX% /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Foout\test\ /Feout\test\game-paths-test.exe tests\game_paths.cpp || exit /b 1
 out\test\game-paths-test.exe || exit /b 1
+cl %CXX% /Foout\test\ /Feout\test\gamekit.exe tests\gamekit.cpp || exit /b 1
+out\test\gamekit.exe || exit /b 1
 cl /nologo /O2 /MT /std:c++17 /EHsc /utf-8 /W4 /Itests\tracker_stubs /Foout\test\ /Feout\test\trackers-test.exe tests\trackers.cpp || exit /b 1
 out\test\trackers-test.exe || exit /b 1
 cl %CXX% /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Foout\test\ /Feout\test\gallery-test.exe tests\gallery.cpp out\hook\miniz_tinfl.obj shell32.lib || exit /b 1

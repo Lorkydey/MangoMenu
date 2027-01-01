@@ -243,7 +243,7 @@ void tick(double now, float dt) {
 }
 
 void drawHud() {
-    if (!g_on || ui::hidden() || ui::isOpen()) return;
+    if (!g_on || !ui::gameplayHintsEnabled() || ui::hidden() || ui::isOpen()) return;
     std::string s = util::fmt("FLY  %.1fx   •   Space ↑   Ctrl ↓   Shift Boost   •   %s Exit",
                               g_speed, ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str());
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);

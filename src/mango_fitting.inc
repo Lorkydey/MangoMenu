@@ -6,7 +6,28 @@ constexpr float rad=.01745329252f;
 struct Frame { float z, range, rise, angle=0; };
 Frame framing(int page) {
     // Character origin is at the hips (see visuals' head and foot probes).
-    if(page==closet::rewards)return {.08f,2.52f,.06f,24};
+    using View=bodyshape::StudioView;
+    switch(bodyshape::studioView(page)){
+        case View::Head:return {.56f,.85f,.02f,8};
+        case View::Jaw:return {.51f,.85f,.01f,31};
+        case View::Side:return {.56f,.92f,.02f,71};
+        case View::Chest:return {.30f,1.66f,.02f,12};
+        case View::Waist:return {.02f,1.64f,.02f,32};
+        case View::Legs:return {-.46f,1.93f,.10f,15};
+        case View::Arms:return {.19f,1.91f,.04f,51};
+        case View::Back:return {.33f,1.79f,.06f,165};
+        default:break;
+    }
+    if(page==closet::rewards || (page==g_catMenu && g_cat==closet::tattooCat)){
+        switch(closet::inkCamera){
+            case 1:return {.29f,1.67f,.06f};
+            case 2:return {.26f,1.84f,.06f,180};
+            case 3:return {.18f,1.88f,.06f,73};
+            case 4:return {-.46f,1.86f,.08f,15};
+            case 5:return {.53f,.95f,.02f,22};
+            default:return {-.045f,3.10f,.18f};
+        }
+    }
     if(page==g_catMenu && g_cat>=0 && g_cat<kCatCount) {
         const auto name=kCats[g_cat].name;
         auto is=[&](const char* s){return !strcmp(name,s);};
@@ -30,7 +51,8 @@ Frame framing(int page) {
     return {-.045f,3.10f,.18f};
 }
 bool pageVisible(int page) {
-    return page>=0 && (page==sets || page==saved || page==closet::rewards || page==closet::studio || page==clothing ||
+    return page>=0 && (modelStudio::page(page) || bodyshape::studioView(page)!=bodyshape::StudioView::Off ||
+        page==sets || page==saved || page==closet::rewards || page==closet::studio || page==clothing ||
         page==g_catMenu || page==g_wearingMenu || page==g_outfitsMenu ||
         page==closet::groups[closet::Clothing] || page==closet::groups[closet::Accessories] ||
         page==closet::groups[closet::Beauty] || (page==g_liveLooks && g_liveMode==Live::Story));
@@ -261,12 +283,29 @@ struct Plan {
         return c && c->parts==target->parts && c->cat==target->cat;
     }
     uint32_t outfit=0;
-    uint64_t model=0;
+    uint64_t model=0,donor=0;
+    int variation=0;
     bool build(int page,uint32_t row,Ped p) {
         const int lead=whoMale();
         model=game::modelOf(p);
         outfit=storyOutfit();
+        if(modelStudio::previewPage(page)){
+            const auto pick=modelStudio::choice(row);
+            if(!model || !modelStudio::canUse(p,pick) || !metaped::canDress(nullptr))return false;
+            for(auto native:{0x805BFB3500369134ull,0x37B27ED0E86B4B03ull,0x53E25C7ADC65CCAEull,
+                            0x294E68AB82610485ull,0xF6BAC47309907DF6ull,0x066C9A3A33F10EBFull})
+                if(!game::nativeOk(native))return false;
+            donor=pick.key;variation=pick.index;
+            return true;
+        }
         auto want=requestFor(page,row,p,lead);
+        // Dress only the fitting helper. These are plain catalogue tanks
+        // and shorts for each lead. Never apply them with the tattoo.
+        if(closet::inkSportswear && (page==closet::rewards || (page==g_catMenu && g_cat==closet::tattooCat)) &&
+           want.size()==1 && (lead==0 || lead==1)){
+            want.push_back(lead?0x2A7DE5DDu:0x3E570229u);
+            want.push_back(lead?0x778E9A99u:0xC3EB6CFBu);
+        }
         if(!model || want.empty() || want.size()>32 || !metaped::canDress(nullptr))return false;
         for(auto native:{0x805BFB3500369134ull,0x37B27ED0E86B4B03ull,0x53E25C7ADC65CCAEull,
                         0x294E68AB82610485ull,0xF6BAC47309907DF6ull,0x066C9A3A33F10EBFull})
@@ -313,7 +352,7 @@ struct Plan {
     // Some hosts layer the requested look over a default outfit on a new
     // ped. Only remove conflicting extras on the stand-in, after delivery.
     bool conflict(const Worn& w) const {
-        if(!w.item || has(items,w.item) || metaped::bodyPart(w.cat))return false;
+        if(donor || !w.item || has(items,w.item) || metaped::bodyPart(w.cat))return false;
         if(sameService(w))return true;
         if(!isClothing(w.item))return false;
         const auto* old=catalog(w.item);
@@ -350,11 +389,27 @@ void retire(Ped& h){
 bool hiddenElsewhere(){
     return player::state().invisible || freecam::ghostOn();
 }
-struct Display {
-    Ped owner{},actor{};
-    uint32_t outfit=0;
+struct Placement {
     Vector3 pos{};
     float heading=0;
+    void align(Ped p,Ped actor,bool first=false){
+        const auto here=game::coords(p);
+        if(first || game::dist(pos,here)>.012f){
+            pos=here;
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(actor,pos,TRUE,TRUE,FALSE,-1.f);
+        }
+        const float h=game::heading(p);
+        if(first || std::abs(h-heading)>.002f)ENTITY::SET_ENTITY_HEADING(actor,heading=h);
+    }
+};
+struct Display {
+    Ped owner{},actor{};
+    uint32_t outfit=0,row=0;
+    int page=-1;
+    Placement placement;
+    bool matches(int menu,uint32_t id,Ped p) const {
+        return actor.valid() && owner==p && page==menu && row==id;
+    }
     void close() {
         // Only undo visibility we changed. Never unhide a ghost/invisible player.
         if(owner.valid() && game::exists(owner) && !hiddenElsewhere())
@@ -362,37 +417,32 @@ struct Display {
         owner={};
         retire(actor);
     }
-    bool present(Ped p,Ped& h,uint32_t base){
+    bool present(Ped p,Ped& h,uint32_t base,int menu,uint32_t id,const Placement& ready){
         if(!disposable(h) || hiddenElsewhere() || (!owner.valid() && !ENTITY::IS_ENTITY_VISIBLE(p)))return false;
-        pos=game::coords(p);
-        heading=game::heading(p);
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(h,pos,FALSE,FALSE,FALSE,-1.f);
-        ENTITY::SET_ENTITY_HEADING(h,heading);
         ENTITY::SET_ENTITY_VISIBLE(h,TRUE);
         if(!ENTITY::IS_ENTITY_VISIBLE(h)){ENTITY::SET_ENTITY_VISIBLE(h,FALSE);return false;}
         ENTITY::SET_ENTITY_VISIBLE(p,FALSE);
         if(ENTITY::IS_ENTITY_VISIBLE(p)){ENTITY::SET_ENTITY_VISIBLE(h,FALSE);return false;}
         retire(actor);
         owner=p;actor=h;h={};outfit=base;
+        page=menu;row=id;placement=ready;
         return true;
     }
-    bool maintain(Ped p) {
+    bool maintain(Ped p,bool dressing=false) {
         if(!actor.valid())return true;
         if(owner!=p || !disposable(actor) || !alive(actor) || hiddenElsewhere() ||
-           storyOutfit()!=outfit || !ENTITY::IS_ENTITY_VISIBLE(actor))return false;
-        const auto here=game::coords(p);
-        if(game::dist(pos,here)>.012f){
-            pos=here;
-            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(actor,pos,FALSE,FALSE,FALSE,-1.f);
-        }
-        const float h=game::heading(p);
-        if(std::abs(h-heading)>.002f)ENTITY::SET_ENTITY_HEADING(actor,heading=h);
+           (!dressing && storyOutfit()!=outfit) || !ENTITY::IS_ENTITY_VISIBLE(actor))return false;
+        placement.align(p,actor);
         if(ENTITY::IS_ENTITY_VISIBLE(p))ENTITY::SET_ENTITY_VISIBLE(p,FALSE);
         return true;
     }
 } display;
 struct Staging {
     Ped owner{},helper{};
+    Placement placement;
+    int page=-1;
+    uint32_t row=0;
+    size_t queued=0;
     Plan plan;
     Ids removed;
     uint64_t serial=0;
@@ -413,13 +463,15 @@ struct Staging {
         return active() && game::me()==owner && game::basePed()==owner && alive(owner) &&
                game::modelOf(owner)==plan.model && storyOutfit()==plan.outfit && persPed()==owner;
     }
-    void start(Ped p,Plan&& look,double now){
+    void start(Ped p,Plan&& look,double now,int menu,uint32_t id){
         owner=p;plan=std::move(look);
+        page=menu;row=id;
         spawning=true;expires=now+3.5;
         const auto token=++serial;
         // The helper model is the loaded lead. Creation still has to wait on
         // some hosts. Check the focus token after every yielding operation.
-        if(!jobs::post("",[this,token]{
+        if(jobs::post("",[this,token]{
+            --queued; // Includes older cancelled requests until the worker reaches them.
             if(token!=serial)return;
             if(!valid()){spawning=false;return;}
             const auto key=plan.model;
@@ -429,17 +481,46 @@ struct Staging {
                 if(!game::createHelperPed(key,pos,game::heading(owner),&h))h={};
             }
             game::releaseModel(key);
-            if(token==serial)spawning=false;
-            if(!disposable(h))return;
+            if(!disposable(h)){if(token==serial)spawning=false;return;}
             ENTITY::SET_ENTITY_VISIBLE(h,FALSE);
-            if(token!=serial || !valid() || game::modelOf(h)!=key){retire(h);return;}
+            if(token!=serial || !valid() || game::modelOf(h)!=key){
+                if(token==serial)spawning=false;
+                retire(h);return;
+            }
             ENTITY::SET_ENTITY_AS_MISSION_ENTITY(h,TRUE,TRUE);
             ENTITY::SET_ENTITY_COLLISION(h,FALSE,FALSE,FALSE);
             ENTITY::SET_ENTITY_INVINCIBLE(h,TRUE);
             ENTITY::FREEZE_ENTITY_POSITION(h,TRUE);
             PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(h,TRUE);
+            if(game::nativeOk(0x66DA58F19C8C2ECBull))PED::SET_PED_CAN_PLAY_AMBIENT_ANIMS(h,FALSE);
+            if(game::nativeOk(0x126CE6A66E641EC1ull))TASK::TASK_STAND_STILL(h,-1);
+            if(plan.donor){
+                // h remains local until the worker finishes. An arrow press can
+                // invalidate its serial while the game's streaming call yields.
+                const auto donor=plan.donor;
+                const int variant=plan.variation;
+                const auto current=[this,token,h,key]{
+                    return token==serial && valid() && disposable(h) && game::modelOf(h)==key &&
+                           ui::currentMenu()==page && ui::focused() && ui::focused()->fittingId==row;
+                };
+                std::string why;
+                const auto r=looks::previewFrom(h,donor,variant,current,&why);
+                if(r!=looks::Result::Done || !current()){
+                    if(token==serial){
+                        spawning=false;
+                        util::log("3D Model: preview %llX/%d unavailable (%s)",(unsigned long long)donor,variant,why.c_str());
+                    }
+                    retire(h);return;
+                }
+                // The game accepted the outfit. Let its components stream in
+                // before presentation. Never dress the real lead on focus.
+                accessoryAt=util::now()+.22;
+                dressed=true;
+            }
+            spawning=false;
             helper=h;
-        }))spawning=false;
+        }))++queued;
+        else spawning=false;
     }
     // Reads only the stand-in. Keep it hidden until the entire outfit has
     // appeared on consecutive ticks. Leave the last complete frame visible.
@@ -452,6 +533,7 @@ struct Staging {
         next=now+.045;
         std::vector<Worn> worn;
         if(!metaped::worn(helper,&worn,nullptr))return true;
+        if(plan.donor && (now<accessoryAt || worn.empty()))return true;
         if(!dressed){
             if(plan.service && isFacialHair(plan.service))priorBeard=beard(helper);
             accessoryAt=now+.36;
@@ -492,8 +574,12 @@ struct Staging {
             removed.push_back(w.item);
         }
         if(overlap){stable=0;return true;}
+        // Move into place while still hidden. Let the stand pose settle at
+        // ground level before showing it, without restarting it on reveal.
+        placement.align(owner,helper,stable==0);
         if(++stable<2)return true;
-        if(!display.present(owner,helper,plan.outfit))return false;
+        if(!display.present(owner,helper,plan.outfit,page,row,placement))return false;
+        if(plan.donor)util::log("3D Model: double ready %llX/%d",(unsigned long long)plan.donor,plan.variation);
         cancel();
         return true;
     }
@@ -516,33 +602,43 @@ void orbit(int step){
     if(rotation>180)rotation-=360;
     if(rotation< -180)rotation+=360;
 }
-void bind(ui::Menu& m,uint32_t id,bool rotate){
+void bindRow(ui::Menu& m,uint32_t id,bool rotate,bool outfit){
     auto& row=m.items.back();
     row.fittingId=id;
     if(rotate && id)row.browse=orbit;
     auto label=row.value;
     row.value=[label,id]{
-        if(focus.row==id && focus.page==ui::currentMenu() && display.actor.valid() && focus.tried && !staging.active())
+        if(focus.row==id && focus.page==ui::currentMenu() && !focus.confirmed &&
+           display.matches(focus.page,id,focus.ped) && !staging.active())
             return i18n::tr("Preview");
         if(focus.row==id && focus.page==ui::currentMenu() && !focus.confirmed &&
-           (staging.active() || jobs::busy()))return i18n::tr("Loading");
+           (display.actor.valid() || staging.active() || jobs::busy()))return i18n::tr("Loading");
+        if(focus.row==id && focus.page==ui::currentMenu() && !focus.confirmed &&
+           modelStudio::previewPage(focus.page) && focus.tried && !staging.active() && !display.actor.valid())
+            return i18n::tr("Preview unavailable");
         return label?label():std::string{};
     };
     auto choose=row.fn;
-    row.fn=[choose,id]{
-        // Synchronous cancellation also invalidates a helper still being
-        // spawned. Save/apply always sees the player's actual clothes.
+    row.fn=[choose,id,outfit]{
         const auto page=ui::currentMenu();
         const auto p=game::me();
         const double now=util::now();
         static double lastConfirm=-1;
         if(focus.confirmed && focus.row==id && focus.page==page && focus.ped==p && now-lastConfirm<.22)return;
-        clearPreview();
+        // A complete outfit is applied in a worker over multiple frames.
+        // Keep only the matching preview during that job. Individual items
+        // and salon actions still hand back the player before their callback.
+        const bool cover=outfit && !jobs::busy() && display.matches(page,id,p);
+        staging.cancel();
+        if(!cover)display.close();
         focus={page,id,p,0,true,true};
         lastConfirm=now;
         if(choose)choose();
+        if(cover && !jobs::busy())display.close();
     };
 }
+void bind(ui::Menu& m,uint32_t id,bool rotate){bindRow(m,id,rotate,false);}
+void bindOutfit(ui::Menu& m,uint32_t id,bool rotate){bindRow(m,id,rotate,true);}
 
 void tick(double now) {
     const auto* row=ui::focused();
@@ -560,9 +656,14 @@ void tick(double now) {
         if(display.actor.valid() && (focus.page!=page || focus.ped!=p || !id))display.close();
         focus={page,id,p,now};
     }
-    const bool busy=(jobs::busy() && !(staging.spawning && jobs::queued()==1 && !*jobs::current()));
-    if(!id || !showing || focus.confirmed || g_keep || salon::running || busy ||
-       wearlook::active() || hiddenElsewhere() || ENTITY::GET_ENTITY_SPEED(p)>.35f){
+    const bool busy=*jobs::current() || jobs::queued()>staging.queued;
+    const bool allowed=id && showing && !g_keep && !salon::running &&
+        (modelStudio::previewPage(page) || !wearlook::active()) && !hiddenElsewhere() && ENTITY::GET_ENTITY_SPEED(p)<=.35f;
+    if(allowed && focus.confirmed && busy && display.matches(page,id,p)){
+        if(!focus.since)focus.since=now;
+        if(now-focus.since<2.5 && display.maintain(p,true))return;
+    }
+    if(!allowed || focus.confirmed || busy){
         if(staging.active() || display.actor.valid())clearPreview();
         if(!focus.confirmed){focus.tried=false;focus.since=now;}
         return;
@@ -570,24 +671,26 @@ void tick(double now) {
     if(!display.maintain(p)){
         clearPreview();focus.tried=true;return;
     }
-    // Limit the time a previous look can remain visible during a slow load.
-    if(display.actor.valid() && (!focus.tried || staging.active()) && now-focus.since>.65)
-        display.close();
+    // Returning to the visible look while the next one is loading doesn't
+    // need a new ped. Keep the last complete look until the bounded retry
+    // finishes instead of flashing the original outfit after 650 ms.
+    if(display.matches(page,id,p)){focus.tried=true;return;}
     if(staging.active()){
         if(!staging.advance(now)){
             const bool canRetry=staging.valid() && !focus.retried;
-            clearPreview();
+            staging.cancel();
             if(canRetry){focus.retried=true;focus.tried=false;focus.since=now+.25;}
+            else display.close();
         }
         return;
     }
-    if(focus.tried || now-focus.since<.115)return;
+    if(focus.tried || now-focus.since<(modelStudio::previewPage(page)?.19:.115))return;
     focus.tried=true;
     Plan plan;
     if(!plan.build(page,id,p) || (!display.actor.valid() && !ENTITY::IS_ENTITY_VISIBLE(p))){
         display.close();return;
     }
-    staging.start(p,std::move(plan),now);
+    staging.start(p,std::move(plan),now,page,id);
 }
 } // namespace fitting
 

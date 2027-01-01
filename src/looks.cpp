@@ -422,7 +422,7 @@ int count(const Ped& p, std::string* why) {
 }
 
 namespace {
-Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std::string* why);
+Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std::string* why, const std::function<bool()>& current = {});
 }
 Result wear(const Ped& p, int index, std::string* why) {
     Target t;
@@ -439,6 +439,13 @@ Result wearFrom(const Ped& p, uint64_t donor, int index, std::string* why) {
     if (r != Result::Done) return r;
     return wearTarget(p, t, donor, index, why);
 }
+Result previewFrom(const Ped& p, uint64_t donor, int index, const std::function<bool()>& current, std::string* why) {
+    if (!current || !current() || !donor || p == game::me() || p == game::basePed()) return Result::NoPed;
+    if (!gameCheck(why)) return Result::Unsupported;
+    Target t;
+    const auto r = gameTargetFor(p, donor, &t, why);
+    return r == Result::Done ? wearTarget(p, t, donor, index, why, current) : r;
+}
 int countOf(const Ped& p, uint64_t donor, std::string* why) {
     if (!gameCheck(why) || !game::exists(p)) return -1;
     Target t;
@@ -449,7 +456,7 @@ int countOf(const Ped& p, uint64_t donor, std::string* why) {
     return ids(t, &v, why) ? int(v.size()) : -1;
 }
 namespace {
-Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std::string* why) {
+Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std::string* why, const std::function<bool()>& current) {
     std::vector<uint32_t> known;
     if (!ids(t, &known, why)) return Result::NotLoaded;
     if (known.empty()) { if (why) *why = "this model has no looks of its own"; return Result::NoLooks; }
@@ -474,6 +481,7 @@ Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std:
             return Result::NotLoaded;
         }
         WAIT(int(kKeyAgainEvery * 1000));
+        if (current && !current()) return Result::NoPed;
         const int same = gamePed(p, t, &ped);
         if (same < 0) { if (why) *why = "fault reading the ped (switched off)"; return Result::Faulted; }
         if (!same) { if (why) *why = game::exists(p) ? "it changed model" : "the ped is gone"; return Result::NoPed; }
@@ -496,6 +504,7 @@ Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std:
     std::string askWhy;
     for (;;) {
         const double now = util::now();
+        if (current && !current()) return Result::NoPed;
         resident = gameResident(h);
         if (resident < 0) { if (why) *why = "the game's loader faulted (switched off for this session)"; return Result::Faulted; }
         if (resident == 0 && now >= nextAsk) {

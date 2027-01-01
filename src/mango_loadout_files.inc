@@ -67,14 +67,14 @@ void saveLoadout(Loadout snapshot,int index=-1,bool fromWheel=false){
     Carrier actor{p,game::modelOf(p)};
     if(!actor.valid())return util::notify("Character unavailable");
     if(snapshot.weapons.empty())return util::notify("Nothing carried");
-    g_applying=jobs::post("Reading loadout",[actor,p,index,fromWheel,snapshot=std::move(snapshot)]()mutable{
+    g_applying=jobs::post("Reading loadout",[actor,p,index,fromWheel,revision=g_savedRevision,snapshot=std::move(snapshot)]()mutable{
         ReleaseLoadout release;
         auto cancelled=[](const std::string& reason){
-            report="Not saved - "+reason;
+            report=util::fmt("Not saved - %s",reason.c_str());
             util::notify("%s",report.c_str());
             util::log("Loadout: %s",report.c_str());
         };
-        auto changed=[&] {cancelled("Character changed");};
+        auto changed=[&] {cancelled(i18n::tr("Character changed"));};
         if(!actor.valid())return changed();
         // An edited builder can have a different lead gun from the one
         // currently drawn. Restore the player's hand, not the builder slot.
@@ -108,14 +108,18 @@ void saveLoadout(Loadout snapshot,int index=-1,bool fromWheel=false){
         }
         if(!actor.valid())return changed();
         for(auto h:pending)if(!carried(p,h)){missed=h;break;}
-        if(missed)return cancelled("Check "+shownName(missed)+" and retry");
+        if(missed)return cancelled(util::fmt("Check %s and retry",shownName(missed).c_str()));
+        // Reading parts yields to the UI fiber. Never commit an old index
+        // while Manager owns the file or after a deletion moved the rows.
+        if(mango_manager::overlayRunning() || revision!=g_savedRevision)
+            return cancelled(i18n::tr("Loadout changed. Save again."));
         if(index<0)g_saved.push_back(snapshot);
         else if(index<int(g_saved.size()) && g_saved[index].name==snapshot.name){
             for(auto& entry:g_saved[index].parts)if(includes(snapshot.weapons,entry.first))snapshot.parts.insert(entry);
             g_saved[index]=snapshot;
         }else return util::notify("Loadout changed. Save again.");
         if(saveSaved()){
-            report="Saved "+snapshot.name;
+            report=util::fmt("Saved %s",snapshot.name.c_str());
             util::notify("%s",report.c_str());
             if(ui::isOpen())ui::refresh();
         }else report="Save failed";
@@ -132,6 +136,8 @@ void loadoutCard(ui::Item& row,const Loadout& lo){
     row.studioTitle=lo.name;
     row.studioSummary="ON THE WHEEL";
     row.studioParts.clear();
-    for(auto h:lo.weapons)if(find(h))
-        row.studioParts.emplace_back(shownName(h),lo.parts.count(h)?util::fmt("%zu parts",lo.parts.at(h).size()):"");
+    for(auto h:lo.weapons)if(find(h)){
+        auto parts=lo.parts.find(h);
+        row.studioParts.emplace_back(shownName(h),parts==lo.parts.end()?"":partCount(parts->second.size()));
+    }
 }

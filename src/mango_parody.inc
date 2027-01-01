@@ -276,7 +276,7 @@ bool paywalls(Ped p,double now){
     }
     if(shop.current && !premium(shop.current))
         for(auto& it:controls)if(it.what==shop.current && it.driving==f.car.valid())mute(it.control);
-    if(shop.current || now<shop.toastUntil)checkout(now);
+    if(shop.current || (now<shop.toastUntil && ui::notificationsEnabled()))checkout(now);
     return gunLock;
 }
 bool tick(Ped p,double now){

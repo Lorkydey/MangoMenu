@@ -8,6 +8,7 @@
 // pull request #15).
 #include "kerosene.h"
 #include "hit_watch.h"
+#include "mango_persist.h"
 
 #include <map>
 namespace vcustom {void resetBoost();}
@@ -939,6 +940,48 @@ void cycleVersion(int dir) {
 void spawnWith(uint64_t key, const std::string& label, const std::string& setup, std::function<void(const Vehicle&)> then) {
     spawn(key, label, setup, std::move(then));
 }
+
+// Restore uses the spawner's dimensions and clearance checks, but never
+// Despawn Previous or Spawn Inside. Keep the player outside the footprint
+// while the model streams, even if the request fails.
+Vector3 snapshotArrival(uint64_t model,Vector3 position,float heading) {
+    const Footprint fp=footprint(model);
+    const float side=fp.halfWid+kGap+1.f;
+    return game::vec(position.x+side*std::cos(heading),position.y+side*std::sin(heading),
+                     position.z-fp.bottom+1.15f);
+}
+bool snapshotParking(uint64_t model,Vector3& position,float& heading,bool& nearby) {
+    const Footprint fp=footprint(model);
+    const auto here=game::coords(game::me());
+    const auto freeOfPeds=[](const Box& car){
+        for(const Ped& p:game::nearbyPeds(60.f,64)){
+            if(!game::exists(p))continue;
+            auto at=game::coords(p);
+            if(overlap(car,{at.x,at.y,at.z,0.f,.45f,.45f},.35f))return false;
+        }
+        return true;
+    };
+    const Box saved{position.x,position.y,position.z,heading,fp.halfLen,fp.halfWid};
+    if(!nearby && game::dist(here,position)<45.f && clear(saved,obstacles()) && freeOfPeds(saved)){
+        if(!game::modelIsBoat(model))position.z+=.25f;
+        return true;
+    }
+    // Never put a boat ashore. An aircraft also needs its own known spot.
+    Spot spot;
+    if(!roadVehicle(model) || !findSpot(fp,true,&spot) || !spot.level ||
+       !freeOfPeds({spot.pos.x,spot.pos.y,spot.pos.z,spot.heading,fp.halfLen,fp.halfWid}))return false;
+    position=spot.pos;
+    heading=spot.heading;
+    nearby=true;
+    return true;
+}
+bool snapshotPreset(const Vehicle& car,uint32_t preset) {
+    if(!preset)return true;
+    if(!vpresets::supported() || !vpresets::applyKeepingBody(car,preset) || !game::exists(car))return false;
+    rememberPreset(car,preset);
+    vshop::forgetCar();
+    return true;
+}
 uint32_t presetOf(const Vehicle& v) {
     for (const Version& x : g_versions) if (x.v == v) return x.preset;
     return 0;
@@ -1298,6 +1341,7 @@ int buildOptions() {
 }
 
 void tick(double now) {
+    mango_persist::tick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);

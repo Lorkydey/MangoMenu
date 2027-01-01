@@ -27,6 +27,7 @@
 // Translations (0.10.0): weapon and category names in the selected language, by xuanwoa (github.com/xuanwoa, pull
 // request #15).
 #include "kerosene.h"
+#include "mango_manager.h"
 #include "mango_mounts.h"
 #include "mango_rapid.h"
 #include "mango_weapon_groups.h"
@@ -230,7 +231,14 @@ int indexOf(uint32_t h) {
 int kindOf(uint32_t h) { classify(); const int i = indexOf(h); return i < 0 ? kOther : g_kind[size_t(i)]; }
 std::string nameOf(uint32_t h) { const Weapon* w = find(h); return w ? w->name : util::fmt("0x%08X", h); }
 // The name the menu shows: the selected language's (nameOf is the English, for the log).
-std::string shownName(uint32_t h) { return i18n::nameHash("weapon", h, nameOf(h)); }
+std::string shownName(uint32_t h) {
+    auto fallback = nameOf(h);
+    if (h == 0x5DDF8E20u && fallback == "Hauners H-AT (variant)")
+        fallback = util::fmt("%s (variant)", "Hauners H-AT");
+    else if (h == 0xA120AF7Bu && fallback == "Binoculars")
+        fallback = i18n::tr("Binoculars");
+    return i18n::nameHash("weapon", h, fallback);
+}
 
 bool onBody(const Ped& p, uint32_t w) { return carried(p, w); }
 
@@ -331,9 +339,11 @@ Loadout preset(size_t i) {
 // See mango_loadout_files.inc for the on-disk format.
 std::vector<Loadout> g_saved;
 bool g_savedLoaded = false;
+unsigned g_savedRevision = 0;
 int g_savedSel = -1;
 double g_deleteArmed = 0;
 std::wstring loadoutPath() { return util::dataDir() + L"loadouts.txt"; }
+std::string partCount(size_t n) { return util::fmt("%zu part%s", n, i18n::plural(n)); }
 #include "mango_loadout_files.inc"
 
 std::string cleanName(std::string s, const std::string& fallback) {
@@ -408,7 +418,7 @@ void buildLoadoutMenus() {
             auto& lo=g_saved[i];
             m.link(lo.name,g_savedMenu,"Enter to manage. Right to equip.",[i]{g_savedSel=int(i);g_deleteArmed=0;})
                 .right([lo]{apply(lo,false);},"Equip")
-                .val([n=lo.weapons.size()]{return util::fmt(n==1?"%zu weapon":"%zu weapons",n);});
+                .val([n=lo.weapons.size()]{return util::fmt("%zu weapon%s",n,i18n::plural(n));});
             loadoutCard(m.items.back(),lo);
         }
         for(size_t i=0;i<std::size(kPresets);++i){
@@ -491,7 +501,7 @@ void buildLoadoutMenus() {
             auto parts=saved.parts.count(hash)?saved.parts.at(hash):Setup{};
             m.action(shownName(hash),"Open this weapon in the workshop.",[hash]{editSavedGun(hash);})
                 .val([parts,known=bool(saved.parts.count(hash))]{
-                    return known?util::fmt(parts.size()==1?"%zu part":"%zu parts",parts.size()):std::string("Keep parts");
+                    return known?partCount(parts.size()):std::string("Keep parts");
                 });
             showWeapon(m.items.back(),hash,parts);
         }
@@ -617,6 +627,15 @@ std::string inventory(const Ped& p) {
 }
 
 #include "mango_workbench.inc"
+void reloadSavedLoadouts(){
+    if(!g_savedLoaded)return;
+    ++g_savedRevision;
+    g_savedSel=workbench::editingSet=-1;
+    g_deleteArmed=0;
+    g_saved.clear();
+    g_savedLoaded=false;
+    loadSaved();
+}
 static bool busyBench(){return workbench::multi::batch.running;}
 static void editSavedGun(uint32_t hash) {
     if(g_savedSel<0 || g_savedSel>=int(g_saved.size()))return;
@@ -808,11 +827,11 @@ int buildMenu() {
         validate();
         if (g_cat < 0 || g_cat >= groups::Count) return;
         const std::string cat = groups::names[g_cat];
-        m.title = i18n::name("category", cat, cat);
+        m.title = i18n::name("category", cat, i18n::tr(cat));
         for (const Weapon& w : g_all) {
             if (w.family != g_cat) continue;
             const uint32_t h = w.hash;
-            const std::string nm = i18n::nameHash("weapon", h, w.name);
+            const std::string nm = shownName(h);
             m.action(nm, util::fmt("Put the %s (0x%08X) in your hands, with full ammo. If that kind is full (2 long guns, 2 handguns, 1 melee), it replaces one of them; nothing is dropped.", nm.c_str(), h), [h, nm] {
                 jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [h, nm] {
                     if (give(game::me(), h, true)) { g_bodyAt = -1; util::notify("%s", nm.c_str()); }
@@ -988,27 +1007,126 @@ void exportRows(ui::Menu& m){
   });loadoutCard(m.items.back(),lo);
  }
 }
-bool importSet(const util::Ini& f){
- validate();loadSaved();Loadout lo{f.get("title"),{}};
- if(!mx::safeName(lo.name)||g_saved.size()>=256)return false;
+namespace {
+// A Workshop play request is transient. Decode it independently of the
+// user's saved slots, including when those slots are already full.
+bool decodeSet(const util::Ini& f,Loadout& lo,bool direct){
+ lo.name=f.get("title");
+ if(!mx::safeName(lo.name))return false;
+ validate();
  int counts[kKinds]{};
  for(auto& text:util::split(f.get("guns"),',')){
   uint32_t h=parseId(text);if(!h||!find(h)||includes(lo.weapons,h)||lo.weapons.size()>=6)return false;
   auto kind=kindOf(h);if(kind<0||kind>=kOther||++counts[kind]>kKindCap[kind])return false;
   lo.weapons.push_back(h);auto line=f.get(util::fmt("mod.%08X",h));
-  if(!line.empty()){
-   auto& a=lo.parts[h];
-   if(line!="-"){
-    auto choices=workbench::catalog(h);
-    for(auto& word:util::split(line,',')){
-     auto id=parseId(word);if(!id||includes(a,id)||a.size()>=40||!workbench::contains(choices,id))return false;
-     a.push_back(id);
-    }
+  if(line.empty())continue;
+  auto& a=lo.parts[h];
+  if(line=="-" && !direct)continue;
+  if(!workbench::supported())return false;
+  workbench::ListState state;
+  auto choices=workbench::catalog(h,&state);
+  if(state==workbench::ListState::Invalid)return false;
+  // Undrawn weapons can have an incomplete live menu. Only supplement it
+  // with exact matches in both the weapon archive and the slot table.
+  for(auto id:workbench::archiveChoices(h))
+   if(workbench::rack::lookup(h,id)&&!includes(choices,id))choices.push_back(id);
+  if(choices.empty())return false;
+  if(line=="-")continue;
+  Setup slots;
+  for(auto& word:util::split(line,',')){
+   auto id=parseId(word);if(!id||includes(a,id)||a.size()>=workbench::limit||!includes(choices,id))return false;
+   if(auto spec=workbench::rack::lookup(h,id)){
+    if(spec->slot&&includes(slots,spec->slot))return false;
+    slots.push_back(spec->slot);
    }
+   a.push_back(id);
+  }
+  if(direct){
+   auto size=a.size();workbench::rack::excludeFixed(h,a);
+   if(a.empty()||a.size()!=size)return false;
   }
  }
  if(lo.weapons.empty())return false;
- auto hand=parseId(f.get("drawn"));if(hand&&includes(lo.weapons,hand))lo.drawn=hand;
+ auto drawn=f.get("drawn");auto hand=parseId(drawn);
+ if(hand&&includes(lo.weapons,hand))lo.drawn=hand;
+ else if(direct&&!drawn.empty()&&drawn!="00000000")return false;
+ if(direct){
+  // Never report a complete kit after silently skipping one of its rows.
+  Setup seen;
+  int guns=0,hands=0;
+  for(const auto& kv:f.kv){
+   if(kv.first=="guns"&&++guns>1)return false;
+   if(kv.first=="drawn"&&++hands>1)return false;
+   if(kv.first.compare(0,4,"mod.")!=0)continue;
+   auto h=parseId(kv.first.substr(4));
+   if(!h||kv.first!=util::fmt("mod.%08X",h)||!lo.parts.count(h)||includes(seen,h))return false;
+   seen.push_back(h);
+  }
+ }
+ return true;
+}
+bool readySet(const util::Ini& f,Loadout& lo){
+ if(g_applying||jobs::busy()||busyBench()||f.get("type")!="guns")return false;
+ auto p=game::me();
+ if(!game::exists(p)||ENTITY::IS_ENTITY_DEAD(p)||!wardrobe::isStoryCharacter(p))return false;
+ return decodeSet(f,lo,true);
+}
+}
+bool packReady(const util::Ini& f){Loadout lo{};return readySet(f,lo);}
+int packState(){
+ if(workshopState==1&&GetTickCount64()>=workshopDeadline)workshopState=-1;
+ return workshopState;
+}
+// Undo restores the previous carry selection and fitted parts, never
+// deletes inventory or rewinds ammunition consumed since the equip.
+bool beginPackUndo(){
+    auto p=game::me();
+    if(!game::exists(p)||!wardrobe::isStoryCharacter(p)||g_applying)return false;
+    priorKit={p,game::modelOf(p),current(p,"Workshop"),false};
+    return true;
+}
+bool undoPack(){
+    const auto& saved=priorKit;
+    if(packState()==1||g_applying||jobs::busy()||busyBench()||!saved.captured)return false;
+    workshopDeadline=GetTickCount64()+90000;
+    Carrier actor{saved.owner,saved.model,workshopDeadline};
+    if(!actor.valid()||!wardrobe::isStoryCharacter(actor.p))return false;
+    g_applying=jobs::post("Undo equipped pack",[actor,lo=saved.loadout]{
+        ReleaseLoadout finish{true};
+        for(auto h:lo.weapons)if(!actor.valid() || !actor.put(h,lo.weapons))return;
+        for(auto& row:lo.parts){
+            if(!actor.valid())return;
+            if(!confirmParts(actor,row.first,row.second) &&
+               !restoreParts(actor,row.first,row.second,row.first!=lo.drawn))return;
+        }
+        for(const auto& row:lo.parts)
+            if(!actor.valid()||!confirmParts(actor,row.first,row.second))return;
+        if(!actor.valid())return;
+        if(lo.drawn && lo.drawn!=kUnarmed){
+            if(!actor.draw(lo.drawn))return;
+        }else{
+            WEAPON::SET_CURRENT_PED_WEAPON(actor.p,kUnarmed,TRUE,0,FALSE,FALSE,0);
+            for(int i=0;i<36 && actor.valid() && currentWeapon(actor.p)!=kUnarmed;++i)WAIT(0);
+        }
+        if(!actor.valid() || (lo.drawn && currentWeapon(actor.p)!=lo.drawn))return;
+        for(auto h:lo.weapons)if(!carried(actor.p,h))return;
+        if(workshopState==1)workshopState=2;
+    });
+    if(g_applying)workshopState=1;
+    return g_applying;
+}
+bool applyPack(const util::Ini& f){
+ if(packState()==1)return false;
+ workshopState=-1;
+ Loadout lo{};if(!readySet(f,lo))return false;
+ workshopDeadline=GetTickCount64()+90000;
+ if(!apply(std::move(lo),true,true))return false;
+ workshopState=1;
+ return true;
+}
+bool importSet(const util::Ini& f){
+ loadSaved();Loadout lo{};
+ if(g_saved.size()>=256||!decodeSet(f,lo,false))return false;
  g_saved.push_back(lo);
  // On write failure saveSaved already reloads the last committed loadouts.
  return saveSaved();

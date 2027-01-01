@@ -1,4 +1,6 @@
 #include "../src/main.cpp"
+#include "../src/mango_manager_store.h"
+#include "../src/mango_studio_request.h"
 #include "../src/mango_ports.h"
 #include "../src/release_feed.h"
 #include "../src/mango_wallet.h"
@@ -25,7 +27,7 @@ bool openContact(std::wstring_view url) {
 }
 Result check(std::string_view installed) noexcept {
     assert(installed=="v" MANGO_VERSION);
-    return {Status::Newer, "v1.1.0-beta.29"};
+    return {Status::Newer, "v1.1.0-beta.30"};
 }
 bool openPage(std::string_view tag) {
     ++opens;
@@ -1410,6 +1412,27 @@ static void checkStore(int garage,int weapons) {
     vshop::tick(util::now()+2);assert(persisted()==changed);
     vshop::fit(Vehicle{100,0},0xFDB508CB,0xBAD,false);
     vshop::tick(util::now()+3);vshop::tick(util::now()+4);assert(persisted()==changed);
+    {
+        const auto slots=util::dataDir()+L"vehicles_saved.ini";
+        assert(util::writeFile(slots,"count=20\nslot.12="+changed+"\n"));
+        vsaved::afterManager(true,false);
+        assert(vsaved::usedText()=="1 / 20");
+        vsaved::favoriteModel(key,"Studio car",0);
+        ui::refresh();assert(builds()==2);
+        assert(util::writeFile(slots,"count=20\n"));
+        assert(util::writeFile(fav,"favorite.1="+changed+"\n"));
+        vsaved::afterManager(true,true);
+        ui::refresh();
+        assert(vsaved::usedText().empty() && builds()==1 && hasRow("Remove Current Favorite"));
+        assert(util::writeFile(fav,"# offline fixture\n"));
+        vsaved::afterManager(false,true);
+        vsaved::favoriteModel(key,"New car",0); // Same model, reused ID, no old autosave link.
+        ui::refresh();
+        assert(builds()==1 && hasRow("Favorite Current Vehicle"));
+        assert(util::writeFile(slots,"# offline fixture\n"));
+        vsaved::afterManager(true,false);
+        puts("PASS Manager refresh preserves other favorite links, forgets reused IDs and refreshes slot counts");
+    }
     auto remove=ui::get(ui::currentMenu()).items.back().onRight;assert(remove);remove();
     assert(persisted().empty());
     vsaved::favoriteModel(key,"Emerus",0);vsaved::favoriteModel(key,"Emerus",0);
@@ -1514,6 +1537,35 @@ static void checkFocusMax(int advanced){
     testFocus(13,-1);tap(VK_RETURN);assert(!testFocus(-2,0));
     testFocus(13,1);player::tick(t+.5);assert(!testFocus(-2,0));
     puts("PASS Focus Max keyboard, variable capacity, shared Unlimited Focus, timer, locked and invalid meters");
+}
+static void checkCriminalProfile(){
+    constexpr unsigned jason=0x257E5BACu,lucia=0x2FE5AF54u;
+    auto score=[](unsigned who){return vh::invoke<float>(0xDBC5FD94E329B1B7ull,who);};
+    auto condition=[](unsigned who){return vh::invoke<int>(0x8E7E5529D775CC9Full,who);};
+    const int page=ui::currentMenu();
+    auto& rows=ui::get(page).items;
+    assert(rows.size()==8 && rows[1].i && rows[2].f && rows[3].b && rows[5].i);
+    assert(ui::runRow(page,3) && *rows[3].b);
+    tap(VK_DOWN);tap(VK_RIGHT);
+    assert(score(jason)==-26.f && score(lucia)==0.f);
+    ui::pop();ui::push(page);
+    assert(*rows[1].i==1 && *rows[2].f==-26.f && *rows[3].b);
+    vh::invoke<void>(0x4FA3A918D3A62600ull,jason,-85.f);
+    t+=1.1;criminal::tick(t);
+    assert(score(jason)==-26.f);
+    assert(ui::runRow(page,3) && !*rows[3].b);
+    for(int i=0;i<5;++i)tap(VK_DOWN);
+    tap(VK_RIGHT);
+    assert(score(lucia)==-26.f && score(jason)==-26.f);
+    assert(ui::runRow(page,5) && score(lucia)==-56.f);
+    tap(VK_RIGHT);tap(VK_RIGHT);
+    assert(condition(lucia)==3 && score(lucia)==-85.f);
+    tap(VK_DOWN);tap(VK_RIGHT);
+    assert(!condition(lucia) && score(lucia)==-84.f && *rows[5].i==3);
+    tap(VK_UP);tap(VK_LEFT);
+    assert(score(lucia)==-56.f && score(jason)==-26.f);
+    for(unsigned who:{jason,lucia})vh::invoke<void>(0x4FA3A918D3A62600ull,who,0.f);
+    puts("PASS Criminal Profile arrows, lock, reopen, key binding and Irredeemable score edit");
 }
 static void checkPhysique(int player) {
     auto select=[](int who){bodyshape::simSet(true,who);testRank(who,-1,0);};
@@ -1807,6 +1859,16 @@ static void checkLoadouts(){
     fra(19);byName(fields[0]).onRight();drain();checkFra(19);
     puts("PASS FRA builder save and reload with exactly the seven fitted inventory IDs");
 #include "loadout_secondary.inc"
+    {
+        byName("Save What I Carry...").fn();tap(VK_RETURN);
+        assert(jobs::queued());
+        assert(util::writeFile(file,"Legacy|63701876\n"));
+        weapons::reloadSavedLoadouts();
+        drain();ui::refresh();
+        assert(byName("Legacy").value()=="1 weapon" && util::readLines(file).size()==1);
+        for(const auto& row:ui::get(ui::currentMenu()).items)assert(row.key!="Half kit");
+        puts("PASS Manager deletion refreshes saved guns and rejects stale queued saves");
+    }
     testStore(3,0);testStore(1,0);ui::pop();ui::pop();
     assert(util::writeFile(file,"# offline fixture\n"));
     puts("PASS loadouts: legacy, incompatible parts, snapshot, wheel, builder, character switch");
@@ -1825,7 +1887,56 @@ static void checkFun() {
     enterRow(0,5);
     auto& menu=ui::get(ui::currentMenu());
     const bool cj=util::fileExists(util::dataDir()+L"characters\\cj.msk");
-    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==(cj?21:20));
+    assert(menu.image=="mango_fun" && !menu.remember && menu.items.size()==(cj?25:24));
+    {
+        const auto bots=byName("Nextbots");
+        assert(bots.type==ui::Type::Link && bots.target>0);
+        ui::push(bots.target);
+        auto chase=byName("Start Chase");
+        assert(chase.b && !*chase.b && chase.fn);
+        auto style=byName("Voice Style");
+        assert(style.i && *style.i==0 && style.opts.size()==7);
+        assert(byName("Nextbot").opts.back()=="Mango");
+        assert(byName("Pack Size").i && *byName("Pack Size").i==1);
+        assert(byName("Test Voice").fn && byName("Open Nextbots Folder").fn);
+        byName("Reload Nextbots").fn();
+        assert(!*chase.b);
+        testStreet(30,util::modelKey("a_m_y_aa_genpop_casual_mixed_mid_00"));
+        *chase.b=true;
+        chase.fn();
+        assert(*chase.b && !ui::isOpen());
+        ui::open();ui::pop();
+        assert(byName("Stop All").value()=="1 active");
+        byName("Stop All").fn();
+        assert(!*chase.b);
+        testStreet(30,0);
+        puts("PASS Nextbots / profiles, voice settings, reload and cleanup");
+    }
+    assert(byName("Physgun").b && !*byName("Physgun").b && byName("Physgun").fn);
+    {
+        const auto tool=byName("Toolgun");
+        assert(tool.type==ui::Type::Link && tool.target>0);
+        ui::push(tool.target);
+        auto equip=byName("Equip Toolgun");
+        assert(equip.b && !*equip.b && equip.fn);
+        const auto mode=byName("Tool");
+        assert(mode.i && *mode.i==0 && mode.opts.size()==7 && mode.opts[1]=="Easy Weld");
+        assert(byName("Auto Weld").b && *byName("Auto Weld").b);
+        ui::push(byName("Spawn Menu").target);
+        assert(byName("Search Props").fn);
+        auto starters=byName("Starter Props");
+        assert(starters.fn && starters.target>0);
+        starters.fn();ui::push(starters.target);
+        assert(ui::get(ui::currentMenu()).items.size()>=4);
+        auto item=byName("Crate Wood 01a");
+        item.fn();
+        assert(*equip.b && !ui::isOpen());
+        ui::open();ui::pop();ui::pop();ui::pop();
+        assert(!*byName("Physgun").b && byName("Stop All").value()=="1 active");
+        byName("Stop All").fn();
+        assert(!*equip.b && byName("Stop All").value()=="0 active");
+        puts("PASS Toolgun / catalog, placement selection, seven tools and cleanup");
+    }
     assert(menu.items.front().key=="Playground" && menu.items.back().key=="Stop All");
     if(cj){
         auto item=byName("Become CJ");
@@ -1853,8 +1964,12 @@ static void checkFun() {
     tap(VK_RETURN);
     assert(byName("Become Atlas").value()=="ACTIVE" && byName("Become Ember").value().empty());
     for(int i=0;i<(cj?4:3);i++)tap(VK_DOWN);
-    tap(VK_RETURN);tap(VK_DOWN);tap(VK_RETURN);
-    for(int i=0;i<(cj?5:4);i++)tap(VK_UP);
+    tap(VK_RETURN);tap(VK_DOWN);
+    assert(ui::focused()->key=="Physgun");
+    tap(VK_DOWN);
+    assert(ui::focused()->key=="Toolgun");
+    tap(VK_DOWN);tap(VK_RETURN);
+    for(int i=0;i<(cj?7:6);i++)tap(VK_UP);
     assert(*byName("Meteor Shower").b && *byName("Jet Gun").b && byName("Become Atlas").value()=="ACTIVE");
     assert(active()=="3 active");
     capture(L"Fun");
@@ -2093,10 +2208,80 @@ static void checkFun() {
 #include "quick.inc"
 #include "garage_recovery.inc"
 #include "world_reset.inc"
+#include "menu_pause.inc"
+#include "navigation.inc"
 #include "upstream_fixes.inc"
 #include "ward_sync.inc"
 #include "playground.inc"
 #include "instance_coexistence.inc"
+#include <mutex>
+// The simulator links the plugin into an EXE. Its asynchronous INI writer
+// cannot pin the EXE's globals past CRT shutdown as it does a loaded ASI.
+namespace util { extern std::mutex g_wLock; extern bool g_wRunning; }
+static void finishSettingsWrites() {
+    const auto deadline=GetTickCount64()+10000;
+    for(;;) {
+        {
+            std::lock_guard<std::mutex> lock(util::g_wLock);
+            if(!util::g_wRunning)return;
+        }
+        assert(GetTickCount64()<deadline);
+        Sleep(1);
+    }
+}
+
+static void checkGameplayMessages() {
+    // All settings, input and rendering here use the offline bridge and its temporary data folder.
+    assert(!ui::isOpen() && !noclip::active());
+    const int page = mangoTarget(0,"Settings");
+    auto& pref = named(page,"On-screen Messages");
+    assert(pref.type == ui::Type::List && pref.opts.size()==4 && pref.i==&ui::settings.messages);
+    assert(*pref.i==ui::MessagesAll && pref.fn && !pref.remember);
+    assert(ui::messageMode(-1)==ui::MessagesAll && ui::messageMode(4)==ui::MessagesAll);
+    int hole=-1;
+    for(int i=0;i<ui::menuCount();++i) if(ui::get(i).image=="sandbox_hole") hole=i;
+    assert(hole>=0);
+    auto& toggle = named(hole,"Black Hole");
+    assert(toggle.b && !*toggle.b && &ui::get(hole).items.front()==&toggle);
+    testToasts();
+    testStartupState(StartupPhase::Ready,1500);
+    noclip::setActive(true);
+    noclip::tick(1.5,.016f);
+    assert(noclip::active());
+    testToasts();
+    for(int mode : {ui::MessagesAll,ui::NotificationsOnly,ui::HintsOnly,ui::MessagesOff}){
+        const bool notifications=mode==0 || mode==1, hints=mode==0 || mode==2;
+        *pref.i=mode;
+        pref.fn();
+        *pref.i=-1;
+        settingsm::load();
+        assert(*pref.i==mode);
+        testToasts();
+        util::notify("Flight on");
+        util::toast("Mango Menu loaded");
+        assert(testToasts()==(notifications?2u:0u));
+        assert(ui::runRow(hole,0) && *toggle.b);
+        assert(ui::runRow(hole,0) && !*toggle.b);
+        assert(testToasts()==(notifications?2u:0u));
+        for(int frame=0;frame<120;++frame){
+            testBegin();
+            noclip::drawHud();
+            assert(bool(testStartup(2.,nullptr))==!hints);
+            assert(noclip::active());
+        }
+    }
+    ui::Startup muted;
+    testBegin(); muted.present(2.,true);
+    assert(muted.done && testStartup(2.,nullptr));
+    *pref.i=ui::MessagesAll;
+    pref.fn();
+    muted.present(6.,true);
+    assert(testStartup(6.,nullptr));
+    noclip::off();
+    testStartupState(StartupPhase::Off,0);
+    testToasts();
+    puts("PASS persistent message modes, black hole actions, silent startup and 480 flight HUD frames");
+}
 static void checkStartup(){
     using P=StartupPhase;
     ui::Startup welcome;
@@ -2168,62 +2353,162 @@ static void checkStartup(){
     puts("PASS lower-left startup at story shot or above radar in gameplay, fades, stable player, running clock, focus, sound, clean mode and expiry");
 }
 
+static void checkManagerAction(const ui::Item& row) {
+    assert(row.key=="Mango Manager" && row.type==ui::Type::Action && row.fn && row.target==-1);
+    assert(row.value && !row.value().empty());
+    assert((row.value()=="Open")==(i18n::language()=="en-US"));
+}
+
 // Exercise the real key handling, settings writer and rendered strings, not just the INI keys.
-static void checkMenuLanguage(bool cold) {
-    const auto code = [](const char* locale) {
-        assert(i18n::language() == locale && ui::settings.language == locale);
-        util::Ini file;
-        assert(file.load(util::dataDir()+L"settings.ini") && file.get("language")==locale);
+static void checkMenuLanguage(const std::string& phase) {
+    struct Sample { const char* code; const wchar_t *language, *roulette, *next; };
+    static constexpr Sample samples[] = {
+        {"en-US", L"Language", L"Chaos Roulette", L"Next Event"},
+        {"zh-CN", L"语言", L"混乱轮盘", L"下一个事件"},
+        {"fr-FR", L"Langue", L"Roulette du chaos", L"Événement suivant"},
+        {"de-DE", L"Sprache", L"Chaos-Roulette", L"Nächstes Ereignis"},
+        {"es-MX", L"Idioma", L"Ruleta del caos", L"Siguiente evento"},
+        {"pt-BR", L"Idioma", L"Roleta do caos", L"Próximo evento"},
+        {"ru-RU", L"Язык", L"Рулетка хаоса", L"Следующее событие"},
+        {"tr-TR", L"Dil", L"Kaos Ruleti", L"Sonraki Etkinlik"}
     };
+    assert(i18n::languages().size()==std::size(samples));
+    const bool live=phase=="live";
     tap(ui::hotkey(ui::Hotkey::Menu));
     assert(ui::isOpen() && ui::currentMenu()==0);
     const int page=mangoTarget(0,"Settings");
     const int player=mangoTarget(0,"Player");
-    assert(page>0 && player>0);
+    const int appearance=mangoTarget(page,"Appearance");
+    const int looks=mangoTarget(0,"Appearance");
+    const int funPage=mangoTarget(0,"FUN");
+    assert(mango_nav::modern() && looks>0 && player>0 && funPage>0);
+    for(int id:{player,looks,funPage})ui::rebuildMenu(id);
+    const int studio=mangoTarget(looks,"Outfit Studio");
+    const int police=mangoTarget(player,"Police");
+    assert(police>0 && mangoTarget(player,"Money")>0);
+    const int chaos=mangoTarget(funPage,"Chaos Mode");
+    assert(page>0 && player>0 && appearance>0 && studio>0 && chaos>0);
+    auto focus=[](const char* key) {
+        const auto count=ui::get(ui::currentMenu()).items.size();
+        for(size_t i=0;i<count && ui::focused()->key!=key;++i)tap(VK_DOWN);
+        assert(ui::focused()->key==key);
+    };
     auto selectLanguage=[&] {
         ui::push(page);
-        for (size_t i=0; i<ui::get(page).items.size() && ui::focused()->key!="Language"; ++i) tap(VK_DOWN);
-        assert(ui::focused()->key=="Language" && !ui::focused()->remember);
+        focus("Language");
+        assert(!ui::focused()->remember);
     };
-    if (!cold) {
-        selectLanguage();
+    auto check=[&](const Sample& sample) {
+        const std::string code=sample.code;
+        const bool french=code=="fr-FR", english=code=="en-US";
+        printf("Checking %s %s\n",live?"live":"cold",sample.code);
+        assert(i18n::language()==code && ui::settings.language==code);
+        assert(ui::focused()->key=="Language" && ui::focused()->i && *ui::focused()->i==i18n::languageIndex(code));
+        util::Ini file;
+        assert(file.load(util::dataDir()+L"settings.ini") && file.get("language")==code);
+        // Read through the settings writer's pending cache, even on a slow disk.
+        if(live && !english)assert(file.save(util::toWide(code)+L".ini",nullptr));
+        auto shown=[&](const char* source) {
+            const auto translated=i18n::tr(source);
+            if((!english && translated==source) || !testCopy(util::toWide(translated).c_str())) {
+                fprintf(stderr,"Missing %s label on page %d: %s\n",sample.code,ui::currentMenu(),source);
+                assert(false);
+            }
+        };
+        // Formatted entries need the English reference even in the embedded-only run.
+        const auto slots=i18n::tr("%d outfit slots");
+        assert(slots.find("%d")!=std::string::npos && (english || slots!="%d outfit slots"));
+        if(live && french)capture(L"Mango-FR-Settings");
+        if(live && english)capture(L"Mango-EN-Settings");
+        assert(testCopy(sample.language) && !testCopy(L"Restart to apply") && !testCopy(L"Kerosene"));
+        shown("Appearance");
+        if(french) {
+            assert(testCopy(L"Français") && testCopy(L"Apparence") && testCopy(L"PARAMÈTRES"));
+            assert(testCopy(L"Manette") && testCopy(L"Mises à jour") && testCopy(L"Fermer"));
+        }
+        if(english)assert(!testCopy(L"Apparence"));
+        shown("On-screen Messages");
+        focus("On-screen Messages");
+        assert(ui::settings.messages==ui::MessagesAll && !ui::focused()->remember);
+        for(int mode=3;mode>=0;--mode) {
+            tap(VK_LEFT);
+            assert(ui::settings.messages==mode && testInBounds());
+            const auto value=i18n::tr(ui::focused()->opts.at(mode));
+            assert(testCopy(util::toWide(value).c_str()));
+            if(live && mode==ui::MessagesOff && (english || french))
+                capture(french ? L"Mango-FR-Messages" : L"Mango-EN-Messages");
+        }
+        focus("Language");
+        ui::push(appearance);step();
+        shown("Previews");shown("3D Previews");
+        ui::pop();ui::pop();
+        if(live && french)checkConflictUi(page,true);
+        if(live && french)capture(L"Mango-FR-Home");
+        else if(live && english)capture(L"Mango-EN-Home");
+        else step();
+        shown("Player");shown("Vehicles");shown("Weapons");shown("Settings");
+        assert(testInBounds());
+        if(french) {
+            assert(testCopy(L"Joueur") && testCopy(L"Véhicules") && testCopy(L"Armes") && testCopy(L"Paramètres"));
+            assert(testCopy(L"Accès rapide") && !testCopy(L"Settings"));
+        }
+        ui::push(player);
+        if(french) {
+            if(live)capture(L"Mango-FR-Player");else step();
+            assert(testCopy(L"Voler") && testCopy(L"Police") && testCopy(L"Endurance infinie"));
+        }
+        focus("Police");ui::push(police);step();
+        assert(ui::focused()->key=="Clear Wanted Level" && testInBounds());
+        assert(testCopy(util::toWide(i18n::tr("Lose Cops")).c_str()));
+        if(live && french)capture(L"Mango-FR-Police");
+        ui::pop();ui::pop();
+        ui::push(looks);step();
+        focus("Outfit Studio");
+        shown("Outfit Studio");shown("Saved Looks");
+        ui::push(studio);step();
+        shown("Presets");
+        ui::pop();ui::pop();
+        if(french) {
+            ui::push(mangoTarget(0,"Vehicles"));
+            if(live)capture(L"Mango-FR-Vehicles");else step();
+            assert(testCopy(L"Réparation instantanée") && testCopy(L"Performances maximales"));
+            ui::pop();
+        }
+        focus("Mango Manager");step();
+        checkManagerAction(*ui::focused());
+        assert(testInBounds() && testCopy(util::toWide(ui::focused()->value()).c_str()));
+        for(const auto* label:{"Physgun & Toolgun","EA Mod & Mobile Ads",
+                "CJ replaces Atlas, Ember or the equipped tool. Turn off to restore your look."})
+            assert(english || i18n::tr(label)!=label);
+        assert(english || i18n::tr("Restore characters/cj.msk from Mango Menu, then enable CJ again.").find("Restore")==std::string::npos);
+        ui::push(chaos);step();
+        assert(testCopy(sample.roulette) && testCopy(sample.next) && testInBounds());
+        ui::pop();
+    };
+    if(live) {
         assert(i18n::language()=="en-US");
-        tap(VK_RIGHT);
-        assert(i18n::language()=="zh-CN");
-        tap(VK_RIGHT);
-        code("fr-FR");
-        assert(ui::focused()->key=="Language");
-        capture(L"Mango-FR-Settings");
-        assert(testCopy(L"Langue") && testCopy(L"Français") && testCopy(L"Apparence"));
-        assert(testCopy(L"PARAMÈTRES") && !testCopy(L"Restart to apply") && !testCopy(L"Kerosene"));
-        assert(testCopy(L"Manette") && testCopy(L"Mises à jour") && testCopy(L"Fermer"));
-        ui::pop();
-    } else code("fr-FR");
-    if (!cold) checkConflictUi(page,true);
-    capture(L"Mango-FR-Home");
-    assert(testCopy(L"Joueur") && testCopy(L"Véhicules") && testCopy(L"Armes") && testCopy(L"Paramètres"));
-    assert(testCopy(L"Accès rapide") && !testCopy(L"Settings") && testInBounds());
-    ui::push(player);
-    capture(L"Mango-FR-Player");
-    assert(testCopy(L"Voler") && testCopy(L"Munitions infinies") && testCopy(L"Endurance infinie"));
-    ui::pop();
-    ui::push(mangoTarget(0,"Vehicles"));
-    capture(L"Mango-FR-Vehicles");
-    assert(testCopy(L"Réparation instantanée") && testCopy(L"Performances maximales"));
-    ui::pop();
-    if (cold) {
+        for(size_t i=1;i<=std::size(samples);++i) {
+            selectLanguage();
+            tap(VK_RIGHT);
+            check(samples[i%std::size(samples)]);
+        }
+    } else {
+        const auto& expected=samples[i18n::languageIndex(phase)];
+        assert(phase==expected.code && i18n::language()==phase);
         selectLanguage();
-        tap(VK_LEFT); tap(VK_LEFT);
-        code("en-US");
-        capture(L"Mango-EN-Settings");
-        assert(testCopy(L"Language") && testCopy(L"Appearance") && !testCopy(L"Apparence"));
-        ui::pop();
-        capture(L"Mango-EN-Home");
-        assert(testCopy(L"Player") && testCopy(L"Vehicles") && testCopy(L"Settings"));
-        assert(!i18n::setLanguage("invalid") && i18n::language()=="en-US");
-        checkConflictUi(page,false);
+        check(expected);
+        if(phase=="en-US") {
+            selectLanguage();
+            tap(VK_LEFT);
+            assert(i18n::language()=="tr-TR" && testCopy(L"Dil"));
+            tap(VK_RIGHT);
+            assert(i18n::language()=="en-US" && testCopy(L"Language"));
+            ui::pop();
+            assert(!i18n::setLanguage("invalid") && i18n::language()=="en-US");
+            checkConflictUi(page,false);
+        }
     }
-    puts("PASS live language, translated redraw, stable row keys, persistence and menu brand");
+    printf("PASS language %s redraw, stable row keys, persistence and menu brand\n",phase.c_str());
 }
 
 int main(){
@@ -2232,11 +2517,25 @@ int main(){
     checkInstanceCoexistence();
     settingsm::load(); models::load(); buildMenus();
     if (const char* localeTest=std::getenv("MANGO_TEST_MENU_LANGUAGE")) {
-        checkMenuLanguage(std::string(localeTest)=="cold");
+        checkMenuLanguage(localeTest);
+        finishSettingsWrites();
         return 0;
     }
+    ui::rebuildMenu(0);
+    checkManagerAction(named(0,"Mango Manager")); // Modern
+    checkNavigation();
     checkHotkeyResolution();
+    if (ui::underDarner()) {
+        for (BOOL alt : {FALSE,TRUE}) {
+            ui::onKeyboard(VK_F9,1,0,FALSE,alt,FALSE,FALSE); step();
+            assert(ui::keyPressed(VK_F9));
+            for (int i=0;i<int(ui::Hotkey::Count);++i) assert(!ui::hotkeyPressed(ui::Hotkey(i)));
+            ui::onKeyboard(VK_F9,1,0,FALSE,alt,TRUE,TRUE); step();
+        }
+        puts("PASS Darner F9 input reaches no Mango hotkey");
+    }
     checkStartup();
+    checkGameplayMessages();
     printf("layer %s\n",ui::layerName());
     if (const char* expected = std::getenv("MANGO_EXPECT_PORT")) {
         if (!mango_ports::is(expected)) {
@@ -2275,12 +2574,14 @@ int main(){
     assert(check.b==&updates::enabled() && !check.remember && check.label=="Release Alerts");
     assert(ui::get(updatePage).items[2].label=="Check Now");
     auto& home=ui::get(0);
-    assert(home.items.size()==9);
+    assert(home.items.size()==10);
     assert(home.items.back().type==ui::Type::Link && home.items.back().label=="Made by Lorkydey");
     assert(std::size(mango::contacts)==5);
     assert(!ui::settings.fullHelp);
     const char* expected[]={"Player","Vehicles","Weapons","Loadouts","World","FUN","Settings","Quick Access"};
     for (size_t i=0;i<std::size(expected);++i){const auto& it=home.items.at(i);assert(it.target>0&&it.label==expected[i]);}
+    checkManagerAction(home.items.at(std::size(expected))); // Classic
+    for(int id=0;id<ui::menuCount();++id)assert(ui::get(id).image!="mx_manager");
     const int playerPage=home.items[0].target;
     auto& quick=ui::get(playerPage);
     const char* rows[]={"Fly","Invincible","Invisible","Infinite Ammo","Infinite Stamina","Focus Max","Heal","Give Armor","Lose Cops","Never Wanted","Money","Outfit Studio","Player Care","Physique","More"};
@@ -2369,7 +2670,7 @@ int main(){
     int movement=mangoTarget(advanced,"Movement");assert(movement>0);
     assert(ui::get(movement).items[0].b==quick.items[0].b);
     ui::push(movement);capture(L"Vol");ui::pop();
-    enterRow(advanced,0);capture(L"Profil");ui::pop();ui::pop();
+    enterRow(advanced,0);capture(L"Profil");checkCriminalProfile();ui::pop();ui::pop();
     ui::push(mangoTarget(playerPage,"Money"));capture(L"Argent");ui::pop();
     tap(VK_BACK);assert(ui::currentMenu()==0);
     tap(VK_DOWN);tap(VK_RETURN);assert(ui::currentMenu()==home.items[1].target);
@@ -2482,6 +2783,7 @@ int main(){
     vnokey::tick(util::now()+10);assert(testCar(1)==0);testCar(0);
     printf("PASS master switch stops automatic car access\n");
     checkWorldReset();
+    checkMenuPause();
     checkUpstreamFixes();
     testWardSync();
     checkLayout(); checkStudio(); checkOrbit(); checkStreaming();
@@ -2495,11 +2797,11 @@ int main(){
         updates::tick(6+i*.01);
         Sleep(5);
     }
-    assert(updates::hasAlert() && home.items.size()==10);
+    assert(updates::hasAlert() && home.items.size()==11);
     assert(testToasts()==0); // Keep the new version in F11 without a startup popup.
     assert(home.items.front().key=="New update available" && home.items.front().type==ui::Type::Action);
-    assert(home.items.front().value()=="v1.1.0-beta.29" && home.items[1].key=="Player");
-    assert(home.items.front().desc=="MangoMenu-1.1.0-beta.29-win64.zip  →  mods/MangoMenu.asi");
+    assert(home.items.front().value()=="v1.1.0-beta.30" && home.items[1].key=="Player");
+    assert(home.items.front().desc=="MangoMenu-1.1.0-beta.30-win64.zip  →  mods/MangoMenu.asi");
     assert(home.items.back().key==mango::byline);
     capture(L"ReleaseAvailable");
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage); // async check did not steal selection
@@ -2508,20 +2810,179 @@ int main(){
     capture(L"ReleaseSelected");assert(testInBounds());
     assert(releases::opens==0);
     tap(VK_RETURN);
-    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.29");
+    assert(releases::opens==1 && releases::opened=="v1.1.0-beta.30");
     tap(VK_RETURN);assert(releases::opens==1);
     updates::enabled()=false;
     updates::tick(10);
-    assert(!updates::hasAlert() && home.items.size()==9);
+    assert(!updates::hasAlert() && home.items.size()==10);
     tap(VK_RETURN);assert(ui::currentMenu()==playerPage);
     tap(VK_BACK);updates::enabled()=true;
     puts("PASS menu release link, focus, manual activation, duplicate guard and opt-out");
     tap(ui::hotkey(ui::Hotkey::Menu));assert(!ui::isOpen());
     checkMangoExpansion();
+    {
+        namespace store=mango_manager_store;
+        const auto dir=util::dataDir();
+        const auto page=mangoTarget(0,"FUN");
+        assert(page>0 && util::fileExists(dir+L"manager.ini") && !mango_manager::overlayOpen());
+        mango_studio::Request q;
+        assert(mango_studio::parse("1 I 5",q) && q.part=='I' && q.idle==5);
+        assert(mango_studio::parse("0 E 3 300",q) && q.part=='E' && q.mood==3 && q.seconds==300);
+        assert(mango_studio::parse("1 A 4 5 1 300",q) && q.who==1 && q.idle==5 && q.mood==1 && q.seconds==300);
+        assert(mango_studio::parse("0 F head_h=12 jaw_w=-3",q) && q.edits.at("face.jaw_w")==-3);
+        assert(mango_studio::parse("0 B biceps=150",q) && q.edits.size()==1);
+        assert(mango_studio::parse("1 W ABCD0123",q) && q.item==0xABCD0123u);
+        for(auto bad:{"0 G 0","0 G 4","0 G 5","1 A 5 0 0 0","1 I 1 1","0 E 5 1","1 E 1 301","1 A -1 0 0 0","1 A 0 0 4 301","0 B biceps=-7 biceps=0","0 F ears=101",
+                      "0 F","1 W 12345678X","1 W 00000000","0 B invalid=1!","0 A 1 6 3 2","2 A 0 0 0 0"})
+            assert(!mango_studio::parse(bad,q));
+        store::State defaults{}, parsed{};
+        auto encoded=store::storage::encode(defaults), legacy=encoded;
+        constexpr auto wheel=mango_manager::FavoritesWheel;
+        for(auto key:{"super_speed=","dont_stop_driving="})
+            for(size_t p;(p=legacy.find(key))!=legacy.npos;)legacy.erase(p,legacy.find('\n',p)-p+1);
+        assert(store::storage::parse(legacy,parsed) && parsed.hasWheel);
+        assert(!parsed.enabled[0][mango_manager::SuperSpeed] && !parsed.enabled[0][mango_manager::DontStopDriving]);
+        assert(!store::storage::parse(legacy+"super_speed=1\r\n",parsed));
+        for(size_t p;(p=legacy.find("favorites_wheel="))!=legacy.npos;)legacy.erase(p,legacy.find('\n',p)-p+1);
+        assert(store::storage::parse(legacy,parsed) && !parsed.hasWheel);
+        assert(store::storage::encode(parsed)==encoded);
+        assert(!store::storage::parse(legacy+"favorites_wheel=1\r\n",parsed));
+        store::storage::legacyWheel=true;
+        assert(store::storage::parse(legacy,parsed) && parsed.enabled[0][wheel] && !parsed.enabled[1][wheel]);
+        assert(store::storage::parse(encoded,parsed) && parsed.hasWheel && !parsed.enabled[0][wheel]);
+        store::storage::legacyWheel=false;
+        for(size_t p;(p=legacy.find("cj="))!=legacy.npos;)legacy.erase(p,6);
+        assert(store::storage::parse(legacy,parsed));
+        assert(store::storage::encode(parsed)==encoded);
+        assert(!store::storage::parse(legacy+"cj=1\r\n",parsed));
+        assert(!store::storage::parse(encoded+"cj=0\r\n",parsed));
+        assert(!store::storage::parse(encoded.substr(0,encoded.size()-6),parsed));
+        assert(!store::storage::parse(encoded+"invalid=1\r\n",parsed));
+        assert(parsed.enabled[0][6] && !parsed.enabled[1][6] && parsed.enabled[2][6] && parsed.enabled[3][6]);
+        if(!ui::isOpen())ui::open();
+        while(ui::currentMenu()>0)ui::pop();
+        // The offline host has no companion. Keep the player on the same row
+        // instead of falling through to an embedded module list.
+        for(size_t n=home.items.size();n && ui::focused()->key!="Mango Manager";--n)tap(VK_DOWN);
+        checkManagerAction(*ui::focused());
+        tap(VK_RETURN);
+        double now=999900.;
+        // A headless host has no foreground game window. Let its bounded
+        // activation request expire before checking that controls are free.
+        const auto deadline=GetTickCount64()+1500;
+        while(mango_manager::overlayOpen() && GetTickCount64()<deadline){
+            Sleep(20);
+            mango_manager::tick(now+=.02);
+        }
+        assert(ui::isOpen() && ui::currentMenu()==0 && !mango_manager::overlayOpen());
+        checkManagerAction(*ui::focused());
+        // Exercise the same manager.ini handoff used by the desktop and overlay.
+        auto moduleChange=[&](int profile,int module,bool enabled){
+            assert(store::setModule(profile,module,enabled));
+            mango_manager::tick(now+=2.);
+            assert(store::load().enabled[profile][module]==enabled);
+        };
+        auto profileChange=[&](int profile){
+            assert(store::setProfile(profile));
+            mango_manager::tick(now+=2.);
+            assert(store::load().profile==profile);
+        };
+        auto has=[&](const char* key){
+            for(const auto& row:ui::get(page).items)if(row.key==key)return true;
+            return false;
+        };
+        for(auto mod:{mango_manager::SuperSpeed,mango_manager::DontStopDriving}) {
+            const char* title=mod==mango_manager::SuperSpeed?"Super Speed":"Don't Stop Driving";
+            assert(!has(title) && !mango_manager::enabled(mod));
+            moduleChange(0,mod,true);
+            assert(has(title) && mango_manager::enabled(mod));
+            mango_manager::inGameControls(mod);
+            assert(ui::currentMenu()==mangoTarget(page,title));
+            ui::pop();
+            moduleChange(0,mod,false);
+            assert(!has(title) && !mango_manager::enabled(mod));
+        }
+        const char* ids[]={"Nextbots","Physgun","Chaos Roulette","Playground","Become Atlas","EA Mod","Become CJ"};
+        static_assert(std::size(ids)==mango_manager::FavoritesWheel);
+        for(int i=0;i<int(std::size(ids));++i){
+            auto module=mango_manager::Module(i);
+            assert(has(ids[i]) && mango_manager::enabled(module));
+            moduleChange(0,i,false);
+            assert(!has(ids[i]) && !mango_manager::enabled(module));
+            moduleChange(0,i,true);
+            assert(has(ids[i]) && mango_manager::enabled(module));
+        }
+        assert(!mango_manager::enabled(wheel) && !has("Favorites Wheel"));
+        moduleChange(0,wheel,true);
+        assert(ui::settings.favoritesWheel && store::load().enabled[0][wheel]);
+        settingsm::load();assert(ui::settings.favoritesWheel);
+        mango_manager::inGameControls(wheel);
+        const int wheelPage=ui::currentMenu();
+        assert(wheelPage>0);
+        assert(named(wheelPage,"Favorites").target==mangoTarget(mangoTarget(0,"Quick Access"),"Favorites"));
+        assert(named(wheelPage,"Pin an Option").fn && named(wheelPage,"Hotkeys").fn);
+        profileChange(1);
+        assert(!ui::settings.favoritesWheel && !mango_manager::enabled(wheel));
+        assert(store::load().enabled[0][wheel]);
+        checkManagerAction(*ui::focused());
+        ui::pop();
+        profileChange(0);
+        assert(ui::settings.favoritesWheel && mango_manager::enabled(wheel));
+        HANDLE busy=CreateFileW((dir+L"manager.lock").c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,0,nullptr);
+        assert(busy!=INVALID_HANDLE_VALUE);
+        mango_manager::setWheelEnabled(false);
+        assert(ui::settings.favoritesWheel && mango_manager::enabled(wheel));
+        CloseHandle(busy);
+        mango_manager::setWheelEnabled(false);
+        assert(!ui::settings.favoritesWheel && !store::load().enabled[0][wheel]);
+        const int cj=mango_manager::CJ;
+        mango_manager::inGameControls(cj);
+        assert(ui::currentMenu()>0);
+        auto skin=byName("Become CJ");
+        *skin.b=true;skin.fn();
+        assert(*skin.b);
+        named(page,"Become Atlas").fn();
+        assert(!*skin.b && named(page,"Become Atlas").value()=="ACTIVE");
+        *skin.b=true;skin.fn();
+        assert(*skin.b && named(page,"Become Atlas").value().empty());
+        auto chaos=named(page,"Chaos Roulette"),pay=named(page,"EA Mod");
+        *chaos.b=true;chaos.fn();*pay.b=true;pay.fn();
+        assert(*chaos.b && *pay.b);
+        profileChange(1);
+        assert(!store::setModule(0,0,false));
+        for(auto id:ids)assert(!has(id));
+        assert(!*skin.b && !*chaos.b && !*pay.b);
+        checkManagerAction(*ui::focused());
+        ui::pop();
+        assert(has("Stop All") && has("Meteor Shower"));
+        // Simulate an inaccessible resource without deleting or changing it.
+        HANDLE held=CreateFileW((dir+L"characters\\cj.msk").c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+        assert(held!=INVALID_HANDLE_VALUE);
+        assert(!has("Become CJ") && !store::load().enabled[1][cj]);
+        const auto problem=fun::skinIssue();
+        assert(problem && std::string(problem).find("cj.msk")!=std::string::npos);
+        moduleChange(1,cj,true);
+        assert(!has("Become CJ") && !mango_manager::enabled(mango_manager::CJ));
+        mango_manager::inGameControls(cj);
+        assert(ui::currentMenu()==0);
+        CloseHandle(held);
+        moduleChange(1,cj,false);
+        moduleChange(1,cj,true);
+        assert(has("Become CJ") && !*named(page,"Become CJ").b);
+        moduleChange(1,cj,false);
+        assert(!has("Become CJ") && !store::load().enabled[1][cj]);
+        profileChange(2);
+        assert(has("Nextbots")&&has("Toolgun")&&has("Playground")&&!has("Chaos Roulette"));
+        profileChange(0);
+        for(auto id:ids)assert(has(id));
+        ui::close();
+        puts("PASS Mango Manager / F11 action, eight live module gates, legacy settings, live stop, CJ conflict, missing asset guard and retry");
+    }
     mango::Debit d;
     assert(!d.confirm(300,300,0,20000));assert(!d.confirm(300,0,0,20000));assert(!d.confirm(300,100,1,20000));
     assert(!d.confirm(300,100,6,20000));assert(!d.confirm(300,200,7,20000));
     assert(!d.confirm(200,100,8,20000));assert(d.confirm(200,100,9,20000));assert(!d.confirm(200,100,10,20000));
-    printf("PASS menu open + close, Noclip, EN, 9 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    printf("PASS menu open + close, Noclip, EN, 10 tabs, 15 player controls, ammo toggle, linked shortcuts, navigation, vehicle and item metadata, debit guard\n");
+    finishSettingsWrites();
     return 0;
 }

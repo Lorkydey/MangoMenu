@@ -100,10 +100,17 @@ inline fs::path locate() {
         return local && Archive(p,false) && Archive(p,true);
     },port.gameDir);
 }
+#ifdef MANGO_MANAGER_STAGE
+// Manager explicitly validates the selected installation for each request.
+// Avoid probing the launcher's environment for a second installation.
+inline thread_local fs::path stageRoot;
+inline const fs::path& root() { return stageRoot; }
+#else
 inline const fs::path& root() {
     static const fs::path directory=locate();
     return directory;
 }
+#endif
 
 // The hook promotes the verified pair at most once per session. The standalone
 // builder may also select a staging directory before starting its workers.
@@ -401,6 +408,29 @@ inline void assemble(std::vector<Piece>& pieces) {
         {"rail_side_01",{"rail_front_side_1"}},{"rail_side_02",{"rail_front_side_2"}},
         {"rail_bottom_01",{"rail_front_bot"}},{"riser",{"riser_rail","rail_optics"}}};
     for(size_t tier=0;tier<=5;++tier){
+#ifdef MANGO_MANAGER_STAGE
+        // Offline drafts omit live intermediary rails. Only use alternate
+        // bind points after exhausting the standard workbench matches.
+        if(tier==5){
+            auto alias=[&](const char* name,std::initializer_list<const char*> names){
+                for(auto alternative:names){
+                    auto it=sockets.find(alternative);
+                    if(it!=sockets.end()){sockets.emplace(name,it->second);return;}
+                }
+            };
+            alias("rail_optics",{"optics","rail_optics_2","scopemount","railmount","reflexmount",
+                                  "rail_back_top","dovetail","scope","sight_r","rail"});
+            alias("flashlight",{"rail_front_side_1","rail_front_bot","rail_back_bot","siderail",
+                                 "frontrail","frail","frontgrip","underslung","handguard"});
+            alias("flashlight_torch",{"flashlight"});
+            alias("railcover",{"rail_front_side_1","flashlight"});
+            alias("choke",{"muzzle"});
+            alias("handle",{"carryhandle","rail","rail_optics"});
+            alias("fgrip_plate",{"fgrip","frontgrip"});
+            alias("rail",{"riser_rail","railmount"});
+            alias("arstock",{"stock"});
+        }
+#endif
         for(size_t round=0;round<pieces.size();++round){
             bool changed=false;
             for(auto& part:pieces)if(!part.mounted){
@@ -500,6 +530,14 @@ inline bool build(Mesh& mesh,const fs::path& dir,const Listing& list,bool car,un
         pin(0xDA748070,{"mag"});pin(0x3C0DD756,{"stock","arstock"});
         pin(0x59F38E8E,{"magwell","mag"});pin(0xC7B6710C,{"magpull"});
         pin(0x36C77A12,{"railmount"});pin(0xEB920A0A,{"follower"});
+#ifdef MANGO_MANAGER_STAGE
+        for(auto slot:{0x1301CC6Fu,0x879E7EA8u,0x6A758E81u})
+            if(!mesh.anchors.count(slot))pin(slot,{"rail_optics_2","scopemount","railmount","reflexmount","rail"});
+        for(auto slot:{0x630AA491u,0x3A998C68u,0xE1F87ABAu})
+            if(!mesh.anchors.count(slot))pin(slot,{"rail_back_bot","siderail","frontrail","frail",
+                                                   "frontgrip","underslung","handguard"});
+        pin(0x1D2FEDF7,{"shellsaddle"});
+#endif
     }
     const bool assembled=std::any_of(pieces.begin()+1,pieces.end(),[](auto& p){return p.mounted;});
     for(size_t i=assembled?1:0;i<pieces.size();++i)if(pieces[i].mounted) {

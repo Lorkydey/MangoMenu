@@ -22,8 +22,8 @@
 // part of the description set to 0 -> its icon goes while the heat goes on, and comes back when the values are written
 // back (clothing, appearance, vehicle). Setting the tier one up or down didn't move the red stars on the HUD (left out).
 //
-// The records have no fixed address, so the first option looks for them: writable private memory below 8 GB (where every
-// record seen was), searched where it lies (no copy) on the worker fiber, about 4 ms of each frame. The records found are
+// The records have no fixed address. Search the title heap on VODKA or the original low range on older hosts.
+// This runs on the worker fiber, about 4 ms of each frame. The records found are
 // kept while they still hold a heat tier, so the switches after the first one act at once, with no search. A record is
 // only taken when the head, the count, the tier and its tag match; it is checked again before every write, and each
 // write is a compare-and-swap of the value read (under SEH), so memory the game has since reused is never written.
@@ -36,6 +36,10 @@
 // started a job); Clear Heat clears the known records at once, then searches for more; the page isn't remembered by
 // Remember Options (a heat doesn't outlive the session); it builds in the simulator, which tests it.
 #include "kerosene.h"
+#if defined(_WIN32) && defined(_MSC_VER)
+#include "mango_ports.h"
+#include <emmintrin.h>
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -51,7 +55,17 @@ constexpr size_t kFaceFrom = 0x10, kFaceTo = 0x30;      // hair, face, hat, glas
 constexpr size_t kOutfitFrom = 0x30, kOutfitTo = 0x3C;  // shirt, trousers: the clothing icon
 constexpr size_t kCarFrom = 0x70, kCarTo = 0x78;        // the vehicle model the police saw, and a hash after it
 #if defined(_WIN32) && defined(_MSC_VER)
-constexpr uintptr_t kScanFrom = 0x10000, kScanTo = 0x200000000ull;  // below 8 GB: where every record seen was
+constexpr uintptr_t kScanFrom = 0x10000, kScanTo = 0x200000000ull;  // legacy host
+// VODKA 0.9.2 places the primary 1.0.2.1 title pool at 36 GiB. Never
+// search arbitrary high process memory, mapped textures or thread stacks.
+constexpr uintptr_t kPool=0x900000000ull, kPoolLimit=kPool+0x50000000;
+bool vodkaPool(){
+    if(mango_ports::current().family!=mango_ports::Family::Vodka)return false;
+    MEMORY_BASIC_INFORMATION mi{};
+    return VirtualQuery(reinterpret_cast<const void*>(kPool),&mi,sizeof mi) &&
+        reinterpret_cast<uintptr_t>(mi.AllocationBase)==kPool && mi.Type==MEM_PRIVATE &&
+        mi.State==MEM_COMMIT && mi.Protect==PAGE_READWRITE && mi.RegionSize>=0x40000000;
+}
 #else
 constexpr uintptr_t kScanFrom = 0x10000, kScanTo = ~uintptr_t(0);    // simulator: its test memory, wherever it is
 #endif
@@ -90,8 +104,17 @@ int scanChunk(uintptr_t p, size_t len, uint32_t* hits, int maxHits) {
     int n = 0;
     __try {
         const uint32_t* d = reinterpret_cast<const uint32_t*>(p);
-        for (size_t i = 0; i + 1 < len / 4 && n < maxHits; i += 2)
-            if (d[i + 1] == kTierTag && isTier(d[i])) hits[n++] = uint32_t(i * 4);
+        // Filter by the tag before checking any tier. Both pairs in each
+        // vector are aligned on the same 8-byte stride as the scalar loop.
+        const auto tags=_mm_set1_epi32(int(kTierTag));
+        size_t i=0;
+        for (; i+3<len/4 && n<maxHits; i+=4) {
+            const auto v=_mm_loadu_si128(reinterpret_cast<const __m128i*>(d+i));
+            const auto mask=_mm_movemask_epi8(_mm_cmpeq_epi32(v,tags));
+            if ((mask&0x00F0) && isTier(d[i])) hits[n++]=uint32_t(i*4);
+            if ((mask&0xF000) && n<maxHits && isTier(d[i+2])) hits[n++]=uint32_t((i+2)*4);
+        }
+        if(i+1<len/4 && n<maxHits && d[i+1]==kTierTag && isTier(d[i])) hits[n++]=uint32_t(i*4);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
@@ -104,6 +127,8 @@ bool region(uintptr_t at, uintptr_t* end, bool* search) {
     *end = reinterpret_cast<uintptr_t>(mi.BaseAddress) + mi.RegionSize;
     *search = mi.State == MEM_COMMIT && mi.Type == MEM_PRIVATE && (mi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) &&
               !(mi.Protect & (PAGE_GUARD | PAGE_NOACCESS));
+    if(at>=kPool) *search=*search && mi.Protect==PAGE_READWRITE &&
+        reinterpret_cast<uintptr_t>(mi.AllocationBase)==kPool && at<kPoolLimit;
     return *end > at;
 }
 #else
@@ -135,6 +160,13 @@ bool region(uintptr_t at, uintptr_t* end, bool* search) {
 
 bool isRecord(uintptr_t r, uint32_t* tier = nullptr) {
     uint8_t b[kRecordSize];
+#if defined(_WIN32) && defined(_MSC_VER)
+    if(r>=kScanTo){
+        uintptr_t end=0;
+        bool writable=false;
+        if(r<kPool || r>kPoolLimit-kRecordSize || !region(r,&end,&writable) || !writable || end-r<kRecordSize)return false;
+    }
+#endif
     if (r < kScanFrom || !peek(r, b, sizeof b)) return false;
     uint32_t head[2], pair[2], t = 0, tag = 0;
     memcpy(head, b, 8);
@@ -159,26 +191,42 @@ int find(uintptr_t* out, int max) {
     size_t searched = 0;
     int candidates = 0, n = 0;
     uint32_t hits[kMaxHits];
-    uintptr_t at = kScanFrom, end = 0;
-    bool search = false;
-    while (at < kScanTo && n < max && region(at, &end, &search)) {
-        for (uintptr_t p = search ? at : end; p < end && p < kScanTo && n < max; p += kChunk) {
-            const size_t len = size_t(std::min<uintptr_t>(kChunk, end - p));
-            const int h = scanChunk(p, len, hits, kMaxHits);
-            searched += len;
-            for (int k = 0; k < h && n < max; ++k) {
-                ++candidates;
-                if (p + hits[k] < kTierOff) continue;
-                const uintptr_t r = p + hits[k] - kTierOff;
-                if (isRecord(r) && std::find(out, out + n, r) == out + n) out[n++] = r;
+    auto scan=[&](uintptr_t at,uintptr_t stop){
+        uintptr_t end=0;
+        bool search = false;
+        while (at < stop && n < max && region(at, &end, &search)) {
+            end=std::min(end,stop);
+            for (uintptr_t p = search ? at : end; p < end && n < max; p += kChunk) {
+                const size_t len = size_t(std::min<uintptr_t>(kChunk, end - p));
+                const int h = scanChunk(p, len, hits, kMaxHits);
+                searched += len;
+                for (int k = 0; k < h && n < max; ++k) {
+                    ++candidates;
+                    if (p + hits[k] < kTierOff) continue;
+                    const uintptr_t r = p + hits[k] - kTierOff;
+                    if (isRecord(r) && std::find(out, out + n, r) == out + n) out[n++] = r;
+                }
+                if (util::now() - slice >= kBudget) {
+                    WAIT(0);
+                    slice = util::now();
+                }
             }
-            if (util::now() - slice >= kBudget) {
-                WAIT(0);
-                slice = util::now();
-            }
+            at = end;
         }
-        at = end;
-    }
+    };
+#if defined(_WIN32) && defined(_MSC_VER)
+    if(vodkaPool()){
+        // Both police records were observed in the upper quarter of the
+        // first GiB. If the allocator moved them, check the rest of that
+        // same allocation. Do not rely on any individual record address.
+        scan(kPool+0x30000000,kPool+0x40000000);
+        if(!n){
+            scan(kPool,kPool+0x30000000);
+            scan(kPool+0x40000000,kPoolLimit);
+        }
+    } else
+#endif
+    scan(kScanFrom,kScanTo);
     util::log("heat: searched %zu MB in %.1f s: %d candidate(s), %d police record(s)", searched >> 20, util::now() - t0,
               candidates, n);
     return n;
@@ -293,22 +341,99 @@ void icons(const char* label) {
         notifyIcons();
     });
 }
+// Lose Cops is a one-shot action. Searches can appear a few frames after the
+// wanted level drops. Keep a single bounded request, separate from Never Wanted.
+struct Pursuit {
+    Ped owner{};
+    double started=0, check=0, scanAfter=0;
+    unsigned serial=0;
+    int attempts=0;
+    bool hadStars=false;
+};
+Pursuit pursuit;
+unsigned sequence=0;
+constexpr double grace=1.8, expiry=12.0;
+bool currentPursuit(unsigned serial) {
+    return serial && pursuit.serial==serial && util::now()-pursuit.started<expiry &&
+           game::me()==pursuit.owner && PLAYER::GET_PLAYER_WANTED_LEVEL(pursuit.owner)==0;
+}
+
+int clearRecords(int& top, unsigned serial=0) {
+    int cleared = 0;
+    auto clear = [&](uintptr_t r) {
+        uint32_t tier = 0;
+        if (isRecord(r, &tier) && swap32(r + kTierOff, tier, 0)) { ++cleared; top = std::max(top, tierOf(tier)); }
+    };
+    for (const Rec& r : g_recs) clear(r.at);  // the known ones at once: the game ends the heat as soon as they're 0
+    uintptr_t found[kMaxRecords];
+    const int n = find(found, kMaxRecords);   // and any others
+    // find() yields. A new pursuit or a character switch invalidates this request.
+    if (serial && !currentPursuit(serial)) return 0;
+    for (int i = 0; i < n; ++i) clear(found[i]);
+    forgetGone();
+    util::log("heat: %d record(s) cleared (highest heat level %d)", cleared, top);
+    return cleared;
+}
+
+void pursuitTick(double now) {
+    if (!pursuit.serial || now<pursuit.check) return;
+    if (pursuit.owner!=game::me()) { pursuit={}; return; }
+    const auto age=now-pursuit.started;
+    const auto p=pursuit.owner;
+    pursuit.check=now+.16;
+    if (age>=expiry || PLAYER::GET_PLAYER_WANTED_LEVEL(p)>0) {
+        if (age>=grace) {
+            pursuit={};
+            util::notify("Police search not confirmed. Try again.");
+            return;
+        }
+        // The game can reissue stars from the same incident just after a clear.
+        PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+        pursuit.hadStars=true;
+        pursuit.scanAfter=now+.45;
+        return;
+    }
+    if (g_busy || now<pursuit.scanAfter || jobs::queued()>=32) return;
+    const unsigned serial=pursuit.serial;
+    start("Clearing the heat", [serial] {
+        if (!currentPursuit(serial)) return;
+        int top=0;
+        const int cleared=clearRecords(top,serial);
+        if (!currentPursuit(serial)) return;
+        // A second pass only for an active chase with no record on the first
+        // pass. An ordinary heat-only clear never starts a polling loop.
+        if (!cleared && pursuit.hadStars && ++pursuit.attempts<2) {
+            pursuit.scanAfter=std::max(util::now()+.45,pursuit.started+grace);
+            return;
+        }
+        pursuit={};
+        if (cleared) util::notify("Police search cleared.");
+        else util::notify("No active stars. No search found.");
+    });
+}
 }  // namespace
+
+void cancelPursuit() { pursuit={}; }
+
+void loseCops(Ped p) {
+    if (!p.valid() || !supported()) return;
+    const auto now=util::now();
+    const bool active=PLAYER::GET_PLAYER_WANTED_LEVEL(p)>0;
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    if (pursuit.serial && pursuit.owner==p && now-pursuit.started<grace) {
+        pursuit.hadStars |= active;
+        return;
+    }
+    if (!++sequence) ++sequence;
+    pursuit={p,now,now+.15,now+(active?.5:.15),sequence,0,active};
+    util::notify("Clearing the heat");
+}
 
 void clearHeat() {
     if (!supported()) return;
     start("Clearing the heat", [] {
-        int cleared = 0, top = 0;
-        auto clear = [&](uintptr_t r) {
-            uint32_t tier = 0;
-            if (isRecord(r, &tier) && swap32(r + kTierOff, tier, 0)) { ++cleared; top = std::max(top, tierOf(tier)); }
-        };
-        for (const Rec& r : g_recs) clear(r.at);  // the known ones at once: the game ends the heat as soon as they're 0
-        uintptr_t found[kMaxRecords];
-        const int n = find(found, kMaxRecords);   // and any others
-        for (int i = 0; i < n; ++i) clear(found[i]);
-        forgetGone();
-        util::log("heat: %d record(s) cleared (highest heat level %d)", cleared, top);
+        int top=0;
+        const int cleared=clearRecords(top);
         if (cleared) util::notify(cleared == 1 ? "Heat cleared (%d police record, heat level %d)" : "Heat cleared (%d police records, heat level %d)", cleared, top);
         else util::notify("No heat to clear");
     });
@@ -332,6 +457,7 @@ bool* carIcon() { return &g_carIcon; }
 void iconsChanged() { icons("Looking for the police records"); }
 
 void tick(double now) {  // UI fiber: once a second, drops the records the game has ended
+    pursuitTick(now);
     if (now < g_nextCheck || g_busy || g_recs.empty()) return;
     g_nextCheck = now + 1.0;
     forgetGone();

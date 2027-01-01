@@ -1,7 +1,7 @@
 #pragma once
 #include "kerosene.h"
 
-// Shared only by the two driving effects and police stops. Type 6 is
+// Shared by the street effects and police stops. Type 6 is
 // common for live traffic in Vice Beach, but is not a general street
 // population flag. Never use this exception for possession or pedestrians.
 namespace streettraffic {
@@ -48,5 +48,66 @@ inline bool driver(Vehicle v,Ped p){
             const auto group=ENTITY::GET_ENTITY_POPULATION_TYPE(occupant);
             return group>=1 && group<=6;
         });
+}
+inline bool streamed(std::vector<Vehicle>& out,Vector3 center,float radius){
+    static const bool supported=
+        game::nativeOk(0xCCDFF9A55E50E9F7ull) && game::nativeOk(0xEFAB646D8ED43960ull) &&
+        game::nativeOk(0xAC10A3892CF89A2Eull) && game::nativeOk(0xF9ACE1E1A64A83B4ull) &&
+        game::nativeOk(0x539FE756AA0D1C8Aull) && game::nativeOk(0xF05489EDD8A5D1D3ull) &&
+        game::nativeOk(0xE8C8E64C1A873751ull);
+    if(!supported)return false;
+    const int set=ITEMSET::CREATE_ITEMSET(TRUE);
+    if(!set||!ITEMSET::IS_ITEMSET_VALID(set))return false;
+    struct Release {
+        int set;
+        ~Release(){ITEMSET::DESTROY_ITEMSET(set);}
+    } release{set};
+    constexpr int vehicleType=2;
+    const int found=ENTITY::_GET_ENTITIES_NEAR_POINT(center,radius,set,vehicleType);
+    const int count=ITEMSET::GET_ITEMSET_SIZE(set);
+    // Reject malformed counts instead of reading indices outside the collection.
+    if(found<0||count<=0||count>16384)return false;
+    const auto before=out.size();
+    out.reserve(before+size_t(count));
+    for(int i=0;i<count;++i){
+        const int item=ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(i,set);
+        const auto v=MISC::_GET_VEHICLE_FROM_INDEXED_ITEM(item);
+        if(v.valid())out.push_back(v);
+    }
+    return out.size()>before;
+}
+
+// The player AI list can consist entirely of parked cars. Include streamed
+// vehicles around this block, then deduplicate before applying an impulse.
+inline std::vector<Vehicle> nearby(float radius,int limit) {
+    auto list=game::nearbyVehicles(radius,limit);
+    const auto me=game::me();
+    if(!game::exists(me))return {};
+    const auto origin=game::coords(me);
+    if(!streamed(list,origin,radius)){
+        auto observers=game::nearbyPeds(radius,16);
+        for(auto p:observers){
+            const auto v=PED::GET_VEHICLE_PED_IS_USING(p,FALSE);
+            if(v.valid())list.push_back(v);
+        }
+    }
+    std::sort(list.begin(),list.end(),[](Entity a,Entity b){
+        return a.a<b.a||(a.a==b.a&&a.b<b.b);
+    });
+    list.erase(std::unique(list.begin(),list.end()),list.end());
+    std::vector<Vehicle> out,empty;
+    for(auto car:list){
+        if(!game::exists(car)||!ENTITY::IS_ENTITY_A_VEHICLE(car))continue;
+        if(!(game::dist(game::coords(car),origin)<=radius))continue;
+        // A row of parked vehicles must not hide a single live driver.
+        if(VEHICLE::GET_PED_IN_VEHICLE_SEAT(car,-1).valid())out.push_back(car);
+        else empty.push_back(car);
+        if(int(out.size())>=limit)break;
+    }
+    for(auto car:empty){
+        if(int(out.size())>=limit)break;
+        out.push_back(car);
+    }
+    return out;
 }
 } // namespace streettraffic

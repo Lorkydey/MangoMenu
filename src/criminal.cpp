@@ -38,75 +38,118 @@ constexpr int kIrredeemableCondition = 3;
 constexpr float kMinScore = -100.f, kMaxScore = 10.f;
 constexpr double kLockEvery = 1.0;
 
+struct Profile {
+    float score = 0;
+    int condition = 0;
+};
 struct Character {
-    int pick = 0;          // the Profile list's position (Enter applies it)
-    float score = 0;       // the Score row
+    int pick = 0;
+    float score = 0;
     bool lock = false;
-    float lockScore = 0;   // what Lock keeps
-    int lockCondition = 0;
+    Profile target;  // last edit, or the game's value when Lock was enabled
+    bool pending = false;
+    bool retried = false;
+    double checkAt = 0;
 };
 Character g[2];
 double g_nextLock = 0;
 
 float clampScore(float v) { return v < kMinScore ? kMinScore : v > kMaxScore ? kMaxScore : v; }
-float score(int who) { return vh::invoke<float>(kGetScore, kKey[who]); }
-int condition(int who) { return vh::invoke<int>(kGetCondition, kKey[who]); }
-void setScore(int who, float v) { vh::invoke<void>(kSetScore, kKey[who], clampScore(v)); }
-void setCondition(int who, int c) { vh::invoke<void>(kSetCondition, kKey[who], c); }
+Profile readProfile(int who) {
+    return {vh::invoke<float>(kGetScore, kKey[who]), vh::invoke<int>(kGetCondition, kKey[who])};
+}
 std::string nameOf(int index) { return i18n::tr(kNames[index]); }
-std::string whoName(int who) { return i18n::tr(kWho[who]); }  // shown: translated (Jason -> 杰森); the log keeps English
+std::string whoName(int who) { return i18n::tr(kWho[who]); }
 
-// The profile as the menu lists it (0-4): from the game's own profile, else from the score's band.
-int pickOf(int who) {
-    if (condition(who) == kIrredeemableCondition) return kIrredeemable;
+int band(float s) { return s > -11.f ? 0 : s > -41.f ? 1 : s > -71.f ? 2 : 3; }
+int pickOf(int who, Profile p) {
+    if (p.condition == kIrredeemableCondition) return kIrredeemable;
     const int v = vh::invoke<int>(kGetProfile, kKey[who]);
     for (int i = 0; i < 4; ++i)
         if (kProfileValue[i] == v) return i;
-    const float s = score(who);
-    return s > -11.f ? 0 : s > -41.f ? 1 : s > -71.f ? 2 : 3;
+    return band(p.score);
 }
 
-// Lock keeps what the character has now (after a change from here, that change).
-void relock(int who) {
-    if (!g[who].lock) return;
-    g[who].lockScore = score(who);
-    g[who].lockCondition = condition(who);
+bool matches(Profile actual, Profile target) {
+    return actual.condition == target.condition && std::fabs(actual.score - target.score) < 0.01f;
 }
 
-void applyProfile(int who, int index) {
+// All three rows must reflect the same read. A rebuild during a delayed write mustn't lose the user's choice.
+void syncRows(int who, Profile p, int pick) {
+    auto& ch = g[who];
+    if (ch.pending || !std::isfinite(p.score)) return;
+    ch.pick = pick;
+    ch.score = clampScore(std::round(p.score));
+}
+
+void writeProfile(int who, Profile actual, Profile target) {
+    if (!std::isfinite(actual.score) || !std::isfinite(target.score)) return;
+    if (actual.condition != target.condition)
+        vh::invoke<void>(kSetCondition, kKey[who], target.condition);
+    if (std::fabs(actual.score - target.score) >= 0.01f)
+        vh::invoke<void>(kSetScore, kKey[who], clampScore(target.score));
+}
+
+void edit(int who, bool byProfile) {
     if (!supported()) return util::notify("Criminal Profile needs natives this game build doesn't have");
-    if (index == kIrredeemable) {
-        setCondition(who, kIrredeemableCondition);
-    } else {
-        if (condition(who) != 0) setCondition(who, 0);  // Irredeemable (or a cracked Psycho) first goes
-        setScore(who, kScoreOf[index]);
+    auto& ch = g[who];
+    const Profile actual = readProfile(who);
+    if (!std::isfinite(actual.score)) {
+        util::notify("%s's profile didn't change (the game reports %s)", whoName(who).c_str(), "?");
+        return;
     }
-    relock(who);
-    const int now = pickOf(who);
-    g[who].score = score(who);
-    util::log("criminal: %s -> %s: reads %s, score %.1f, condition %d", kWho[who], kNames[index], kNames[now], g[who].score, condition(who));
-    if (now == index) util::notify("%s is now %s", whoName(who).c_str(), nameOf(index).c_str());
-    else util::notify("%s's profile didn't change (the game reports %s)", whoName(who).c_str(), nameOf(now).c_str());
+    Profile target = ch.pending ? ch.target : actual;
+    if (byProfile) {
+        if (ch.pick == kIrredeemable) target.condition = kIrredeemableCondition;
+        else target = {kScoreOf[ch.pick], 0};
+    } else {
+        target.score = clampScore(ch.score);
+        if (target.condition == kIrredeemableCondition) target.condition = 0;
+        ch.pick = band(target.score);
+    }
+    // Set the lock target BEFORE writing. A late readback must never restore the previous lock.
+    ch.target = target;
+    ch.score = clampScore(std::round(target.score));
+    writeProfile(who, actual, target);
+    const Profile read = readProfile(who);
+    ch.pending = !matches(read, target);
+    ch.retried = false;
+    ch.checkAt = util::now() + 0.15;
+    if (!ch.pending) syncRows(who, read, pickOf(who, read));
+    if (byProfile)
+        util::log("criminal: %s -> %s, score %.1f, condition %d%s", kWho[who], kNames[ch.pick],
+                  target.score, target.condition, ch.pending ? " (pending)" : "");
 }
 
-void applyScore(int who) {
-    if (!supported()) return;
-    if (condition(who) == kIrredeemableCondition) setCondition(who, 0);  // a score is a profile: Irredeemable goes
-    setScore(who, g[who].score);
-    relock(who);
-    g[who].pick = pickOf(who);
+// Give a port with deferred writes one retry. A failed edit mustn't turn into an endless lock retry.
+void checkEdit(int who, double now) {
+    auto& ch = g[who];
+    Profile actual = readProfile(who);
+    if (!matches(actual, ch.target) && !ch.retried) {
+        writeProfile(who, actual, ch.target);
+        ch.retried = true;
+        ch.checkAt = now + 0.4;
+        return;
+    }
+    ch.pending = false;
+    const int pick = pickOf(who, actual);
+    if (!matches(actual, ch.target)) {
+        util::log("criminal: %s edit not confirmed, score %.1f, condition %d", kWho[who], actual.score, actual.condition);
+        if (std::isfinite(actual.score)) ch.target = actual;
+        else ch.lock = false;
+        util::notify("%s's profile didn't change (the game reports %s)", whoName(who).c_str(),
+                     std::isfinite(actual.score) ? nameOf(pick).c_str() : "?");
+    }
+    syncRows(who, actual, pick);
 }
 
 std::string nowText(int who) {
-    static double next[2] = {0, 0};
-    static std::string text[2];
-    const double t = util::now();
-    if (t < next[who]) return text[who];
-    next[who] = t + 0.5;
-    if (!supported()) return text[who] = "";
-    const float s = score(who);
-    if (!std::isfinite(s)) return text[who] = "?";
-    return text[who] = util::fmt("%s (%.0f)", nameOf(pickOf(who)).c_str(), s);
+    if (!supported()) return "";
+    const Profile actual = readProfile(who);
+    if (!std::isfinite(actual.score)) return "?";
+    const int pick = pickOf(who, actual);
+    syncRows(who, actual, pick);
+    return util::fmt("%s (%.0f)", nameOf(pick).c_str(), actual.score);
 }
 }  // namespace
 
@@ -118,24 +161,26 @@ bool supported() {
 
 std::string current(int who) { return who == 0 || who == 1 ? nowText(who) : std::string(); }
 
+void reset() {
+    for (auto& ch : g) ch = {};
+    g_nextLock = 0;
+}
+
 void tick(double now) {
-    if (now < g_nextLock || (!g[0].lock && !g[1].lock)) return;
-    g_nextLock = now + kLockEvery;
+    const bool checkLocks = now >= g_nextLock && (g[0].lock || g[1].lock);
+    if (!checkLocks && !g[0].pending && !g[1].pending) return;
     if (!supported()) return;
-    // Lock: the game moves the score as you play (violence toward Psycho, clean jobs toward Professional), and its own
-    // scripts can set the condition; a locked character is put back within a second when either moves.
+    if (checkLocks) g_nextLock = now + kLockEvery;
     for (int who = 0; who < 2; ++who) {
-        if (!g[who].lock) continue;
-        const int c = condition(who);
-        if (c != g[who].lockCondition) {
-            util::log("criminal: %s's condition went %d while locked: back to %d", kWho[who], c, g[who].lockCondition);
-            setCondition(who, g[who].lockCondition);
+        auto& ch = g[who];
+        if (ch.pending) {
+            if (now >= ch.checkAt) checkEdit(who, now);
+            continue;
         }
-        const float s = score(who);
-        if (std::isfinite(s) && std::fabs(s - g[who].lockScore) >= 0.5f) {
-            util::log("criminal: %s's score went %.1f while locked: back to %.1f", kWho[who], s, g[who].lockScore);
-            setScore(who, g[who].lockScore);
-        }
+        if (!checkLocks || !ch.lock) continue;
+        const Profile actual = readProfile(who);
+        if (actual.condition != ch.target.condition || std::fabs(actual.score - ch.target.score) >= 0.5f)
+            writeProfile(who, actual, ch.target);
     }
 }
 
@@ -145,10 +190,9 @@ int buildMenu() {
         const bool ok = supported();
         const std::vector<std::string> names(std::begin(kNames), std::end(kNames));
         for (int who = 0; who < 2; ++who) {
-            if (ok) {  // the rows start on what the game has now
-                g[who].pick = pickOf(who);
-                const float s = score(who);
-                if (std::isfinite(s)) g[who].score = clampScore(std::round(s));
+            if (ok && !g[who].pending) {
+                const Profile p = readProfile(who);
+                syncRows(who, p, pickOf(who, p));
             }
             const std::string wn = whoName(who);
             const char* w = wn.c_str();
@@ -156,16 +200,14 @@ int buildMenu() {
                    "score (from -100, Psycho, to +10, Professional)."), [who] { return nowText(who); });
             if (!ok) m.na();
             m.list(util::fmt(i18n::tr("%s's Profile").c_str(), w), &g[who].pick, names,
-                   util::fmt(i18n::tr("Pick a profile and press Enter (A): %s has it at once, in the pause menu and the check-in "
-                             "screen too. Irredeemable, the profile the game never takes back, is set the same way, and picking "
-                             "another profile takes it away again.").c_str(), w))
+                   util::fmt(i18n::tr("Use Left or Right to change %s's profile immediately. If locked, the new profile stays locked. Choose another profile to clear Irredeemable.").c_str(), w),
+                   [who] { edit(who, true); })
                 .noWrap()
-                .onEnter([who] { applyProfile(who, g[who].pick); })
                 .noSave();  // the game's own progress: never set back at a start (Remember Options)
             if (!ok) m.na();
             m.real(util::fmt(i18n::tr("%s's Score").c_str(), w), &g[who].score, kMinScore, kMaxScore, 1.f, "%.0f",
-                   i18n::tr("The exact score behind the profile, set as you change it: above -11 Professional, -41 to -11 Hardened, "
-                            "-71 to -41 Violent, -100 to -71 Psycho."), [who] { applyScore(who); })
+                   i18n::tr("Changing the score also changes the profile. Professional: -10 to +10. Hardened: -40 to -11. Violent: -70 to -41. Psycho: -100 to -71."),
+                   [who] { edit(who, false); })
                 .noSave();
             if (!ok) m.na();
             m.toggle(util::fmt(i18n::tr("Lock %s's Profile").c_str(), w), &g[who].lock,
@@ -174,9 +216,14 @@ int buildMenu() {
                      [who] {
                          if (!g[who].lock) return;
                          if (!supported()) { g[who].lock = false; return; }
-                         g[who].lockScore = score(who);
-                         g[who].lockCondition = condition(who);
-                         util::notify("%s's profile locked on %s", whoName(who).c_str(), nameOf(pickOf(who)).c_str());
+                         auto& ch = g[who];
+                         if (!ch.pending) {
+                             const Profile p = readProfile(who);
+                             if (!std::isfinite(p.score)) { ch.lock = false; return; }
+                             ch.target = p;
+                             syncRows(who, p, pickOf(who, p));
+                         }
+                         util::notify("%s's profile locked on %s", whoName(who).c_str(), nameOf(ch.pick).c_str());
                      })
                 .saveAs(std::string("Lock ") + kWho[who] + "'s Profile");  // English, whatever the menu's language
             if (!ok) m.na();

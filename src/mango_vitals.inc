@@ -39,7 +39,7 @@ void mangoVitals(float x,float y,float w,float h) {
             if(value>0 && max>0)rect(left,barY,span*std::min(1.f,float(value)/max),thickness,color);
         }
     };
-    stat(0,"HEALTH",live.hp,live.hpMax,0xB6EA52FF);
-    stat(1,"ARMOR",live.armor,live.armorMax,0x6BCEF8FF);
-    stat(2,"WANTED",live.stars,6,0xFFB232FF);
+    stat(0,"HEALTH",live.hp,live.hpMax,g_look.compact?th::On:0xB6EA52FF);
+    stat(1,"ARMOR",live.armor,live.armorMax,g_look.compact?0x87BFFDFF:0x6BCEF8FF);
+    stat(2,"WANTED",live.stars,6,g_look.compact?accent():0xFFB232FF);
 }

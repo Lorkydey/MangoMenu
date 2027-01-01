@@ -90,6 +90,8 @@ float GET_FINAL_RENDERED_CAM_FOV(){return 50.f;}
 namespace CLOCK {int GET_CLOCK_HOURS(){return 12;}int GET_CLOCK_MINUTES(){return 3;}}
 static uint64_t fakeClock=92000;
 #define GetTickCount64() fakeClock
+// This isolated fixture exercises the character path with no tool active.
+namespace physgun { bool frame(unsigned,unsigned,float,uint32_t*,uint32_t*,unsigned){return false;} }
 #include "mango_cj_live.inc"
 int wmain(int argc,wchar_t**argv){
     assert(argc==2);dir=std::wstring(argv[1])+L"\\";
@@ -204,7 +206,8 @@ int wmain(int argc,wchar_t**argv){
     const auto old=sessionSeen;
     game::riding=false;tick();assert(alpha[2]==255&&sessionSeen!=old);
     fakeClock+=40;tick();assert(alpha[2]==0);
-    cjlocal::off();assert(clears==2&&alpha[2]==255&&!cjlocal::on);
+    cjlocal::unload();assert(clears==2&&alpha[2]==255&&!cjlocal::on);
+    assert(!cjlocal::asset && !cjlocal::scratch.capacity() && !frame());
     puts("PASS portable CJ first present, weapon stall, vehicle suppression, fresh session, clear");
     return 0;
 }

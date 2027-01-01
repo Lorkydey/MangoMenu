@@ -230,7 +230,7 @@ int buildMenu() {
     int id = ui::create("Creator & Freecam", "creator_freecam");
     ui::get(id)
         .toggle("Ghost Observer Mode", &g_ghost,
-                "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Settings > Hotkeys (F9 unless changed).",
+                "Freeze and hide your character with a free camera. Set a shortcut in Settings > Hotkeys.",
                 [] { bool want = g_ghost; g_ghost = !want; ghost(want); })
         .noSave()  // Ghost Observer and the freecam never come back by themselves (Remember Options)
         .toggle("Detached Freecam", &g_wantOn,
@@ -256,7 +256,7 @@ int buildMenu() {
 }
 
 void tick(double now, float dt) {
-    // Hotkey (Settings > Hotkeys; F9 unless changed) toggles Ghost Observer.
+    // Optional Ghost Observer shortcut (Settings > Hotkeys).
     if (ui::hotkeyPressed(ui::Hotkey::Ghost)) ghost(!g_ghost);
 
     if (g_wantOn && g_mode == OFF) start();
@@ -301,9 +301,14 @@ void tick(double now, float dt) {
 }
 
 void drawHud() {
-    if (g_mode == OFF || ui::hidden() || ui::isOpen()) return;
-    std::string s = util::fmt("FREECAM %s   speed %.1fx   FOV %.0f   |   WASD move  Space/Ctrl up/down  Shift fast  Z/X zoom  %s exit ghost",
-                              g_mode == NOCLIP ? i18n::tr("(no-clip)").c_str() : "", g_speed, g_fov, ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str());
+    if (g_mode == OFF || !ui::gameplayHintsEnabled() || ui::hidden() || ui::isOpen()) return;
+    std::string s = util::fmt("FREECAM %s   speed %.1fx   FOV %.0f   |   WASD move  Space/Ctrl up/down  Shift fast  Z/X zoom",
+                              g_mode == NOCLIP ? i18n::tr("(no-clip)").c_str() : "", g_speed, g_fov);
+    if (g_ghost) {
+        const auto key=ui::hotkey(ui::Hotkey::Ghost);
+        if (key) s+="  "+ui::keyName(key)+" exit ghost";
+        else s+="  "+ui::keyName(ui::hotkey(ui::Hotkey::Menu))+" / "+i18n::tr("Ghost Observer Mode");
+    }
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(2), ui::accent());
