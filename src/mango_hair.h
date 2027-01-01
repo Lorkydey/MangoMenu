@@ -5,6 +5,23 @@
 
 namespace wardrobe::salon {
 
+// The game exposes discrete cuts, not an arbitrary strand-length morph.
+// Classify base catalogue names only (never localized labels or dye names).
+inline int lengthGroup(const std::string& name){
+    auto has=[&](const char* token){return name.find(token)!=std::string::npos;};
+    if(has("Buzz Cut") || has("Induction Cut") || has("Shaved Close"))return 1;
+    if(has("Pixie") || has("Short ") || has("Crew Cut") || has("Caesar") ||
+       has("French Crop") || has("Close Sides"))return 2;
+    if(name.rfind("Long ",0)==0 || has("Flowing ") || has("Box Braids"))return 4;
+    if(has("Mid Length") || has("Shoulder Length") || has("Bob") || has("Lob") ||
+       has("Mullet") || has("Shaggy") || has("Beachy Waves") || has("Curtains"))return 3;
+    if(has("Knot") || has("Bun") || has("Ponytail") || has("Braid") ||
+       has("Cornrows") || has("Updo") || has("Topknot"))return 5;
+    if(has("Hawk") || has("Mohawk") || has("Fade") || has("Flat Top") ||
+       has("Spiky") || has("Quiff") || has("Undercut"))return 2;
+    return 0; // Unspecified lengths stay visible under All.
+}
+
 inline bool fitsLead(int gender,int male){
     return (male==0 || male==1) && (!gender || gender==(male?1:2));
 }

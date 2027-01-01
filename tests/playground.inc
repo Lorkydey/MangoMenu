@@ -139,6 +139,18 @@ static void checkPlayground(){
     c.set("duration","90");c.set("modifiers","1x");assert(!mx::loadChallenge(c));
     c.set("modifiers","11");
     const int chaosPage=mangoTarget(funPage,"Chaos Mode");
+    auto& roll=named(funPage,"Chaos Roulette");
+    assert(roll.b && !*roll.b && roll.fn && !roll.remember);
+    assert(roll.b==named(chaosPage,"Chaos Mode").b);
+    assert(*named(chaosPage,"Seconds").i==30 && *named(chaosPage,"Show Countdown").b);
+    assert(named(chaosPage,"Next Event").fn);
+    *roll.b=true;roll.fn();
+    assert(mx::rouletteOn());
+    ui::push(chaosPage);capture(L"ChaosRoulette");assert(testInBounds());ui::pop();
+    named(chaosPage,"Next Event").fn();
+    *roll.b=false;roll.fn();
+    assert(!mx::rouletteOn());
+    puts("PASS Chaos Roulette toggle, settings, skip, 30 second default, layout and stop");
     auto drivers=named(chaosPage,"Angry Drivers").b,gravity=named(chaosPage,"Reverse Gravity").b,hot=named(chaosPage,"Floor Is Lava").b;
     *drivers=true;
     assert(mx::loadChallenge(c) && *drivers && *gravity && *hot && !ui::isOpen());

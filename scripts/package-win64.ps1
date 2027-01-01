@@ -3,20 +3,22 @@
 [CmdletBinding(DefaultParameterSetName='Build')]
 param(
     [Parameter(ParameterSetName='Check',Mandatory=$true)][string]$Archive,
-    [Parameter(ParameterSetName='Build')][string]$OutputDirectory = (Join-Path $PSScriptRoot '..\out')
+    [Parameter(ParameterSetName='Build')][string]$OutputDirectory = (Join-Path $PSScriptRoot '..\out'),
+    [string]$BundleDirectory
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $project = Split-Path -Parent $PSScriptRoot
-$package = (Resolve-Path -LiteralPath (Join-Path $project 'out\package')).Path
+$stage = if ($BundleDirectory) { $BundleDirectory } else { Join-Path $project 'out\package' }
+$package = (Resolve-Path -LiteralPath $stage).Path
 $header = Get-Content -LiteralPath (Join-Path $project 'src\version.h') -Raw
 if ($header -cnotmatch '(?m)^#define MANGO_VERSION "([0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)\.[0-9]+)?)"[\t ]*\r?$') {
     throw 'Missing or invalid Mango version.'
 }
 $version = $Matches[1]
-$name = "MangoMenu-$version-win64.zip"
+$name = if ($BundleDirectory) { "MangoMenu-$version-with-Manager-win64.zip" } else { "MangoMenu-$version-win64.zip" }
 $create = $PSCmdlet.ParameterSetName -eq 'Build'
 
 # Compare every entry with the already verified staging tree. Reject wrappers,
@@ -26,7 +28,13 @@ foreach ($file in Get-ChildItem -LiteralPath $package -Recurse -File -Force) {
     $expected.Add($file.FullName.Substring($package.Length+1).Replace('\','/'), $file)
 }
 $plugin = 'mods/MangoMenu.asi'
-foreach ($path in $plugin, 'mods/ViceHook.dll', 'mods/MangoMenu/settings.default.ini', 'mods/MangoMenu/MangoPreviewCache.exe', 'mods/MangoMenu/characters/cj.msk', 'licenses/CJ-model.txt') {
+$required = @($plugin, 'mods/ViceHook.dll', 'mods/MangoMenu/settings.default.ini', 'mods/MangoMenu/MangoPreviewCache.exe', 'mods/MangoMenu/characters/cj.msk')
+if ($BundleDirectory) {
+    $required += 'Mango Manager/MangoManager.exe','Mango Manager/Mango.NOTICES.zip','Mango Manager/INSTALL.txt'
+} else {
+    $required += 'licenses/CJ-model.txt'
+}
+foreach ($path in $required) {
     if (!$expected.ContainsKey($path)) { throw "Missing $path in staging" }
 }
 $marker = "MANGO-MENU:$version" + ':'

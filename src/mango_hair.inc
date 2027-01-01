@@ -46,6 +46,19 @@ bool remember(int male,uint32_t id){
     watches[male]=Watch{};
     return true;
 }
+// GET_OUTFIT can report the last individual garment (even a shirt or a
+// pair of glasses). Keep story sets and unknown overrides protected. This
+// classification is local to hair and never clears the story outfit slot.
+bool permitsHair(uint32_t id,int male){
+    if(!id || salonItem(id))return true;
+    auto* c=catalog(id);
+    if(!c || !closet::wearable(*c) || !fitsLead(c->gender,male))return false;
+    for(auto slot:{c->cat,c->parts}){
+        const auto name=kCats[slot].name;
+        if(!strcmp(name,"Other") || !strcmp(name,"Outfits & Uniforms"))return false;
+    }
+    return true;
+}
 int lead(Ped p){
     if(game::me()!=p || !alive(p) || game::basePed()!=p || wearlook::active() ||
        STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT() ||
@@ -53,7 +66,7 @@ int lead(Ped p){
     for(int i:{0,1}){
         auto hash=i?kJason:kLucia;
         if(PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(hash))==p)
-            return outfitOverride(hash)?-1:i;
+            return permitsHair(uint32_t(vh::invoke<int>(kGetOutfit,hash)),i)?i:-1;
     }
     return -1;
 }
@@ -163,6 +176,35 @@ void markApplied(Ped p,uint32_t id){
     }),mine.end());
     mine.push_back(id);
 }
+bool applyCut(Ped p,int male,uint32_t id){
+    if(running || jobs::busy() || jobs::queued()){util::notify("Wait for the current change");return false;}
+    if(wearingLook())return false;
+    if(lead(p)!=male){
+        util::log("Studio: hair blocked for lead %d, outfit %08X",male,outfitOverride(male?kJason:kLucia));
+        util::notify("Switch to this character in free roam.");
+        return false;
+    }
+    const auto outfit=outfitOverride(male?kJason:kLucia);
+    running=jobs::post("Applying hairstyle",[p,male,id,outfit]{
+        Look from,to,shown;
+        auto current=[=]{return lead(p)==male && !closet::order.running;};
+        // The cut itself may change GET_OUTFIT. Check the original
+        // identifier only until the first write, then verify the mesh.
+        auto unchanged=[&]{return current() && outfitOverride(male?kJason:kLucia)==outfit;};
+        bool ok=unchanged() && readLook(p,from) && from.restorable &&
+            (from.has(id) || (target(p,male,id,to) && swapHair(p,male,from,to,shown,unchanged)));
+        if(ok && current()){
+            markApplied(p,id);
+            remember(male,id);
+        }else{
+            util::log("Studio: could not verify hair %08X, lead %d, outfit %08X",id,lead(p),storyOutfit());
+            util::notify("Hairstyle unavailable");
+        }
+        running=false;
+        if(ui::isOpen())ui::refresh();
+    });
+    return running;
+}
 // All browsing uses the studio stand-in. Only an explicit selection is
 // allowed to stream a change to the player or to touch hair.ini.
 bool menu(ui::Menu& m){
@@ -181,34 +223,22 @@ bool menu(ui::Menu& m){
         if(!pins[male])return;
         if(!running && game::me()==p && whoMale()==male && remember(male,0))ui::refresh();
     }).val([male]{auto* c=catalog(pins[male]);return c?label(*c):i18n::tr("On");});
+    static int length[2]{};
+    m.list("Hair Length",&length[male],{"All","Buzz Cut","Short","Medium","Long","Tied or braided"},
+           "Browse cuts by length. Select a style to wear it.",[]{ui::refresh();}).noSave();
     Look now;readLook(p,now);
     auto filter=util::lower(m.filter);
     bool listed=false;
     for(const auto& c:kItems){
         if(!style(c,male) || !genderFits(c,male==1,g_storyKey) ||
            (g_ownedOnly && !owned(c.id) && !closet::local(c) && pins[male]!=c.id))continue;
+        if(length[male] && lengthGroup(kStr[c.name])!=length[male])continue;
         auto name=label(c);
         if(!filter.empty() && util::lower(name).find(filter)==std::string::npos)continue;
         const auto id=c.id;
         listed=true;
         m.action(name,"Select to wear and remember this cut.",[p,male,id]{
-            if(running || jobs::busy() || jobs::queued())return util::notify("Wait for the current change");
-            if(lead(p)!=male)return util::notify("Try again in free roam");
-            running=jobs::post("Applying hairstyle",[p,male,id]{
-                Look from,to,shown;
-                auto current=[=]{return lead(p)==male && !closet::order.running;};
-                bool ok=current() && readLook(p,from) && from.restorable &&
-                    (from.has(id) || (target(p,male,id,to) && swapHair(p,male,from,to,shown,current)));
-                if(ok && current()){
-                    markApplied(p,id);
-                    remember(male,id);
-                }else{
-                    util::log("Studio: could not verify hair %08X, lead %d, outfit %08X",id,lead(p),storyOutfit());
-                    util::notify("Hairstyle unavailable");
-                }
-                running=false;
-                if(ui::isOpen())ui::refresh();
-            });
+            applyCut(p,male,id);
         }).val([on=now.has(id)]{return on?i18n::tr("Wearing"):std::string{};});
         fitting::bind(m,id,true);
     }

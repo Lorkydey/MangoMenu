@@ -414,7 +414,7 @@ static void visit(Vector3 where,const char* name){
     if(active())return util::notify("Restore the ocean first");
     if(!playable(game::me())||teleport::busy()||game::vehicle().valid()||noclip::active())
         return util::notify("Stand on foot in free roam");
-    teleport::Request r;r.to=where;r.label=name;teleport::go(r);
+    teleport::Request r;r.to=where;r.label=i18n::tr(name);teleport::go(r);
 }
 void build(int page){
     int menu=ui::create("Tsunami","mx_ocean");
@@ -447,7 +447,7 @@ void build(int page){
      .info("Phase","Wave number and time left.",[]{
          if(!active())return std::string("Off");
          if(wave.held)return std::string("Holding");
-         return util::fmt("%s %d/%d | %.0fs",wave.frame.name(),wave.frame.index+1,wave.plan.waves,wave.plan.end()-wave.elapsed);
+         return util::fmt("%s %d/%d | %.0fs",i18n::tr(wave.frame.name()).c_str(),wave.frame.index+1,wave.plan.waves,wave.plan.end()-wave.elapsed);
      })
      .info("Water Offset","Global rise above the normal sea.",[]{return util::fmt("%+.1f m",wave.offset);})
      .info("Water Renderer","The local FSR renderer adds a breaking face above the native ocean.",[]{

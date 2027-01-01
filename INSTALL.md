@@ -1,10 +1,14 @@
-# Mango Menu 1.1.0-beta.28
+# Mango Menu 1.1.0-beta.29
 
 Mango Menu for **offline story mode** on Windows x64. Requires your own GTA VI Xbox Series **1.0.2.1** and a runtime that can load ViceHook and ASI mods. Profile tests simulate launchers. They do not establish in-game compatibility with every release. This package has no native PS5 or Linux binary.
 
 ## Install
 
-Download the **`-win64.zip`** asset from [Mango Menu releases](https://github.com/Lorkydey/MangoMenu/releases). For beta 28, the file is `MangoMenu-1.1.0-beta.28-win64.zip`. Only the Windows package contains the compiled plugin. Both `-source.zip` and GitHub’s **Source code (zip)** are for developers.
+Choose a Windows x64 download from [Mango Menu releases](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.29).
+
+- **MangoMenu-1.1.0-beta.29-with-Manager-win64.zip** includes the menu and the Windows app. The Manager needs .NET Framework 4.8 and the Microsoft Edge WebView2 Runtime.
+- **MangoMenu-1.1.0-beta.29-win64.zip** includes the menu alone. You can add the Manager later.
+- Both Windows downloads contain `mods/MangoMenu.asi`. The source ZIPs are for developers.
 
 1. Close the game. Back up your saves or start a separate story profile. Money, inventory and character changes can persist.
 2. Extract the ZIP. Open the mods folder selected by your launcher. See [Windows profiles](#windows-profiles) below.
@@ -21,7 +25,8 @@ mods/
     ...
 ```
 
-4. Start your game normally with native mods enabled. Once you control your character, press **F11**, or **F4** on SHADDER. Throughout this guide, F11 refers to your menu key.
+4. If you chose the bundle, copy the complete `Mango Manager` folder **beside** the active `mods` folder. Keep its files together. Open `Mango Manager/MangoManager.exe` on Windows and check **Settings → Installation**. [Manager guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.29/manager/README.md)
+5. Start your game normally with native mods enabled. Once you control your character, press **F11**, or **F4** on SHADDER. For the overlay, use windowed or borderless mode and select **Mango Manager**. Throughout this guide, F11 refers to your menu key.
 
 ## Mango Menu in French
 
@@ -65,6 +70,15 @@ Close the game and back up your existing mods folder and story saves. Replace **
 To use the optional Mechanic app with a separately installed PhoneSDK host, copy `mods/PhoneSDK/apps/mango_mechanic/` into the matching apps folder. Keep your other phone apps and settings.
 
 If you are upgrading from beta.14 or earlier, update **both** files for 3D previews. The reader lives in ViceHook. There is no separate gallery to install.
+
+## New in beta 29
+
+- **Mango Manager** opens on Windows or over a windowed or borderless game. Toggle Mango modules, scan your mods and review compatibility warnings.
+- **Workshop** lets you build outfits, customize weapons and vehicles, and share presets as `.mango` packs. Prepare a pack on Windows and find it in game.
+- **Menu layout** adds Modern and Classic navigation, saved looks with Delete, and optional Smart Pause. Use the Manager to rearrange or hide categories. [#36](https://github.com/Lorkydey/MangoMenu/issues/36)
+- **Controller shortcuts** can be changed or switched off. Holding both shoulders for the item wheel no longer opens Mango. [#37](https://github.com/Lorkydey/MangoMenu/issues/37)
+- **On-screen Messages** lets you silence notifications, hide control hints or turn both off. The shortcut checker flags conflicts, including F9 on Darner.
+- **Library** includes optional Nextbots, Physgun & Toolgun, Chaos Roulette, Super Speed, Don't Stop Driving and the Favorites Wheel. Your pins stay saved when the wheel is off.
 
 ## New in beta 28
 
@@ -153,11 +167,13 @@ Beta builds include newer prereleases and stable releases. Stable builds check s
 | Space / Ctrl | Rise / descend |
 | Shift / Alt | Speed up / slow down |
 
+To silence Mango during play, set **Settings → On-screen Messages → Off**. Choose **Notifications Only** to hide control hints, or **Hints Only** to silence pop-ups. This preference also applies at startup. It keeps the menu, game HUD and other mods available. In settings.ini, use `mango_messages=3` for Off or `mango_messages=0` for All.
+
 Land before turning flight off. **Settings → Detailed Help** expands hints. **EXP** means experimental. Confirm a cash removal twice within four seconds. Leave at least $1 in your wallet.
 
 ### Controller on Windows
 
-Hold **RB** (PlayStation **R1**) and press **D-pad Left** to open or close Mango. **Settings → Controller** shows the shortcuts for your pad. Change the opening combo in **Settings → Hotkeys**.
+Hold **RB** (PlayStation **R1**) and press **D-pad Left** to open or close Mango. In **Settings → Controller → Open / Close**, press **Right** to disable the pad shortcut or **A / Cross** to assign two buttons. Your keyboard shortcut still works. In settings.ini, `menu_pad=none` disables the combo and `menu_pad=auto` restores the default. Holding both bumpers while navigating the item wheel no longer opens Mango with the default combo.
 
 | Action | Xbox | PlayStation |
 | --- | --- | --- |
@@ -173,7 +189,7 @@ Hold **RB** (PlayStation **R1**) and press **D-pad Left** to open or close Mango
 | Move & Resize, smaller / larger | LT / RT | L2 / R2 |
 | Move & Resize, snap / reset | X / Y | Square / Triangle |
 
-**LB + RB / L1 + R1** stays free for masks. The Favorites Wheel is off by default. Turn it on under **Settings → Controller → Favorites Wheel**. For a controller shortcut, open **Settings → Hotkeys → Favorites Wheel** and assign two buttons. Pick a pair without **B / Circle** or the mask combo. Close Mango, hold your pair, aim with the right stick and release to use. Press **B / Circle** to cancel. On a keyboard, pin a row with **Ctrl+P** and hold **Alt+X** with the arrow keys to select.
+**LB + RB / L1 + R1** stays free for masks. The Favorites Wheel is off by default. Turn it on for the active profile in **F11 → Mango Manager → Favorites Wheel** or the desktop **Library**. **Settings → Controller** and **Quick Access** also control the same switch. For a controller shortcut, open **Settings → Hotkeys → Favorites Wheel** and assign two buttons. Pick a pair without **B / Circle** or the mask combo. Close Mango, hold your pair, aim with the right stick and release to use. Press **B / Circle** to cancel. On a keyboard, pin a row with **Ctrl+P** and hold **Alt+X** with the arrow keys to select.
 
 ## Car Hack
 
@@ -350,7 +366,7 @@ Build your own timed run in **FUN → Challenges → Custom Challenge**. Pick an
 
 Open **FUN → Mango Community** or **Quick Access → Workshop**. **Refresh GitHub** requests the curated catalog. The last valid catalog and starter packs work offline. **Popular** sorts by the last recorded GitHub thumbs-up counts. Unranked entries appear last.
 
-Use **Share Preset** to make a local file, then open **Local Packs** to review it. To submit, choose **Submit Creation → Copy Pack → Open GitHub Draft** and paste the text. Review it before posting. No creations are sent automatically. See [the catalog guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.28/workshop/README.md).
+Use **Share Preset** to make a local file, then open **Local Packs** to review it. To submit, choose **Submit Creation → Copy Pack → Open GitHub Draft** and paste the text. Review it before posting. No creations are sent automatically. See [the catalog guide](https://github.com/Lorkydey/MangoMenu/blob/v1.1.0-beta.29/workshop/README.md).
 
 ## Troubleshooting and removal
 

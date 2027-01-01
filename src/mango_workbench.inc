@@ -281,17 +281,28 @@ Parts heldChoices(uint32_t weapon,const Entity& obj){
     if(obj.valid())inventoryChoices(weapon,obj,menu);
     return menu;
 }
+// Several short catalog names also occur in vehicle handling and menu settings.
+// Give the weapon meanings their own translations, without changing the catalog.
+const char* mountLabel(const mango_native::Mount& mount) {
+    const std::string_view name=mount.label;
+    if(name=="Stock")return "Shoulder stock";
+    if(name=="Light")return "Weapon light";
+    if(name=="Grip")return "Gun grip";
+    if(name=="Slide")return "Pistol slide";
+    if(name=="Scope")return "Telescopic sight";
+    return mount.label;
+}
 std::string partTitle(uint32_t id,uint32_t weapon) {
     if(labels.count(id))return labels.at(id);
     if(auto p=partMount(weapon,id))
-        return util::fmt("%s %02u",p->label,p->number);
+        return util::fmt("%s %02u",i18n::tr(mountLabel(*p)).c_str(),p->number);
     return {};
 }
 std::string label(uint32_t id) {
     auto title=partTitle(id,draft.weapon);
     if(!title.empty())return title;
     if(labels.count(id))return labels.at(id);
-    for(const auto& entry:kWeaponTable)if(entry.hash==id)return entry.name;
+    for(const auto& entry:kWeaponTable)if(entry.hash==id)return i18n::nameHash("weapon",id,entry.name);
     return util::fmt("Part %08X",id);
 }
 void art(ui::Item& row,const Preset& p) {
@@ -304,10 +315,10 @@ void art(ui::Item& row,const Preset& p) {
     // Only draw recognizable categories. Unnamed parts are shown by ID
     // and can be named by the player after inspecting the equipped weapon.
     for(auto id:p.parts) {
-        auto title=partTitle(id,p.weapon);
         auto mount=partMount(p.weapon,id);
         if(mount && row.kit.size()<8*32)row.kit+=util::fmt("%08X",mount->id);
-        auto n=util::lower(title);
+        // Classify the raw catalog label or player alias, independent of the UI language.
+        auto n=util::lower(labels.count(id)?labels.at(id):mount?mount->label:"");
         auto has=[&](const char* q){return n.find(q)!=n.npos;};
         if(has("suppress")||has("silenc")||has("muzzle"))row.studioFlags|=1;
         if(has("scope")||has("sight")||has("optic")||has("reflex"))row.studioFlags|=2;
@@ -520,7 +531,7 @@ void apply(Preset p,bool fromBench) {
         ReleaseLoadout release;
         auto fail=[&](const char* reason){
             util::log("Workbench %08X (%zu parts): %s",p.weapon,p.parts.size(),reason);
-            util::notify("%s",reason);
+            util::notify("%s",i18n::tr(reason).c_str());
         };
         if(!actor.valid())return fail("Character changed");
         if(!p.parts.empty()){
@@ -570,8 +581,8 @@ void apply(Preset p,bool fromBench) {
             if(ui::isOpen())ui::refresh(); // F11 also refreshes this draft on reopen.
         }
         const bool inHand=held(p.weapon).valid();
-        util::notify(inHand?"Equipped %s  /  %zu %s":"Fitted %s in inventory  /  %zu %s",
-                     shownName(p.weapon).c_str(),p.parts.size(),p.parts.size()==1?"part":"parts");
+        util::notify(inHand?"Equipped %s  /  %zu part%s":"Fitted %s in inventory  /  %zu part%s",
+                     shownName(p.weapon).c_str(),p.parts.size(),i18n::plural(p.parts.size()));
     });
     // The worker owns a copy of the build. Leave presets and rejected requests open.
     if(g_applying && fromBench && ui::isOpen() && ui::currentMenu()==bench)ui::close();
@@ -632,9 +643,9 @@ void buildBench(ui::Menu& m) {
     }
     m.title=shownName(draft.weapon);
     auto asset=listing(draft.weapon);
-    if(!asset)m.title+="   /   Illustration";
-    else if(asset->similar)m.title+="   /   Related model";
-    if(previewOnly && !available.empty())m.title+="   /   Check on equip";
+    if(!asset)m.title+="   /   "+i18n::tr("Illustration");
+    else if(asset->similar)m.title+="   /   "+i18n::tr("Related model");
+    if(previewOnly && !available.empty())m.title+="   /   "+i18n::tr("Check on equip");
     if(available.empty()){
         m.info("No accessories","No supported parts reported for this weapon.");
         if(editId)m.action("Delete Preset","Remove this unavailable build.",deletePreset);
@@ -642,7 +653,7 @@ void buildBench(ui::Menu& m) {
         return;
     }
     if(!previewOnly && editingSet>=0){
-        m.action("Update Loadout","Save these parts to "+editingName+".",[]{
+        m.action("Update Loadout",util::fmt("Save these parts to %s.",editingName.c_str()),[]{
             if(g_applying || multi::locked())return util::notify("Wait for the current loadout");
             if(editingSet<0 || editingSet>=int(g_saved.size()))return;
             auto& set=g_saved[editingSet];
@@ -750,7 +761,7 @@ void buildBench(ui::Menu& m) {
         // changes the draft and optional Live Inspect state.
         auto panel=std::make_shared<ui::Item::Socket>();
         auto mount=partMount(draft.weapon,options.front());
-        panel->name=mount?mount->label:label(options.front());
+        panel->name=mount?mountLabel(*mount):label(options.front());
         if(mount)switch(slot){
             case 0xE3B008EB:panel->name="Rear sight";break;
             case 0x1301CC6F: case 0x879E7EA8: case 0x6A758E81:
@@ -807,7 +818,7 @@ void buildList(ui::Menu& m,bool onlyStars){
         if((onlyStars && !p.favorite) || !find(p.weapon))continue;
         m.action(p.name,"Equip this setup. Right to edit or change its star.",[p]{apply(p);})
            .right([id,p]{open(p.weapon,id);},"Edit")
-           .val([p]{return util::fmt("%s%zu parts",p.favorite?"Fav  /  ":"",p.parts.size());});
+           .val([p]{return p.favorite?util::fmt("Fav  /  %zu part%s",p.parts.size(),i18n::plural(p.parts.size())):partCount(p.parts.size());});
         art(m.items.back(),p);
     }
     if(m.items.empty())m.info("No presets yet","Open Modify and save an attachment setup.");

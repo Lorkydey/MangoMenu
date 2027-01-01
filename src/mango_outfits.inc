@@ -3,6 +3,7 @@
 namespace fitting {
     int sets=-1;
     void bind(ui::Menu& m,uint32_t id,bool rotate=true);
+    void bindOutfit(ui::Menu& m,uint32_t id,bool rotate=true);
 }
 namespace {
 struct MangoLook {
@@ -84,7 +85,7 @@ int buildMangoOutfits() {
     for (const auto& look : mangoLooks) {
         m.action(look.name, look.description, [set = &look] { wearSet(set); });
         if (!validLook(look, 1) || !validLook(look, 0)) m.na();
-        else fitting::bind(m,uint32_t(&look-mangoLooks)+1);
+        else fitting::bindOutfit(m,uint32_t(&look-mangoLooks)+1);
     }
     return page;
 }

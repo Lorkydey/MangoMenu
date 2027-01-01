@@ -30,6 +30,8 @@
 // the inverter tells "still on the ground" from the height it was taken at.
 #include "kerosene.h"
 #include "punch_rules.h"
+#include "mango_chaos_deck.h"
+#include "mango_traffic.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +39,17 @@
 
 namespace sandbox {
 namespace {
+unsigned roundFlags=0;
+bool streetTarget(Entity e) {
+    if(game::spawnedByKerosene(e)||e==game::vehicle()||e==game::me()||ENTITY::IS_ENTITY_ATTACHED(e))return false;
+    if(game::nativeOk(0xA848BFF0F7C2B682ull)&&ENTITY::_IS_ENTITY_FROZEN(e))return false;
+    if(game::isPed(e))return game::streetEntity(e)&&streettraffic::civilian(e)&&
+        !PED::IS_PED_IN_ANY_VEHICLE(e,FALSE,FALSE,FALSE);
+    if(!ENTITY::IS_ENTITY_A_VEHICLE(e))return false;
+    Ped d=VEHICLE::GET_PED_IN_VEHICLE_SEAT(e,-1);
+    return d.valid()?streettraffic::driver(e,d):
+        game::streetEntity(e)&&e!=PLAYER::GET_PLAYERS_LAST_VEHICLE()&&!VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(e);
+}
 
 // ---- the core: what's around you, and a push ----
 constexpr int kMaxPeds = 48, kMaxVehicles = 32;
@@ -48,11 +61,12 @@ struct Near {
     float d;
 };
 
-std::vector<Near> around(float radius, int affect) {
+std::vector<Near> around(float radius, int affect, unsigned effect = 0) {
     std::vector<Near> out;
     const Vector3 c = game::coords(game::me());
     auto add = [&](const Entity& e) {
         if (!game::exists(e) || bodyguards::isBodyguard(e)) return;
+        if ((roundFlags & effect) && !streetTarget(e)) return;
         const Vector3 p = game::coords(e);
         const float d = game::dist(p, c);
         if (d <= radius) out.push_back({e, p, d});
@@ -108,7 +122,7 @@ void fieldTick(double now) {
     if (!g_field || now < g_fieldNext) return;
     g_fieldNext = now + 0.1;
     const Vector3 c = game::coords(game::me());
-    for (const Near& n : around(g_fieldRadius, g_fieldAffect)) pushAway(n, c, g_fieldRadius, g_fieldStrength, 0.15f);
+    for (const Near& n : around(g_fieldRadius, g_fieldAffect, roulette::Field)) pushAway(n, c, g_fieldRadius, g_fieldStrength, 0.15f);
 }
 
 // ---- Gravity Inverter ----
@@ -141,7 +155,7 @@ void invertTick(double now) {
         g_invNext = now + 0.1;
         g_floaters.erase(std::remove_if(g_floaters.begin(), g_floaters.end(), [](const Floater& f) { return !game::exists(f.e); }),
                          g_floaters.end());
-        for (const Near& n : around(g_invRadius, g_invAffect)) {
+        for (const Near& n : around(g_invRadius, g_invAffect, roulette::Invert)) {
             if (g_floaters.size() >= kMaxFloaters) break;
             bool known = false;
             for (const Floater& f : g_floaters)
@@ -149,7 +163,7 @@ void invertTick(double now) {
             if (known) continue;
             const bool ped = ENTITY::IS_ENTITY_A_PED(n.e) != FALSE;
             ENTITY::SET_ENTITY_HAS_GRAVITY(n.e, FALSE);
-            if (ped) PED::SET_PED_CAN_RAGDOLL(n.e, TRUE);
+            if (ped && !(roundFlags & roulette::Invert)) PED::SET_PED_CAN_RAGDOLL(n.e, TRUE);
             push(n.e, 0.f, 0.f, g_lift);
             g_floaters.push_back({n.e, n.at.z, now, ped});
         }
@@ -679,6 +693,7 @@ std::vector<Near> aroundPoint(Vector3 c, float radius, float below, float above,
     const float reach = std::min(250.f, game::dist(me, c) + radius + above);
     auto add = [&](const Entity& e) {
         if (!game::exists(e) || bodyguards::isBodyguard(e) || inMag(e)) return;
+        if ((roundFlags&(roulette::Hole|roulette::Twister)) && !streetTarget(e)) return;
         const Vector3 p = game::coords(e);
         const float dx = p.x - c.x, dy = p.y - c.y;
         const float d = std::sqrt(dx * dx + dy * dy);
@@ -702,14 +717,14 @@ void catchNew(std::vector<Caught>& list, const std::vector<Near>& found, double 
             if (c.e == n.e) { known = true; break; }
         if (known) continue;
         const bool ped = ENTITY::IS_ENTITY_A_PED(n.e) != FALSE;
-        if (ped) PED::SET_PED_CAN_RAGDOLL(n.e, TRUE);
+        if (ped && !roundFlags) PED::SET_PED_CAN_RAGDOLL(n.e, TRUE);
         list.push_back({n.e, ped, 0.0});
         (void)now;
     }
 }
 
 // Sends one caught thing at `vel`; a ped still standing is knocked over first (at most every 0.6 s).
-void steer(Caught& c, Vector3 vel, double now) {
+void steer(Caught& c, Vector3 vel, double now, bool unfreeze = true) {
     if (c.ped && !PED::IS_PED_RAGDOLL(c.e)) {
         if (now - c.kicked > 0.6) {
             push(c.e, vel.x * 0.3f, vel.y * 0.3f, 6.f);
@@ -717,7 +732,7 @@ void steer(Caught& c, Vector3 vel, double now) {
         }
         return;
     }
-    ENTITY::FREEZE_ENTITY_POSITION(c.e, FALSE);
+    if (unfreeze) ENTITY::FREEZE_ENTITY_POSITION(c.e, FALSE);
     ENTITY::SET_ENTITY_VELOCITY(c.e, vel);
 }
 
@@ -1422,18 +1437,24 @@ void freezeShot(const Entity& e) {
         g_frozen.erase(it);
         return;
     }
+    // Let a second shot undo our own freeze, never adopt a pre-frozen entity.
+    if ((roundFlags & roulette::Freeze) && !streetTarget(e)) return;
     ENTITY::SET_ENTITY_VELOCITY(e, game::vec(0, 0, 0));
     ENTITY::FREEZE_ENTITY_POSITION(e, TRUE);
     g_frozen.push_back(e);
 }
 
 void gravityShot(const Entity& e, double now) {
+    const bool temporary = (roundFlags & roulette::Floating) != 0;
+    if (temporary && !streetTarget(e)) return;
     for (Floating& f : g_floating)
         if (f.c.e == e) { f.until = now + g_ggTime; return; }  // shot again: floats longer
     const bool ped = ENTITY::IS_ENTITY_A_PED(e) != FALSE;
-    if (ped) PED::SET_PED_CAN_RAGDOLL(e, TRUE);
-    ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
-    ENTITY::SET_ENTITY_DYNAMIC(e, TRUE);
+    if (!temporary) {
+        if (ped) PED::SET_PED_CAN_RAGDOLL(e, TRUE);
+        ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
+        ENTITY::SET_ENTITY_DYNAMIC(e, TRUE);
+    }
     ENTITY::SET_ENTITY_HAS_GRAVITY(e, FALSE);
     g_floating.push_back({{e, ped, 0.0}, now + g_ggTime});
 }
@@ -1463,7 +1484,7 @@ void gunsTick(double now) {
             continue;
         }
         const double age = g_ggTime - (f.until - now);
-        steer(f.c, game::vec(0.f, 0.f, age < 1.5 ? g_ggLift : g_ggLift * 0.08f), now);
+        steer(f.c, game::vec(0.f, 0.f, age < 1.5 ? g_ggLift : g_ggLift * 0.08f), now, !(roundFlags & roulette::Floating));
         ++i;
     }
     // Frozen things that are gone (deleted, cleaned up by the game) leave the list.
@@ -1525,7 +1546,7 @@ int g_zShare = 50;
 float g_zRadius = 60.f;
 struct Turned {
     Ped p;
-    bool zombie;
+    bool zombie, temporary=false;
 };
 std::vector<Turned> g_turned;
 double g_zNext = 0;
@@ -1533,7 +1554,7 @@ double g_zNext = 0;
 void stopZombies() {
     for (const Turned& t : g_turned)
         if (t.zombie && game::exists(t.p) && !PED::IS_PED_DEAD_OR_DYING(t.p, TRUE)) {
-            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(t.p, FALSE);
+            if (!t.temporary) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(t.p, FALSE);
             TASK::CLEAR_PED_TASKS(t.p, FALSE, FALSE);
         }
     g_turned.clear();
@@ -1544,20 +1565,21 @@ void zombieTick(double now) {
     g_zNext = now + 1.0;
     g_turned.erase(std::remove_if(g_turned.begin(), g_turned.end(), [](const Turned& t) { return !game::exists(t.p); }),
                    g_turned.end());
-    for (const Near& n : around(g_zRadius, 1)) {
+    for (const Near& n : around(g_zRadius, 1, roulette::Zombies)) {
         if (PED::IS_PED_A_PLAYER(n.e) || PED::IS_PED_DEAD_OR_DYING(n.e, TRUE) || g_turned.size() >= 40) continue;
         bool known = false;
         for (const Turned& t : g_turned) known = known || t.p == n.e;
         if (known) continue;
-        const bool z = rand() % 100 < g_zShare;
-        if (z) {
+        const bool temporary=(roundFlags&roulette::Zombies)!=0;
+        const bool z = (temporary && g_turned.empty()) || rand() % 100 < g_zShare;
+        if (z && !temporary) {
             const uint32_t fists = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(n.e);
             if (fists) WEAPON::SET_CURRENT_PED_WEAPON(n.e, fists, TRUE, 0, FALSE, FALSE, 0);
             PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(n.e, TRUE);
             PED::SET_PED_COMBAT_ATTRIBUTES(n.e, 46, TRUE);  // always fights
             PED::SET_PED_COMBAT_ATTRIBUTES(n.e, 5, TRUE);   // fights armed peds with its fists
         }
-        g_turned.push_back({n.e, z});
+        g_turned.push_back({n.e, z, temporary});
     }
     const Ped me = game::me();
     const Vector3 mine = game::coords(me);
@@ -1688,7 +1710,7 @@ bool throwFrom(const Entity& e, Vector3 from, double now, float speed, float up,
     const float l = std::sqrt(dx * dx + dy * dy);
     if (l < 0.05f) { dx = 0.f; dy = 1.f; } else { dx /= l; dy /= l; }
     const bool ped = ENTITY::IS_ENTITY_A_PED(e) != FALSE;
-    if (ped) PED::SET_PED_CAN_RAGDOLL(e, TRUE);
+    if (ped && !(immediate && (roundFlags & roulette::Punch))) PED::SET_PED_CAN_RAGDOLL(e, TRUE);
     g_punched.push_back({e, game::vec(dx, dy, 0.f), now, 0.0, ped && !immediate ? 0.0 : now, ped, speed, up});
     Punched& p = g_punched.back();
     p.immediate = immediate;
@@ -1806,13 +1828,14 @@ void punchTick(double now) {
             current.pair.observe(now, d, speed, locked, impact, paired || takingDown);
         }
         if (!punch::landed(previous, current, vehicle, melee, target == e, nearBody, now - g_lastShot <= 0.5, now, travel)) return;
+        if ((roundFlags & roulette::Punch) && !streetTarget(e)) return;
         current.fired = now;
         if (v.player) ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(e);
         if (!throwFrom(e, c, now, g_punchSpeed, g_punchUp, true)) return;
         util::log("sandbox: super punch %s at %.1f m (melee %d, target %d)", ENTITY::IS_ENTITY_A_PED(e) ? "ped" : "vehicle", d,
                   melee ? 1 : 0, target == e ? 1 : 0);
         if (g_punchWave && !busy)
-            for (const Near& n : around(8.f, 0)) {
+            for (const Near& n : around(8.f, 0, roulette::Punch)) {
                 if (n.e == e || n.e == by || game::dist(n.at, at) > 6.f) continue;
                 if (ENTITY::IS_ENTITY_A_PED(n.e) && pairedWith(by, n.e, busy)) continue;
                 pushAway(n, at, 6.f, g_punchSpeed * 1.2f, 0.4f);
@@ -2122,12 +2145,12 @@ void quakeTick(double now) {
     }
     if (now < g_quakeNext) return;
     g_quakeNext = now + 0.12 + (rand() % 12) / 100.0;
-    for (const Near& n : around(g_quakeRadius, 0)) {
+    for (const Near& n : around(g_quakeRadius, 0, roulette::Quake)) {
         const float k = s * (1.f - 0.6f * n.d / std::max(g_quakeRadius, 1.f));
         if (ENTITY::IS_ENTITY_A_PED(n.e)) {
             if (PED::IS_PED_A_PLAYER(n.e) || PED::IS_PED_IN_ANY_VEHICLE(n.e, FALSE, FALSE, FALSE)) continue;
             if (rand() % 1000 < int(k * 6.f)) {  // about 1 in 40 a tick at 4: most of them are down within a few seconds
-                PED::SET_PED_CAN_RAGDOLL(n.e, TRUE);
+                if (!(roundFlags & roulette::Quake)) PED::SET_PED_CAN_RAGDOLL(n.e, TRUE);
                 push(n.e, rnd(k * 0.8f), rnd(k * 0.8f), k * 0.9f);
             }
         } else if (rand() % 3 == 0) {
@@ -2135,7 +2158,9 @@ void quakeTick(double now) {
         }
     }
     const Vehicle mine = game::vehicle();
-    if (g_quakeMine && game::exists(mine) && rand() % 3 == 0)
+    if (g_quakeMine && game::exists(mine) && rand() % 3 == 0 &&
+        (!(roundFlags & roulette::Quake) || (game::driverSeat() && !ENTITY::IS_ENTITY_ATTACHED(mine) &&
+         !(game::nativeOk(0xA848BFF0F7C2B682ull) && ENTITY::_IS_ENTITY_FROZEN(mine)))))
         push(mine, rnd(s * 0.3f), rnd(s * 0.3f), s * (0.2f + float(rand() % 100) / 250.f));
 }
 
@@ -2167,10 +2192,12 @@ void lowGravTick(double now) {
         g_lgScan = now + 0.5;
         std::vector<Vehicle> want;
         const Vehicle mine = game::vehicle();
-        if (g_lgWhich != 2 && game::exists(mine)) want.push_back(mine);
-        if (g_lgWhich != 0)
-            for (const Vehicle& v : game::nearbyVehicles(g_lgRadius, 64))
-                if (game::exists(v) && v != mine && !bodyguards::isBodyguard(v) && !inMag(v)) want.push_back(v);
+        const bool random=(roundFlags&roulette::LightCars)!=0;
+        if ((random || g_lgWhich != 2) && game::exists(mine) && (!random || game::driverSeat())) want.push_back(mine);
+        if (random || g_lgWhich != 0)
+            for (const Vehicle& v : random?streettraffic::nearby(g_lgRadius,64):game::nearbyVehicles(g_lgRadius, 64))
+                if (game::exists(v) && v != mine && !bodyguards::isBodyguard(v) && !inMag(v) &&
+                    (!random || streetTarget(v))) want.push_back(v);
         for (const Vehicle& v : g_light)
             if (game::exists(v) && std::find(want.begin(), want.end(), v) == want.end())
                 ENTITY::SET_ENTITY_HAS_GRAVITY(v, TRUE);
@@ -2298,7 +2325,62 @@ void saveMade(double now) {
     g_saved.swap(all);
 }
 
+// Temporary overlays are applied only for this simulation tick. The saved
+// switches, favourites, callbacks and manual changes stay owned by the player.
+struct RoundPair { unsigned flag; bool* manual; };
+const RoundPair pairs[]={
+    {roulette::Hole,&g_hole},{roulette::Zombies,&g_zombies},{roulette::Floating,&g_gravGun},
+    {roulette::Trail,&g_fireTrail},{roulette::Twister,&g_tornado},{roulette::Quake,&g_quake},
+    {roulette::LightCars,&g_lowGrav},{roulette::Freeze,&g_freezeGun},{roulette::Field,&g_field},
+    {roulette::Invert,&g_invert},{roulette::Meteors,&g_meteor},{roulette::Punch,&g_punch}
+};
+struct RoundScope {
+    unsigned borrowed=0;
+    bool swallow=false;
+    RoundScope(){
+        if(!roundFlags)return;
+        for(auto pair:pairs)if((roundFlags&pair.flag)&&!*pair.manual){
+            *pair.manual=true;
+            borrowed|=pair.flag;
+        }
+        // A random black hole can pull, but must never delete a saved car.
+        if(borrowed&roulette::Hole){swallow=g_holeSwallow;g_holeSwallow=false;}
+    }
+    ~RoundScope(){
+        if(!borrowed)return;
+        if(borrowed&roulette::Hole)g_holeSwallow=swallow;
+        for(auto pair:pairs)if(borrowed&pair.flag)*pair.manual=false;
+    }
+};
 }  // namespace
+
+bool canRoll(unsigned mask) {
+    for(auto pair:pairs)if((mask&pair.flag)&&*pair.manual)return false;
+    using namespace roulette;
+    if((mask&(Freeze|roulette::Floating)) && (!game::nativeOk(0xA848BFF0F7C2B682ull) || g_gravGun || g_freezeGun || g_ragGun ||
+        !g_frozen.empty() || !g_floating.empty()))return false;
+    if((mask&(Hole|Twister|Invert|LightCars|roulette::Floating|Freeze)) &&
+        (g_hole||g_tornado||g_invert||g_lowGrav||g_held.valid()))return false;
+    return true;
+}
+void setRound(unsigned flags){
+    using namespace roulette;
+    unsigned done=roundFlags&~flags;
+    roundFlags=flags&sandboxMask;
+    if(!done)return;
+    if((done&Freeze)&&!g_freezeGun)unfreezeAll();
+    if((done&roulette::Floating)&&!g_gravGun)dropFloating();
+    if((done&Zombies)&&!g_zombies)stopZombies();
+    if((done&LightCars)&&!g_lowGrav)heavyAll();
+    if((done&Invert)&&!g_invert)dropAll();
+    if((done&Trail)&&!g_fireTrail)clearFires();
+    if((done&Twister)&&!g_tornado){
+        pfx::stopAll(g_tFx);g_tFx.clear();releaseAll(g_tCaught);g_tFlung.clear();g_tPlaced=false;
+    }
+    if((done&Hole)&&!g_hole){
+        pfx::stopAll(g_hFx);g_hFx.clear();releaseAll(g_hCaught);g_hPlaced=false;
+    }
+}
 
 void recoverAfterReload() {
     util::Ini ini;
@@ -2335,6 +2417,7 @@ void recoverAfterReload() {
 }
 
 void reset() {
+    roundFlags=0;
     g_field = false;
     g_invert = false;
     g_vehGun = false;
@@ -2392,6 +2475,7 @@ void reset() {
 
 void tick(double now) {
     if (!game::exists(game::me())) return;
+    RoundScope borrowed;
     fieldTick(now);
     invertTick(now);
     // Vehicle Gun: each shot IS_PED_SHOOTING reports fires a vehicle along the camera's aim (the Force Gun's line).

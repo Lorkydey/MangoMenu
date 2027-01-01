@@ -266,7 +266,7 @@ bool drawArmory(Frame& f,double now){
     if(!overlay){
         const float width=std::min(.715f,1.46f/winAspect())*spec.scale,height=width*winAspect()*.55f;
         if(id>=0)menuImage(id,center-width/2+b.panX,.5f-height/2+b.panY,width,height,g_alpha);
-        else text("Preview unavailable",center,.5f,.019f*s,muted,1);
+        else text(i18n::tr("Preview unavailable"),center,.5f,.019f*s,muted,1);
     }
     if(b.apply>=0){
         const float width=b.buttonW(),left=b.buttonRight-width;
@@ -274,7 +274,7 @@ bool drawArmory(Frame& f,double now){
         const bool busy=*action.applyPending;
         const auto bg=busy?0x253343F5u:b.buttonHeld?0xE19932FFu:b.overApply()?0xFFDA98FFu:amber;
         rect(left,b.buttonTop,width,b.buttonH,bg);
-        const std::string actionName=busy?"Applying...":g_usingPad?padButtonName(0x8000)+"  Apply":"Apply";
+        const auto actionName=busy?i18n::tr("Applying..."):(g_usingPad?padButtonName(0x8000)+"  ":"")+i18n::tr("Apply");
         text(fit(actionName,width*.9f,.019f*s),left+.5f*width,b.buttonTop+.5f*b.buttonH,.019f*s,
              busy?white:0x101722FF,1);
     }
@@ -343,7 +343,7 @@ bool drawArmory(Frame& f,double now){
     if(g_usingPad)hint=padButtonName(0x1000)+"  "+i18n::tr("Select")+"    /    "+padButtonName(0x2000)+"  "+i18n::tr("Back")+"    /    "+padButtonName(0x4000)+"  "+i18n::tr("Tools");
     label(i18n::tr(hint),end+.024f,.0146f,white);
     if(options && !spec.socket)label(i18n::tr("No 3D preview for this part"),end+.061f,.0143f,amber);
-    else if(g_usingPad)label(i18n::tr("R-stick  Rotate")+"    "+padButtonName(kPadLT)+"/"+padButtonName(kPadRT)+"  Zoom    "+padButtonName(0x0080)+"  "+i18n::tr("Reset"),end+.061f,.013f,muted);
+    else if(g_usingPad)label(i18n::tr("R-stick  Rotate")+"    "+padButtonName(kPadLT)+"/"+padButtonName(kPadRT)+"  "+i18n::tr("Zoom")+"    "+padButtonName(0x0080)+"  "+i18n::tr("Reset"),end+.061f,.013f,muted);
     else label(i18n::tr("LMB Rotate    RMB Pan    Wheel Zoom    Tab Reset"),end+.061f,.013f,muted);
     return true;
 }

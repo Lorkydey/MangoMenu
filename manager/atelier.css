@@ -1,0 +1,168 @@
+/* Workshop front page. A starting point per editor, then the saved pieces. */
+.studio .pageTitle {padding:8px 0 18px}
+.studio .pageTitle p:empty,.studio .pageTitle .row:empty{display:none}
+.studioChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.entryCard{position:relative;overflow:hidden;border-radius:16px;isolation:isolate;justify-content:space-between;align-items:flex-end;
+ min-height:clamp(124px,17vh,208px);padding:17px 18px;background:linear-gradient(140deg,#2c2d39,#161722);border:1px solid #ffffff19;transition:border-color .2s,box-shadow .2s}
+.entryCard.guns{background:linear-gradient(140deg,#161823,#4c473e)}
+.entryCard.car{background:linear-gradient(140deg,#191b26,#4d535f)}
+.entryCard:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(75deg,#11101afc,#14111bc4 32%,#0a0a1308 85%),linear-gradient(0deg,#100e17ab,transparent 71%)}
+.entryCard img{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}
+.entryCard.guns img,.entryCard.car img{width:93%;height:100%;left:18%;object-fit:contain;filter:drop-shadow(0 10px 6px #0006)}
+.entryCard.guns img{transform:rotate(-16deg);top:-5%;width:89%}
+.entryCard.look img{object-position:center 25%}
+.entryCard span{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;max-width:89%}
+.entryCard span svg{position:absolute;top:15px;left:17px;color:#ffca76}
+.entryCard b{font:750 clamp(16px,1.52vw,28px)/1.15 var(--ui);letter-spacing:-.03em;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.entryCard small{font-weight:550;font-size:12px;color:#e3dee6}
+.entryCard>svg{width:17px;flex-shrink:0;opacity:.76;transition:color .2s,transform .2s}
+.entryCard:hover{border-color:#ffbb5c88;box-shadow:inset 0 0 0 1px #ffb95a22}
+.entryCard:hover>svg{color:var(--peach);opacity:1;transform:translateX(2px)}
+.studio .toolbar{padding-bottom:10px;border-bottom:1px solid var(--outline);margin:18px 0 13px}
+.studio .shelfTabs button[aria-pressed=true]:after{bottom:-11px}
+.kindFilters,.lookBar{display:flex;align-items:center;gap:6px}
+.kindFilters button,.lookBar button{border-radius:8px;background:#ffffff06;padding:7px 14px;color:#bebacb;font-size:13px}
+.kindFilters button:hover,.lookBar button:hover{background:#ffffff10;color:white}
+.kindFilters button[aria-pressed=true],.lookBar .current,.setPreview .current{background:#ffbb591a;color:#ffc56e}
+.templateGrid .templateGroup h3{margin:18px 0 12px}
+.personalGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(214px,1fr));gap:10px}
+.personal{display:flex;align-items:center;background:var(--panel);border-radius:13px;padding:0 6px;border:1px solid var(--outline)}
+.personal:focus-within,.personal:hover{border-color:#ffffff32}
+.personal button:first-child{padding:9px 5px;flex:1;min-width:0;justify-content:flex-start;gap:12px}
+.personal .avatar,.personal .cutout{width:56px;height:53px;object-fit:cover;border-radius:9px;flex-shrink:0}
+.personal button span,.typeRow span,.packLine button span{min-width:0;line-height:1.55}
+.personal b,.personal small,.typeRow small,.typeRow b,.packLine small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.personal small,.typeRow small,.packLine small{color:var(--muted);font-size:12px;font-weight:450}
+.personal .icon{width:26px;height:30px}
+.personal .icon svg{width:14px}
+.personal .lookStrip.avatar{display:grid;position:relative;place-items:center;inset:auto;overflow:hidden;background:linear-gradient(120deg,#31242c,#484356)}
+.personal .lookStrip.avatar canvas,.personal .lookStrip.avatar img{height:100%;width:100%;object-fit:cover;position:absolute;inset:0;transform:none}
+.personal .lookStrip.rendered img{display:none}
+.kindFilters .choice{margin-left:auto;max-width:33%;height:34px}
+.kindFilters .choice strong{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;min-width:0}
+.singleSave .packField{margin:13px 0}
+.singleSave h2{overflow-wrap:anywhere}
+.recallPanel .personalGrid{grid-template-columns:1fr;margin:15px 0}
+.recallPanel>.outline{margin:0 6px 6px 0}
+/* The stage, item browser and explicit save controls stay separate. */
+.atelier .deskHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 18px}
+.deskHead .shelfTabs{gap:clamp(12px,1.6vw,25px)}
+.deskHead .shelfTabs button{font-size:14px;gap:6px}
+.deskHead .shelfTabs svg{width:16px}
+.deskHead .shelfTabs button[aria-pressed=true] svg{color:var(--peach)}
+#draftSlot:empty{display:none}
+#draftSlot .choice{height:34px;padding:0 6px;font-size:12px}
+#draftSlot svg{width:14px}
+.myPack{font-size:13px;background:#fff2dc;color:#301c13;border-radius:10px;padding:0 12px;height:37px}
+.myPack:hover{background:#ffd59e}
+.myPack svg{width:16px}
+#packCount{background:#231a17;color:white;font-size:12px;padding:1px 5px;min-width:20px;text-align:center;border-radius:6px}
+.atelier #deskLayout{height:calc(100vh - 174px);grid-template-columns:minmax(0,1fr) clamp(347px,31vw,495px);gap:clamp(14px,1.65vw,34px)}
+.atelier #deskLayout[data-kind=look]{grid-template-columns:minmax(0,1fr) clamp(375px,37vw,590px)}
+.atelier #stage{margin-top:0}
+.atelier #stage.portraitMode{flex:1;min-height:0;background:radial-gradient(ellipse at 50% 49%,#505058 0,#2c2d36 41%,#18181f 80%)}
+#deskLayout #catalog:not([hidden]){display:flex;flex-direction:column;min-height:0;flex:1}
+#deskLayout #stage.expanded:not(.portraitMode)~#catalog{display:none}
+#deskLayout #stage[hidden]~#catalog .controls{margin-top:0}
+#deskLayout aside{border-radius:16px;background:linear-gradient(151deg,#1d1d24,#17171d)}
+#deskLayout #manifest{padding:14px 16px}
+#deskLayout .kitBar{margin-top:0}
+.kitBar .between .icon{height:24px;width:24px}
+.kitBar .between .icon svg,.loadChip svg{width:15px}
+.lookBar button{display:flex;justify-content:center;flex:1;font-size:13px;gap:6px;padding:9px 3px}
+.lookBar svg{width:16px}
+.lookBar .current{background:#ffbf6018;color:#ffc66f}
+#deskLayout .lookTypes{margin-top:12px}
+.typeRow,.packLine,.loadChip,.pickHead,.gearHeading{display:flex;align-items:center;gap:4px}
+.typeRow,.packLine{border-top:1px solid #ffffff0f}
+.typeRow>button:first-child,.packLine>button:first-child{flex:1;min-width:0;justify-content:flex-start;gap:12px;padding:12px 4px;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
+.typeRow .fabric{display:grid;flex-shrink:0;color:#e7dfd9}
+.typeRow>button:first-child>svg{margin-left:auto;width:15px;flex-shrink:0;color:#9897a6}
+.typeRow:hover>button:first-child>svg,.typeRow>button:first-child:hover,.packLine>button:first-child:hover{color:var(--peach)}
+.typeRow .icon{width:27px;height:30px}
+.typeRow .icon svg{width:15px}
+.pickHead,.gearHeading{justify-content:space-between;gap:12px;margin-top:12px}
+.pickHead .ghost{padding-left:0;font-size:16px;font-weight:700}
+.fitNotice{color:var(--muted);font-size:12px;display:block;padding:2px 0 0}
+#deskLayout.choosing #manifest{flex:0 1 auto;padding-bottom:0;max-height:54%}
+#deskLayout.choosing #catalog{padding:0 8px 6px 14px;min-height:110px}
+#deskLayout.choosing #catalogHead .controls{margin:7px 7px 10px 1px}
+#deskLayout.choosing #inventory{grid-template-columns:1fr;gap:5px}
+#deskLayout.choosing .pick{background-color:#ffffff04;padding:8px 10px;border-radius:10px;min-height:53px}
+#deskLayout.choosing .pick[aria-pressed=true]{background:#ffbe5c0c}
+#deskLayout.choosing .pick:hover{background-color:#ffffff0b}
+#deskLayout.choosing .pick .fabric{display:grid;width:36px;height:36px}
+#deskLayout.choosing .pick small{display:none}
+#deskLayout.choosing .pick b{font-size:13px;overflow-wrap:anywhere}
+#deskLayout.choosing .missing{display:none}
+#deskLayout .missing{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+#deskLayout .missing small{font-size:12px;font-weight:600;color:#c5c3cd;margin-inline-end:3px}
+#deskLayout .missing .outline{height:30px;padding:0 9px;gap:4px;font-size:12px;color:#e3e1e9;background:#ffffff06;border-color:var(--outline);border-radius:8px}
+#deskLayout .missing .outline svg{width:13px;height:13px;color:var(--peach)}
+#deskLayout .missing .outline:is(:hover,:focus-visible){color:#ffd494;background:#ffb95010;border-color:#ffb9504d}
+
+.gearHeading{margin:18px 0 12px;font:700 16px var(--ui)}
+.gearHeading small{color:var(--peach);font:500 12px 'Segoe UI';white-space:nowrap}
+.gearChips h4,.setPreview h4{font-size:12px;color:#acaaba;font-weight:550;margin:0 0 6px}
+.loadChip{padding:1px 5px 1px 12px;border-radius:8px;background:#ffffff06;margin:3px 0}
+.loadChip .icon,.isPrimary{width:26px;height:28px;display:grid;place-items:center}
+.loadChip>button:first-child{text-overflow:ellipsis;overflow:hidden;display:block;flex:1;min-width:0;font-size:13px;height:31px}
+.loadChip>button.focus,.loadChip>button:first-child:hover,.isPrimary{color:var(--peach)}
+.setPreview{padding:7px 0 13px;border-bottom:1px solid var(--outline);margin:0 0 12px}
+.setPreview button{padding:7px 10px;border-radius:7px;margin:2px 3px 2px 0;font-size:12px}
+.setPreview button svg{width:15px}
+.pickHint{display:grid;place-items:center;text-align:center;gap:12px;margin:12vh auto 0;width:77%;color:var(--muted)}
+.pickHint>svg{width:34px;height:34px;color:#ffd285;stroke-width:1.35}
+.editFoot{flex:none;padding:12px 14px;border-top:1px solid var(--outline);background:#1b1b22;box-shadow:0 -8px 16px #0f0d120e}
+.editFoot>.ghost{height:26px;margin:0 0 8px;padding:0;color:var(--muted);font-size:12px}
+.editFoot>.ghost svg{width:15px}
+.actionPair{display:grid;grid-template-columns:1fr 1.05fr;gap:8px}
+.actionPair button{height:auto;min-height:42px;font-size:13px;gap:6px;white-space:normal;text-align:center;line-height:1.16;padding:7px 5px}
+.actionPair button svg{width:16px;flex-shrink:0}
+.actionPair .primary{background:linear-gradient(112deg,#ffce62,#ffa145)}
+.actionPair button:disabled{opacity:.52}
+.packOverview h2,.singleSave h2{margin-bottom:20px}
+.packInputs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.packField{display:grid;gap:6px;min-width:0;color:#d0ceda;font-size:13px}
+.packField input{width:100%;background:#0e0e14;border-radius:10px;padding:11px 12px;border:1px solid #ffffff20;color:white;min-width:0}
+.packEntries{margin:22px 0;max-height:42vh;overflow-y:auto}
+.packLine>button:first-child svg{color:#ffbd65;flex-shrink:0}
+.packLine>button:first-child span{overflow-wrap:anywhere;white-space:normal}
+.packLine .icon svg{width:16px}
+.dialogBody .packError:empty{display:none}
+@media(min-height:950px){.atelier #deskLayout{height:calc(100vh - 196px)}}
+@media(max-width:1120px){
+ .atelier .deskHead{gap:7px}.deskHead .shelfTabs{gap:11px}.deskHead .shelfTabs button{font-size:13px}
+ .deskHead .shelfTabs svg,.deskHead .myPack>svg{display:none}
+ .deskHead .ghost{max-width:110px;white-space:normal;line-height:1.05}
+ .myPack{padding-inline:9px}
+ .entryCard{padding:13px}.entryCard span svg{top:12px;left:13px}
+ .atelier #inventory.objectList{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .atelier #deskLayout[data-kind=look]{grid-template-columns:minmax(0,1fr) 361px}
+ .atelier #deskLayout #manifest{padding-inline:12px}
+}
+@media(max-width:1030px){
+ .atelier .deskHead>.shelfTabs{min-width:0;gap:clamp(6px,1vw,12px)}
+ .atelier .deskHead .shelfTabs button{white-space:normal;text-align:center;line-height:1.05;font-size:12px}
+ .atelier .deskHead .shelfTabs small{min-width:16px;font-size:10px;padding:0 3px}
+ .atelier .deskHead>.ghost,.atelier .deskHead .myPack{white-space:normal;line-height:1.15;max-width:117px;font-size:12px}
+ .lookBar button{white-space:normal;overflow-wrap:anywhere;line-height:1.1;min-height:37px}
+ .atelier .deskHead .row{gap:4px}
+ .kindFilters .choice{min-width:0;max-width:26%}
+ .kindFilters button{font-size:12px;padding-inline:9px}
+}
+@media(max-height:740px){
+ .atelier #deskLayout{height:calc(100vh - 148px)}
+ .atelier .deskHead{margin:0 0 12px}
+ .editFoot{padding:9px 12px}
+ .typeRow>button:first-child{padding-block:8px}
+ #deskLayout.choosing .kitBar .between,#deskLayout.choosing .kitBar .optionWheel{display:none}
+ .studio .pageTitle{padding:0 0 13px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .typeRow,.entryCard,.personal,.setPreview{animation:workIn .2s ease-out backwards}
+ .entryCard:nth-child(2){animation-delay:.035s}
+ .entryCard:nth-child(3){animation-delay:.07s}
+ .entryCard:nth-child(4){animation-delay:.105s}
+ @keyframes workIn{from{opacity:0;transform:translateY(4px)}}
+}

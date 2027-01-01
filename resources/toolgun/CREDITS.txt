@@ -1,0 +1,6 @@
+Gmod toolgun
+
+This work is based on "Gmod toolgun" (https://sketchfab.com/3d-models/gmod-toolgun-08e0dd479dec4f2c88b124cd1cf73bea) by Octane reboot (https://sketchfab.com/Redwthr) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+Mango Menu aligned the model and barrel for the handheld view, combined
+its four original materials into one texture atlas and converted it to PGS1.

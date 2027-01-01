@@ -27,6 +27,8 @@
 // (pads::keepCameraPad), so your frozen character no longer walks on the spot. The flight eases in and out. The object
 // browser (Tab / Y): everything you can spawn without leaving Spooner Mode, drawn where the menu sits in its theme.
 #include "kerosene.h"
+#include "mango_manager.h"
+#include "mango_tool_props.h"
 
 #include <atomic>
 #include <cctype>
@@ -60,6 +62,10 @@ namespace mouse {
 std::atomic<int> g_wheel{0};
 std::atomic<bool> g_eat{false};
 std::atomic<bool> g_regrabClick{false};  // the left click that gave larp the mouse back: not a Spooner click
+// The Physgun shares this window with Spooner. Only sample relative motion the
+// game already receives in the foreground, while turning a held object.
+std::atomic<bool> g_physTurn{false};
+std::atomic<int> g_physX{0}, g_physY{0};
 
 bool gameFocused() {
     HWND w = GetForegroundWindow();
@@ -104,6 +110,17 @@ bool larpHasMouse(HWND h) {
 LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     const bool eat = g_eat.load();
     switch (m) {
+    case WM_INPUT:
+        if (g_physTurn.load() && GET_RAWINPUT_CODE_WPARAM(wp) == RIM_INPUT) {
+            RAWINPUT data{};
+            UINT bytes = sizeof(data);
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &data, &bytes, sizeof(RAWINPUTHEADER)) == bytes &&
+                data.header.dwType == RIM_TYPEMOUSE && !(data.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+                g_physX += data.data.mouse.lLastX;
+                g_physY += data.data.mouse.lLastY;
+            }
+        }
+        break; // forward the original message to the game
     case WM_MOUSEWHEEL:
         g_wheel += short(HIWORD(wp)) / WHEEL_DELTA;
         if (eat) return 0;
@@ -347,6 +364,9 @@ struct Rec {
     Vector3 carrierWas;      // the vehicle's position last frame (Moving style: its speed)
     bool haveCarrierWas = false;
     int releaseFrames = 0;
+    bool toolMade = false;    // Toolgun cleanup never deletes a map or scene object
+    uint64_t toolCarrier = 0; // model at weld time; a retired handle must not silently retarget
+    int toolParentId = 0;     // Spooner record ID for a prop parent, zero for a vehicle
 };
 std::vector<Rec> g_db;
 int g_nextId = 1;
@@ -396,10 +416,19 @@ void select(const Entity& e) {
 // and the wheel are fixed: left selects / drags, right deselects, the wheel does what Nearer / Farther do.
 struct KeyOpt { int vk; std::string name; };
 std::vector<KeyOpt> g_keyOpts;
-std::vector<std::string> g_keyOptNames;
+// Keep binding IDs and key names stable on disk. A key (e.g. Down or W) isn't
+// a ped state or a compass direction, so translate it in its own context.
+std::string keyLabel(const KeyOpt& key) {
+    if (!key.vk) return i18n::tr("None");
+    if (key.name.size() == 1) return key.name;
+    return i18n::name("key", key.name, key.name);
+}
 void makeKeyOpts() {
     if (!g_keyOpts.empty()) return;
-    auto add = [](int vk, const std::string& n) { g_keyOpts.push_back({vk, n}); };
+    auto add = [](int vk, const std::string& n) {
+        if (ui::underDarner() && ui::reservedKey(vk,nullptr)) return;
+        g_keyOpts.push_back({vk, n});
+    };
     add(0, "None");
     for (char c = 'A'; c <= 'Z'; ++c) add(c, std::string(1, c));
     for (char c = '0'; c <= '9'; ++c) add(c, std::string(1, c));
@@ -413,7 +442,6 @@ void makeKeyOpts() {
     add(VK_OEM_1, ";"); add(VK_OEM_PLUS, "="); add(VK_OEM_COMMA, ","); add(VK_OEM_MINUS, "-"); add(VK_OEM_PERIOD, ".");
     add(VK_OEM_2, "/"); add(VK_OEM_3, "`"); add(VK_OEM_4, "["); add(VK_OEM_5, "\\"); add(VK_OEM_6, "]"); add(VK_OEM_7, "'");
     add(VK_PAUSE, "Pause");
-    for (const KeyOpt& k : g_keyOpts) g_keyOptNames.push_back(k.name);
 }
 int keyOptIndex(int vk) {
     for (size_t i = 0; i < g_keyOpts.size(); ++i)
@@ -475,7 +503,7 @@ bool keyHeld(int vk) {
 }
 bool g_keysOff = false;  // typing in a text box, or capturing a hotkey
 bool held(Act a) { const int vk = vkOf(a); return vk && !g_keysOff && keyHeld(vk); }
-std::string keyOf(Act a) { const int vk = vkOf(a); return vk ? g_keyOpts[size_t(g_bindIdx[a])].name : "(none)"; }
+std::string keyOf(Act a) { const int vk = vkOf(a); return vk ? keyLabel(g_keyOpts[size_t(g_bindIdx[a])]) : i18n::tr("(none)"); }
 std::string modeKey() { return "Ctrl+G"; }
 bool g_actWas[aCount];
 bool pressedAct(Act a) {  // the moment its key goes down
@@ -855,7 +883,7 @@ bool enter() {
     return true;
 }
 
-void detach(Rec& r);
+void detach(Rec& r, bool announce = true);
 void startGrab(const Entity& e) {
     Rec& r = adopt(e, false, (isVeh(e) || isPedE(e)) ? g_freezeVehicles : g_freezePlaced);
     select(e);
@@ -964,7 +992,7 @@ void spawnJob(const SpawnReq& q) {
     g_lastKey = q.key;
     g_lastName = q.name;
 }
-void queueSpawn(const SpawnReq& q) { jobs::post(("Spooner: spawning " + q.name).c_str(), [q] { spawnJob(q); }); }
+void queueSpawn(const SpawnReq& q) { jobs::post((i18n::tr("Spooner: spawning ") + q.name).c_str(), [q] { spawnJob(q); }); }
 
 // Where a new one goes: under the crosshair in Spooner Mode, else 8 m in front of you.
 Vector3 spawnPoint() {
@@ -999,146 +1027,9 @@ void duplicate(const Rec& r) {
 // ============================================================================================
 //  attaching
 // ============================================================================================
-// The offset rotation is kept in degrees as Euler angles in the game's rotation order 2 (yaw, then pitch, then roll:
-// R = Rz * Rx * Ry), worked out from the entities' own axes so it's exact at any angle.
-struct M3 { float m[3][3]; };
-M3 axesOf(const Entity& e) {  // columns: the entity's right, forward, up in the world
-    const Vector3 o = game::coords(e);
-    const Vector3 c[3] = {sub(game::offset(e, 1.f, 0.f, 0.f), o), sub(game::offset(e, 0.f, 1.f, 0.f), o), sub(game::offset(e, 0.f, 0.f, 1.f), o)};
-    M3 r;
-    for (int j = 0; j < 3; ++j) {
-        r.m[0][j] = c[j].x;
-        r.m[1][j] = c[j].y;
-        r.m[2][j] = c[j].z;
-    }
-    return r;
-}
-M3 mulM(const M3& a, const M3& b) {
-    M3 r{};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            for (int k = 0; k < 3; ++k) r.m[i][j] += a.m[i][k] * b.m[k][j];
-    return r;
-}
-M3 transposeM(const M3& a) {
-    M3 r;
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j) r.m[i][j] = a.m[j][i];
-    return r;
-}
-M3 fromDeg(Vector3 d) {  // x pitch, y roll, z yaw
-    const float k = 0.0174532925f;
-    const float cx = std::cos(d.x * k), sx = std::sin(d.x * k), cy = std::cos(d.y * k), sy = std::sin(d.y * k),
-                cz = std::cos(d.z * k), sz = std::sin(d.z * k);
-    M3 r;
-    r.m[0][0] = cz * cy - sz * sx * sy; r.m[0][1] = -sz * cx; r.m[0][2] = cz * sy + sz * sx * cy;
-    r.m[1][0] = sz * cy + cz * sx * sy; r.m[1][1] = cz * cx;  r.m[1][2] = sz * sy - cz * sx * cy;
-    r.m[2][0] = -cx * sy;               r.m[2][1] = sx;       r.m[2][2] = cx * cy;
-    return r;
-}
-Vector3 toDeg(const M3& r) {
-    const float k = 57.2957795f;
-    const float x = std::asin(std::clamp(r.m[2][1], -1.f, 1.f));
-    return vec(x * k, std::atan2(-r.m[2][0], r.m[2][2]) * k, std::atan2(-r.m[0][1], r.m[1][1]) * k);
-}
+#include "mango_tool_matrix.inc"
 
-bool solidTo(const Rec& r) { return r.att.valid() && r.solid; }
-// A hit hard enough breaks many props (a piece comes off, or it's torn loose), and what you see no longer follows the
-// handle the Spooner moves: Solid attachments are unbreakable while attached.
-void toughen(const Entity& e, bool on) {
-    const BOOL t = on ? TRUE : FALSE;
-    if (ENTITY::IS_ENTITY_AN_OBJECT(e)) {
-        PHYSICS::SET_DISABLE_BREAKING(e, t);
-        PHYSICS::SET_DISABLE_FRAG_DAMAGE(e, t);
-    }
-    ENTITY::SET_ENTITY_INVINCIBLE(e, t);
-    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(e, on ? FALSE : TRUE);
-}
-void placeSolid(Rec& r) {
-    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(r.e, game::offset(r.att, r.attOff.x, r.attOff.y, r.attOff.z), FALSE, FALSE, FALSE, -1.0f);
-    setRotDeg(r.e, toDeg(mulM(axesOf(r.att), fromDeg(r.attRot))));
-}
-void applyAttach(Rec& r) {
-    if (r.solid) {
-        if (ENTITY::IS_ENTITY_ATTACHED(r.e)) ENTITY::DETACH_ENTITY(r.e, FALSE, FALSE);
-        ENTITY::FREEZE_ENTITY_POSITION(r.e, g_solidStyle == 0 ? TRUE : FALSE);
-        ENTITY::SET_ENTITY_HAS_GRAVITY(r.e, g_solidStyle == 0 ? TRUE : FALSE);
-        ENTITY::SET_ENTITY_COLLISION(r.e, r.attCollision ? TRUE : FALSE, TRUE, FALSE);
-        toughen(r.e, true);
-        r.haveCarrierWas = false;
-        placeSolid(r);
-        return;
-    }
-    toughen(r.e, false);
-    ENTITY::SET_ENTITY_HAS_GRAVITY(r.e, TRUE);
-    ENTITY::FREEZE_ENTITY_POSITION(r.e, FALSE);
-    const Vector3 rot = vec(degToEnt(r.attRot.x), degToEnt(r.attRot.y), degToEnt(r.attRot.z));
-    ENTITY::ATTACH_ENTITY_TO_ENTITY(r.e, r.att, 0, r.attOff, rot, FALSE, FALSE, r.attCollision ? TRUE : FALSE, FALSE, 2);
-}
-// Every frame: Solid attachments follow their vehicle (and keep out of its way).
-void followSolid(float dt) {
-    static int told = 0;  // what went wrong, a few times, for the log
-    for (Rec& r : g_db) {
-        if (!solidTo(r) || (g_grabbing && g_grabE == r.e)) continue;
-        if (!exists(r.att) || !exists(r.e)) {
-            if (told < 4) { ++told; util::log("spooner: %s: %s", r.name.c_str(), exists(r.e) ? "the vehicle it was on is gone" : "gone while attached"); }
-            if (!exists(r.att)) { r.att = Entity{}; g_pagesDirty = true; }
-            continue;
-        }
-        ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(r.e, r.att, TRUE);
-        ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(r.att, r.e, TRUE);
-        const Vector3 cp = game::coords(r.att);
-        Vector3 vel = vec(0.f, 0.f, 0.f);
-        if (r.haveCarrierWas && dt > 0.0005f) vel = mul(sub(cp, r.carrierWas), 1.f / dt);  // no GET_ENTITY_VELOCITY in the SDK
-        if (len(vel) > 150.f) vel = vec(0.f, 0.f, 0.f);  // a teleport, not a speed
-        r.carrierWas = cp;
-        r.haveCarrierWas = true;
-        if (g_solidStyle == 0) {
-            ENTITY::FREEZE_ENTITY_POSITION(r.e, TRUE);  // a hit can unfreeze it
-            placeSolid(r);
-        } else {
-            ENTITY::FREEZE_ENTITY_POSITION(r.e, FALSE);
-            placeSolid(r);
-            ENTITY::SET_ENTITY_VELOCITY(r.e, vel);
-            ENTITY::SET_ENTITY_ANGULAR_VELOCITY(r.e, vec(0.f, 0.f, 0.f));
-        }
-    }
-}
-// What e is on: the game's attachment, or a Solid one.
-Entity carrierOf(const Entity& e) {
-    if (const Rec* r = find(e))
-        if (solidTo(*r)) return r->att;
-    return ENTITY::IS_ENTITY_ATTACHED(e) ? ENTITY::GET_ENTITY_ATTACHED_TO(e) : Entity{};
-}
-void attach(Rec& r, const Entity& veh) {
-    if (!exists(veh) || veh == r.e) return util::notify("Point at another vehicle first");
-    int depth = 0;  // no loops: a vehicle can't go on something that's (through others) already on it
-    for (Entity up = veh; up.valid() && exists(up) && depth < 32; up = carrierOf(up), ++depth)
-        if (up == r.e) return util::notify("%s is attached to %s: detach it first", nameOf(game::modelOf(veh)).c_str(), r.name.c_str());
-    r.attOff = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(veh, game::coords(r.e));
-    r.attRot = toDeg(mulM(transposeM(axesOf(veh)), axesOf(r.e)));
-    r.att = veh;
-    r.solid = g_solidDefault;
-    applyAttach(r);
-    const bool on = r.solid || ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(r.e, veh) != FALSE;
-    if (on) util::notify("Attached %s to %s%s", r.name.c_str(), nameOf(game::modelOf(veh)).c_str(), r.solid ? " (solid)" : "");
-    else util::notify("The game didn't attach %s", r.name.c_str());
-    g_pagesDirty = true;
-}
-void detach(Rec& r) {
-    if (!r.att.valid()) return;
-    if (ENTITY::IS_ENTITY_ATTACHED(r.e)) ENTITY::DETACH_ENTITY(r.e, TRUE, r.collision ? TRUE : FALSE);
-    if (r.solid) {
-        toughen(r.e, false);
-        ENTITY::SET_ENTITY_HAS_GRAVITY(r.e, TRUE);
-        ENTITY::SET_ENTITY_COLLISION(r.e, r.collision ? TRUE : FALSE, TRUE, FALSE);
-        if (exists(r.att)) ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(r.e, r.att, FALSE);  // they may touch again
-    }
-    r.att = Entity{};
-    ENTITY::FREEZE_ENTITY_POSITION(r.e, r.frozen ? TRUE : FALSE);
-    g_pagesDirty = true;
-    util::notify("Detached %s", r.name.c_str());
-}
+#include "mango_tool_attach.inc"
 
 // ============================================================================================
 //  actions on the selection
@@ -1180,7 +1071,7 @@ void freezeSel() {
     Rec* r = needSel();
     if (!r) return;
     setSpoonerFrozen(*r, !r->frozen);
-    util::notify("%s: %s", r->name.c_str(), r->frozen ? "frozen" : "free (physics)");
+    util::notify("%s: %s", r->name.c_str(), i18n::tr(r->frozen ? "frozen" : "free (physics)").c_str());
 }
 void turnSel(int axis, float deg) {
     Rec* r = g_grabbing ? find(g_grabE) : sel();
@@ -1780,6 +1671,7 @@ void label(const std::string& s, float x, float y, uint32_t c) {
 }
 
 // The object browser, where the menu sits and in its theme. Only the rows in view are drawn.
+std::string catName(const std::string& c);
 void drawBrowser() {
     Browser& b = g_br;
     if (b.dirty) browserRebuild();
@@ -1812,7 +1704,7 @@ void drawBrowser() {
     y += L.titleH;
 
     // Tabs
-    static const char* const kTabs[tCount] = {"Recent", "Objects", "Vehicles", "Peds", "Placed"};
+    static const char* const kTabs[tCount] = {"Recent Spawns", "Objects", "Vehicles", "Peds", "Placed"};
     const float tabH = L.crumbH * 1.25f, tabW = w / float(tCount);
     ui::rect(x, y, w, tabH, L.crumbBar);
     for (int i = 0; i < tCount; ++i) {
@@ -1835,7 +1727,7 @@ void drawBrowser() {
                  L.textSmall, acc2, 0);
         ui::text(util::fmt(i18n::tr("%d found").c_str(), n), x + w - L.padX, ccy, L.textSmall, L.textDim, 2);
     } else if (b.cat >= 0 && b.tab >= tObjects && b.tab <= tPeds && size_t(b.cat) < g_groups[b.tab - tObjects].size()) {
-        ui::text(ui::fitText(i18n::tr(kTabs[b.tab]) + "  >  " + g_groups[b.tab - tObjects][size_t(b.cat)].name, w - L.padX * 2.f,
+        ui::text(ui::fitText(i18n::tr(kTabs[b.tab]) + "  >  " + catName(g_groups[b.tab - tObjects][size_t(b.cat)].name), w - L.padX * 2.f,
                              L.textSmall), x + L.padX, ccy, L.textSmall, L.textDim, 0);
     } else {
         ui::text(i18n::tr(g_padUsed ? "Search with the keyboard: just type" : "Type to search"), x + L.padX, ccy, L.textSmall,
@@ -1873,7 +1765,7 @@ void drawBrowser() {
             std::string val;
             switch (r.kind) {
             case rCat: val = util::fmt("%zu  >", g_groups[r.g][size_t(r.c)].items.size()); break;
-            case rItem: if (!b.query.empty()) val = g_groups[r.g][size_t(r.c)].name; break;
+            case rItem: if (!b.query.empty()) val = catName(g_groups[r.g][size_t(r.c)].name); break;
             case rRecent: if (size_t(r.i) < g_recent.size()) val = i18n::tr(kindLabel(g_recent[size_t(r.i)].key)); break;
             case rPlaced:
                 if (Rec* x2 = recById(r.i))
@@ -1889,7 +1781,7 @@ void drawBrowser() {
             }
             const std::string* nm = rowName(r);
             const float lx = x + L.padX + (on ? ui::PX(4) : 0.f);
-            if (nm) ui::text(ui::fitText(*nm, end - lx, L.textRow), lx, cy, L.textRow, on ? L.textSel : L.text, 0);
+            if (nm) ui::text(ui::fitText(r.kind == rCat ? catName(*nm) : *nm, end - lx, L.textRow), lx, cy, L.textRow, on ? L.textSel : L.text, 0);
         }
         if (scroll) {
             const float tx = x + w - ui::PX(7), ty = y + ui::PY(4), tH = listH - ui::PY(8);
@@ -1952,7 +1844,7 @@ void draw(bool menuOpen) {
     if (s && exists(s->e)) {
         const uint32_t c = g_grabbing ? 0x5DFF8AFF : 0xFFD27AFF;
         if (box(s->e, c, &lx, &ly)) {
-            std::string t = s->name + (s->att.valid() ? "  [attached]" : s->frozen ? "  [frozen]" : "");
+            std::string t = s->name + i18n::tr(s->att.valid() ? "  [attached]" : s->frozen ? "  [frozen]" : "");
             if (util::now() < g_rotShowUntil) {  // just turned: how it stands (pitch / roll / yaw, as the Selected page)
                 const Vector3 d = s->att.valid() ? s->attRot : rotDeg(s->e);
                 t += util::fmt("   %.0f\xC2\xB0 / %.0f\xC2\xB0 / %.0f\xC2\xB0", wrapDeg(d.x), wrapDeg(d.y), wrapDeg(d.z));
@@ -1969,31 +1861,34 @@ void draw(bool menuOpen) {
         drawBrowser();
         return;
     }
+    if (!ui::gameplayHintsEnabled()) return;
     // The bar: the keys, or the pad's buttons when the pad was used last (in the labels of the pad in use). Made again
     // only when something on it changes.
     static std::string s_bar;
     static float s_barW = 0.f;
     static uint64_t s_barKey = ~0ull;
+    static std::string s_language;
     const uint64_t barKey = (uint64_t(g_padUsed) << 0) | (uint64_t(g_grabbing) << 1) | (uint64_t(g_padFast) << 2) |
                             (uint64_t(util::padFamily() & 3) << 3) | (uint64_t(g_turnIdx & 7) << 5) |
                             (uint64_t(std::lround(g_speed * 100.f)) << 8) | (uint64_t('G' & 0xFFFF) << 32);
-    if (barKey != s_barKey) {
+    if (barKey != s_barKey || s_language != i18n::language()) {
+        s_language = i18n::language();
         s_barKey = barKey;
         if (g_padUsed) {
             s_bar = util::fmt(
                 "SPOONER  %.2fx%s   Left stick fly  Right stick look  %s / %s down / up   %s select, hold drag   %s deselect   "
                 "%s / %s turn %.0f\xC2\xB0 (hold + right stick: rotate)   %s / %s %s   %s ground  %s freeze  %s level  %s copy  "
                 "%s attach  %s x2 delete   %s objects   %s fast",
-                g_speed, g_padFast ? " FAST" : "", padName(WORD(ui::kPadLT)).c_str(), padName(WORD(ui::kPadRT)).c_str(),
+                g_speed, g_padFast ? i18n::tr(" FAST").c_str() : "", padName(WORD(ui::kPadLT)).c_str(), padName(WORD(ui::kPadRT)).c_str(),
                 padName(kPadA).c_str(), padName(kPadB).c_str(), padName(kPadLB).c_str(), padName(kPadRB).c_str(), turnStep(),
-                padName(kPadUp).c_str(), padName(kPadDown).c_str(), g_grabbing ? "nearer / farther" : "faster / slower",
+                padName(kPadUp).c_str(), padName(kPadDown).c_str(), i18n::tr(g_grabbing ? "nearer / farther" : "faster / slower").c_str(),
                 padName(kPadX).c_str(), padName(kPadStart).c_str(), padName(kPadR3).c_str(), padName(kPadLeft).c_str(),
                 padName(kPadRight).c_str(), padName(kPadBack).c_str(), padName(kPadY).c_str(), padName(kPadL3).c_str());
         } else {
             s_bar = util::fmt(
                 "SPOONER  %.2fx   LMB/%s select, hold drag   Wheel %s   %s/%s/%s+Wheel turn %.0f\xC2\xB0   %s ground  %s freeze  "
                 "%s level  %s copy  %s again  %s attach  %s delete   %s objects   %s exit",
-                g_speed, keyOf(aGrab).c_str(), g_grabbing ? "distance" : "speed", keyOf(aYaw).c_str(), keyOf(aPitch).c_str(),
+                g_speed, keyOf(aGrab).c_str(), i18n::tr(g_grabbing ? "distance" : "speed").c_str(), keyOf(aYaw).c_str(), keyOf(aPitch).c_str(),
                 keyOf(aRoll).c_str(), turnStep(), keyOf(aGround).c_str(), keyOf(aFreeze).c_str(), keyOf(aLevel).c_str(),
                 keyOf(aCopy).c_str(), keyOf(aAgain).c_str(), keyOf(aAttach).c_str(), keyOf(aDelete).c_str(),
                 keyOf(aBrowse).c_str(), modeKey().c_str());
@@ -2067,10 +1962,10 @@ void buildEdit(ui::Menu& m) {
     const bool v = isVeh(r->e), pd = isPedE(r->e);
     m.info(v ? "Vehicle" : pd ? "Ped" : "Object",
            util::fmt("Model 0x%016llX. %s", (unsigned long long)r->key,
-                     r->spawned ? "Spawned by the Spooner."
+                     i18n::tr(r->spawned ? "Spawned by the Spooner."
                      : v        ? "A vehicle the Spooner took over (traffic, yours, or another mod's)."
                      : pd       ? "A ped the Spooner took over (from the street or another mod)."
-                                : "A prop the Spooner took over (from the map or another mod)."),
+                                : "A prop the Spooner took over (from the map or another mod).").c_str()),
            [] { Rec* s = sel(); return s ? s->name : std::string("nothing"); });
     if (r->att.valid()) {
         m.link("Attached: move it on Attach to Vehicle", g_attachM, "Its offset from the vehicle is set there.");
@@ -2082,7 +1977,7 @@ void buildEdit(ui::Menu& m) {
         for (int i = 0; i < 3; ++i)
             m.real(rn[i], &g_ed.rot[i], -180.f, 180.f, turnStep(), "%.1f\xC2\xB0", "Rotation in degrees. The step is Turn Step on the Spooner page.", applyRot);
     }
-    m.toggle("Frozen", &g_ed.frozen, "On: it stays exactly where it is. Off: physics, it can fall or be pushed. Key: " + keyOf(aFreeze) + ".", [] {
+    m.toggle("Frozen", &g_ed.frozen, i18n::tr("On: it stays exactly where it is. Off: physics, it can fall or be pushed. Key: ") + keyOf(aFreeze) + ".", [] {
         if (Rec* s = sel()) setSpoonerFrozen(*s, g_ed.frozen);
     });
     m.toggle("Collision", &g_ed.collision, "Off: you and cars pass through it.", [] {
@@ -2104,10 +1999,10 @@ void buildEdit(ui::Menu& m) {
             else ENTITY::SET_ENTITY_ALPHA(s->e, s->alpha, FALSE);
         }
     });
-    m.action("Place on Ground", "Settle it on the ground under it. Key: " + keyOf(aGround) + ".", groundSel);
-    m.action("Level", "Pitch and roll back to 0, keeping the way it faces. Key: " + keyOf(aLevel) + ".", levelSel);
-    m.action("Duplicate", "A copy in the same place, selected (drag it away). Key: " + keyOf(aCopy) + ".", [] { if (Rec* s = needSel()) duplicate(*s); });
-    m.action("Delete", "Remove it from the world. Key: " + keyOf(aDelete) + ".", deleteSel);
+    m.action("Place on Ground", i18n::tr("Settle it on the ground under it. Key: ") + keyOf(aGround) + ".", groundSel);
+    m.action("Level", i18n::tr("Pitch and roll back to 0, keeping the way it faces. Key: ") + keyOf(aLevel) + ".", levelSel);
+    m.action("Duplicate", i18n::tr("A copy in the same place, selected (drag it away). Key: ") + keyOf(aCopy) + ".", [] { if (Rec* s = needSel()) duplicate(*s); });
+    m.action("Delete", i18n::tr("Remove it from the world. Key: ") + keyOf(aDelete) + ".", deleteSel);
     m.action("Deselect", "Right click does the same in Spooner Mode.", [] { select(Entity{}); });
     m.link("Attach to Vehicle", g_attachM, "Attach it to a car or truck, and move it there.");
 }
@@ -2121,7 +2016,7 @@ void buildAttach(ui::Menu& m) {
            [] { return exists(g_lastVeh) ? nameOf(game::modelOf(g_lastVeh)) : std::string("none yet"); });
     if (!r) return;
     m.action("Attach to Last Pointed Vehicle",
-             "Keeps it where it is now, relative to the vehicle. In Spooner Mode: point at the vehicle and press " + keyOf(aAttach) + ".",
+             i18n::tr("Keeps it where it is now, relative to the vehicle. In Spooner Mode: point at the vehicle and press ") + keyOf(aAttach) + ".",
              [] { if (Rec* s = needSel()) attach(*s, g_lastVeh); });
     m.action("Attach to My Vehicle", "The vehicle you're in.", [] {
         if (Rec* s = needSel()) {
@@ -2131,7 +2026,7 @@ void buildAttach(ui::Menu& m) {
         }
     });
     if (!r->att.valid()) return;
-    m.action("Detach", "Leave it where it is. Key: " + keyOf(aAttach) + ".", [] { if (Rec* s = needSel()) detach(*s); });
+    m.action("Detach", i18n::tr("Leave it where it is. Key: ") + keyOf(aAttach) + ".", [] { if (Rec* s = needSel()) detach(*s); });
     m.toggle("Collision While Attached", &g_ed.attCollision, "Off: nothing bumps into it.", [] {
         if (Rec* s = sel()) {
             s->attCollision = g_ed.attCollision;
@@ -2175,8 +2070,8 @@ void buildDb(ui::Menu& m) {
         const Vector3 p = game::coords(r.e);
         const bool v = isVeh(r.e), pd = isPedE(r.e);
         const int id = r.id;
-        m.action(v ? r.name + "  (vehicle)" : pd ? r.name + "  (ped)" : r.name,
-                 util::fmt("%s at %.1f, %.1f, %.1f. Select it.", r.spawned ? "Spawned" : (v || pd) ? "Taken over" : "Map prop", p.x, p.y, p.z),
+        m.action(v ? r.name + i18n::tr("  (vehicle)") : pd ? r.name + i18n::tr("  (ped)") : r.name,
+                 util::fmt("%s at %.1f, %.1f, %.1f. Select it.", i18n::tr(r.spawned ? "Spawned" : (v || pd) ? "Taken over" : "Map prop").c_str(), p.x, p.y, p.z),
                  [id] {
                      for (const Rec& x : g_db)
                          if (x.id == id) {
@@ -2188,6 +2083,10 @@ void buildDb(ui::Menu& m) {
 }
 
 void buildControls(ui::Menu& m) {
+    std::vector<std::string> keyNames;
+    keyNames.reserve(g_keyOpts.size());
+    for (const auto& k : g_keyOpts)
+        keyNames.push_back(k.vk ? "[" + keyLabel(k) + "]" : keyLabel(k));
     m.info("Spooner Mode On / Off", "Leaves Spooner Mode. To start it with this key too, turn on Ctrl+G Shortcut.", [] { return modeKey(); });
     m.info("Mouse", "Fixed: left click selects (hold to drag), right click deselects, the wheel does Nearer / Farther.",
            [] { return std::string("left, right, wheel"); });
@@ -2206,7 +2105,7 @@ void buildControls(ui::Menu& m) {
             group = kBinds[i].group;
             m.info(std::string("---- ") + i18n::tr(group) + " ----", "");  // 0.12.1: the group's name translated
         }
-        m.list(kBinds[i].label, &g_bindIdx[i], g_keyOptNames, kBinds[i].desc, [i] {
+        m.list(kBinds[i].label, &g_bindIdx[i], keyNames, kBinds[i].desc, [i] {
             g_actWas[i] = true;  // a key held while rebinding doesn't fire it
             savePrefs();
         });  // 0.12.1: "Down", "Delete" and the rest as on the key, not translated as words
@@ -2274,13 +2173,15 @@ void buildCat(ui::Menu& m) {
 
 std::string status() {
     Rec* r = sel();
-    return std::string(g_on ? "on" : "off") + (r ? ", selected: " + r->name : std::string());
+    return i18n::tr(g_on ? "On" : "Off") + (r ? i18n::tr(", selected: ") + r->name : std::string());
 }
 }  // namespace
 
 // ============================================================================================
 //  public
 // ============================================================================================
+#include "mango_tool_props.inc"
+
 bool active() { return g_on; }
 
 void off() {
@@ -2289,6 +2190,25 @@ void off() {
 }
 
 void shutdown() { mouse::detach(); }
+
+// Single owner for clicks and wheel. Never let a Physgun handoff to the
+// Spooner switch off its mouse capture or consume its pending wheel events.
+void physMouseOpen() {
+    mouse::takeWheel();
+    mouse::take(mouse::attach(gameWindow()));
+}
+void physMouseClose() {
+    mouse::g_physTurn = false;
+    if (!active()) mouse::take(false);
+}
+bool physMouseButton(int vk) { return mouse::button(vk); }
+int physWheel() { return mouse::takeWheel(); }
+void physMotion(bool turning, int& x, int& y) {
+    const bool wasTurning = mouse::g_physTurn.exchange(turning);
+    x = mouse::g_physX.exchange(0);
+    y = mouse::g_physY.exchange(0);
+    if (!turning || !wasTurning) x = y = 0;
+}
 
 void recoverAfterReload() {
     util::Ini ini;
@@ -2390,6 +2310,7 @@ void tick(double now, float dt) {
     }
     syncEdit();
     for (Rec& r : g_db) if (r.releaseFrames) checkRelease(r);
+    if(mango_manager::enabled(mango_manager::Tools))tool::maintain();
     followSolid(std::clamp(dt, 0.f, 0.1f));
 
     // On and off. The Detached Freecam and Noclip move the same camera and player: one at a time.

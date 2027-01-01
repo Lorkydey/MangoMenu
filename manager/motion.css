@@ -1,0 +1,90 @@
+/* Motion belongs to the Workshop. The editor's WebGL camera owns model movement. */
+/* Use the space below the real header in every editor. A fixed vh deduction
+   made a page scrollbar appear only on the vehicle and weapon tabs. */
+#content>.wrap:has(>.atelier>#deskLayout){height:100%}
+.atelier:has(>#deskLayout){height:100%;display:grid;grid-template-rows:auto minmax(398px,1fr);grid-template-columns:minmax(0,1fr)}
+.atelier>#deskLayout[data-kind]{height:auto}
+:is(.atelier,.studio) :is(.shelfTabs small,#packCount,#resultsCount,.studioScale output){
+ font-variant-numeric:tabular-nums;
+}
+@media (prefers-reduced-motion:no-preference){
+ :is(.atelier,.studio){
+  --flow:cubic-bezier(.16,.84,.22,1);
+ }
+ /* Old entrance animations ran on every innerHTML refresh. */
+ #content :is(.atelier,.studio) :is(.entryCard,.typeRow,.lookTypes,.studioList,.personal,.shareCard,.setPreview,#stage,.modelWires),
+ #content .entrance .atelier{animation:none}
+ .atelier .optionWheel{overflow:hidden}
+ .studio :is(.entryCard,.templateCard,.shareCard,.installedKit),
+ .atelier :is(.pick,.typeRow,.studioLink,.garageModHead button,.garagePalette button){
+  transition:border-color .19s,background-color .19s,box-shadow .22s,scale .23s var(--flow);
+ }
+ .studio :is(.entryCard,.templateCard) img,.studio .templateCard .lookStrip,
+ .studio .templateCard .cutout canvas,.atelier .pick .cutout canvas,.atelier .pick .garment canvas,
+ .studio .templateCard>svg,.studio .entryCard>svg,.atelier .typeRow button:first-child>svg:last-child{
+  transition:scale .48s var(--flow),translate .34s var(--flow),color .18s;
+ }
+ .studio :is(.entryCard,.templateCard):is(:hover,:focus-visible) :is(img,.cutout canvas),
+ .atelier .pick:is(:hover,:focus-visible) :is(.cutout canvas,.garment canvas){
+  scale:1.047;
+ }
+ .studio .templateCard.look .lookStrip{transform-origin:50% 100%}
+ .studio .templateCard.look:is(:hover,:focus-visible) .lookStrip{scale:1.035}
+ .studio .templateCard:is(:hover,:focus-visible)>svg,
+ .atelier .typeRow button:first-child:is(:hover,:focus-visible)>svg:last-child{translate:3px 0}
+ .studio .entryCard:hover>svg{transform:none;translate:3px 0}
+ .studio .entryCard:after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(112deg,transparent 30%,#fff5cd16 49%,transparent 65%);
+  transform:translateX(-85%);opacity:0;
+ }
+ .studio .entryCard:is(:hover,:focus-visible):after{animation:workshopLight .62s ease-out}
+ @keyframes workshopLight{
+  0%{opacity:0;transform:translateX(-85%)}
+  25%,74%{opacity:1}100%{opacity:0;transform:translateX(85%)}
+ }
+ :is(.atelier,.studio) button:is(.primary,.myPack,.outline,.icon){
+  transition:background-color .18s,color .18s,scale .23s var(--flow),box-shadow .24s;
+ }
+ :is(.atelier,.studio) button.primary:not(:disabled):hover{box-shadow:0 3px 18px #f7a64024}
+ :is(.atelier,.studio) button:is(.entryCard,.templateCard,.pick,.primary,.myPack,.outline,.icon):not(:disabled):active{
+  scale:.978;transition-duration:70ms;
+ }
+ .atelier .garagePalette button:hover{scale:1.07}
+ .atelier .garagePalette button:active{scale:.95}
+ .atelier .studioScale:focus-within output{color:var(--peach)}
+ .atelier .studioScale output{transition:color .18s}
+ .atelier .modelWires .callout{transition:background-color .18s,border-color .18s,color .15s,box-shadow .2s}
+ .atelier .modelWires .callout.is-active{box-shadow:0 0 15px #f8ac3b24}
+ .atelier .modelWires circle{transform-box:fill-box;transform-origin:center}
+ .atelier .modelWires path{transition:stroke .14s}
+ /* Anchor to the live button. No resize loop needed. */
+ :is(.atelier,.studio) button:has(>.flowInk){position:relative}
+ :is(.atelier,.studio) button:has(>.flowLine):after{visibility:hidden}
+ :is(.atelier,.studio) button:has(>.flowPill){
+  background:transparent!important;box-shadow:none!important;border-color:transparent!important;
+ }
+ .flowInk{position:absolute;display:block;pointer-events:none;transform-origin:50% 50%}
+ .flowLine{
+  height:2px;inset:auto 0 -4px;border-radius:4px;
+  background:linear-gradient(90deg,#ffc253,#ff8e4d);
+  box-shadow:0 1px 9px #ffae4044;
+ }
+ .studio .shelfTabs .flowLine{bottom:-11px}
+ #fittingNav .flowLine{bottom:-1px;background:var(--peach)}
+ .studioCamera .flowLine{inset:auto 25% 0;background:var(--peach)}
+ .flowPill{inset:-1px;border-radius:inherit;background:#ffb84e18;border:1px solid #ffc97555}
+ .kindFilters .flowPill{inset:0;border:0;background:#ffbb591a}
+ .atelier #packCount{position:relative;overflow:hidden}
+ .atelier #packCount:has(.flowDigit){color:transparent}
+ .flowDigit{display:block;position:absolute;inset:0;pointer-events:none;padding:inherit;color:white}
+ .flowDigit:before{content:attr(data-value)}
+ .flowReceipt{
+  position:fixed;z-index:500;pointer-events:none;
+  width:9px;height:9px;margin:-4.5px;border-radius:50%;
+  background:#ffe0a6;box-shadow:0 0 0 4px #ffad4d2e,0 0 16px 3px #ffb643a6;
+ }
+}
+@media (prefers-reduced-motion:reduce){
+ .flowInk,.flowReceipt{display:none}
+}

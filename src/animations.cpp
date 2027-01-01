@@ -10,6 +10,8 @@
 // Translations (0.10.0): animation and group names in the selected language, by xuanwoa (github.com/xuanwoa, pull
 // request #15).
 #include "kerosene.h"
+#include "mango_actor.h"
+#include "mango_manager.h"
 
 namespace anims {
 namespace {
@@ -147,3 +149,5 @@ int buildMenu() {
 namespace anims {void matching(ui::Menu& m,const std::string& f){addItems(m,-1,f);}}
 
 namespace anims {void lastOn(const Ped& p){if(g_last)playOn(p,g_last);else util::notify("Preview an animation first");}}
+
+#include "mango_actor.inc"

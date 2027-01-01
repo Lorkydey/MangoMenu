@@ -129,7 +129,7 @@ void resetReview(bool draftSource){
     for(bool star:{true,false})for(const auto& row:library){
         const auto& p=row.second;
         if(p.favorite==star && eligible(p.weapon) && !p.parts.empty())
-            add(p,(star?"Fav / ":"")+p.name);
+            add(p,star?util::fmt("Fav / %s",p.name.c_str()):p.name);
     }
     if(!draftSource && review.sources.size()>1 && review.sources.front().parts.empty())
         review.index=1;
@@ -139,8 +139,9 @@ void resetReview(bool draftSource){
 void finish(bool stopped=false){
     batch.running=false;
     if(stopped)future.enabled=false;
-    util::notify("%s  %zu / %zu%s",stopped?"Stopped":batch.undo?"Restored":"Fitted",
-                 batch.ok,batch.todo.size(),future.enabled?"  + Auto-Fit":"");
+    const auto status=i18n::tr(stopped?"Stopped":batch.undo?"Restored":"Fitted");
+    const std::string suffix=future.enabled?"  + "+i18n::tr("Auto-Fit"):"";
+    util::notify("%s  %zu / %zu%s",status.c_str(),batch.ok,batch.todo.size(),suffix.c_str());
     refreshPage();
 }
 void stopAuto(){
@@ -334,7 +335,8 @@ void buildMatches(ui::Menu& m){
         const auto id=rule.source.parts[i];
         const auto key=std::make_pair(editing,id);
         const auto automatic=match(id,t.menu,rule.aliases);
-        std::vector<std::string> opts{automatic?"Auto / "+label(automatic):"Auto / None","Skip"};
+        const auto choice=automatic?label(automatic):i18n::tr("None");
+        std::vector<std::string> opts{util::fmt("Auto / %s",choice.c_str()),"Skip"};
         choices[i]=0;
         auto found=rule.custom.find(key);
         if(found!=rule.custom.end() && !found->second)choices[i]=1;

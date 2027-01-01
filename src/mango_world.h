@@ -12,3 +12,4 @@ int build(); void tick(double); void reset(); int activeCount();
 }
 namespace mx {bool chaosPreset(const util::Ini&); void exportChaos(ui::Menu&); bool loadChaos(const util::Ini&);}
 namespace mx {bool challengePreset(const util::Ini&); bool loadChallenge(const util::Ini&); int challengeEditor();}
+namespace mx {bool rouletteOn();}

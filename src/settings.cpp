@@ -2,8 +2,11 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "mango_hotkey_guard.h"
 #include "mango_ports.h"
+#include "mango_manager.h"
 #include "mango_settings_file.h"
+#include "mango_persist.h"
 
 extern bool g_unloaded;  // main.cpp
 
@@ -22,6 +25,7 @@ void stopEffects() {
     // Ending an LSPDFR shift can restore its previous first-person view.
     firstperson::off();
     player::reset();
+    criminal::reset();
     weapons::resetEffects();
     vehicles::resetPerformance();
     vfuel::reset();
@@ -103,7 +107,7 @@ static void bindPad(ui::Hotkey h, int combo) {
         return ui::refresh();
     }
     ui::settings.pads[int(h)] = combo;
-    if (h == ui::Hotkey::FavoritesWheel) ui::settings.favoritesWheel = true;  // picking a shortcut asks for the wheel
+    if (h == ui::Hotkey::FavoritesWheel) mango_manager::require(mango_manager::FavoritesWheel);
     save();
     if (combo & (0xF00F | 0x00C0 | 0x0C00)) {
         if (h == ui::Hotkey::Menu)
@@ -206,9 +210,11 @@ void rebindHotkey(ui::Hotkey h) {
             moved = j;
         }
         ui::settings.keys[int(h)] = vk;
-        if (h == ui::Hotkey::FavoritesWheel) ui::settings.favoritesWheel = true;
+        if (h == ui::Hotkey::FavoritesWheel) mango_manager::require(mango_manager::FavoritesWheel);
         save();
-        if (moved >= 0)
+        if (auto warning=mango_keys::warning(vk); !warning.empty())
+            util::notify("%s",warning.c_str());
+        else if (moved >= 0)
             util::notify("%s: %s (%s moves to %s)", i18n::tr(ui::hotkeyLabel(h)).c_str(), ui::keyName(vk).c_str(),
                          i18n::tr(ui::hotkeyLabel(ui::Hotkey(moved))).c_str(), ui::keyName(ui::hotkey(ui::Hotkey(moved))).c_str());
         else
@@ -221,9 +227,11 @@ void rebindHotkey(ui::Hotkey h) {
 std::string hotkeyValue(ui::Hotkey h) {
     if (g_waiting == int(h) && ui::capturingKey())
         return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 2 pad buttons...");
-    const std::string name = ui::keyName(ui::hotkey(h));
+    const int vk=ui::hotkey(h);
+    const std::string name = ui::keyName(vk);
     const bool own = ui::settings.keys[int(h)] > 0 || h == ui::Hotkey::ReloadPlugins;  // ViceHook's key isn't "auto"
     std::string out = name.empty() ? std::string("-") : own ? name : util::fmt("%s (auto)", name.c_str());
+    if (!mango_keys::gameAction(vk).empty()) out+="  !";
     const int combo = ui::padCombo(h);
     if (combo) {
         std::string pad = ui::padComboName(combo);
@@ -233,8 +241,33 @@ std::string hotkeyValue(ui::Hotkey h) {
     return out;
 }
 
-// Right on a hotkey's row: its key back to automatic (none for the hotkeys without one), and no pad combo (the menu's
-// back to RB + d-pad left).
+// Settings > Controller edits only the opening pair. Keep the keyboard key
+// usable even when the player turns off the controller shortcut completely.
+static void clearMenuPad() {
+    constexpr auto h = ui::Hotkey::Menu;
+    ui::settings.pads[int(h)] = -1;
+    save();
+    util::notify("%s cleared: %s", i18n::tr("Pad Combo").c_str(), hotkeyValue(h).c_str());
+    ui::refresh();
+}
+static void rebindMenuPad() {
+    g_waiting = int(ui::Hotkey::Menu);
+    ui::captureKey([](int vk) {
+        g_waiting = -1;
+        if (vk & ui::kPadCaptured) return bindPad(ui::Hotkey::Menu, vk & 0xFFFF);
+        if (vk == ui::kCaptureClear) return clearMenuPad();
+        util::notify("%s unchanged", i18n::tr("Pad Combo").c_str());
+        ui::refresh();
+    });
+}
+static std::string menuPadValue() {
+    if (g_waiting == int(ui::Hotkey::Menu) && ui::capturingKey()) return i18n::tr("Hold one, press another");
+    const auto combo = ui::padComboName(ui::padCombo(ui::Hotkey::Menu));
+    return combo.empty() ? i18n::tr("Off") : combo;
+}
+
+// Right on a hotkey's row: its key back to automatic and no pad combo.
+// Reset Hotkeys also restores the menu's automatic RB + d-pad left.
 void clearHotkey(ui::Hotkey h) {
     if (h == ui::Hotkey::ReloadPlugins && ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) {
         // ViceHook's key back to Insert, unless a hotkey or a key binding has Insert now.
@@ -249,10 +282,10 @@ void clearHotkey(ui::Hotkey h) {
             ui::vhSetKey(1, VK_INSERT);
     }
     ui::settings.keys[int(h)] = 0;
-    ui::settings.pads[int(h)] = 0;
+    ui::settings.pads[int(h)] = h == ui::Hotkey::Menu ? -1 : 0;
     // The wheel has a built-in Alt+X fallback. Clearing its shortcut should
     // also turn that fallback off, just like the Controller switch.
-    if (h == ui::Hotkey::FavoritesWheel) ui::settings.favoritesWheel = false;
+    if (h == ui::Hotkey::FavoritesWheel) mango_manager::setWheelEnabled(false);
     save();
     const std::string v = hotkeyValue(h);
     util::notify("%s cleared: %s", i18n::tr(ui::hotkeyLabel(h)).c_str(), v == "-" ? i18n::tr("no key").c_str() : v.c_str());
@@ -295,6 +328,7 @@ void load() {
     util::Ini ini;
     if (!ini.load(path())) ini.load(mango_settings::source(assets).wstring());
     i18n::setLanguage(ini.get("language", "en-US"));
+    mango_keys::refresh(true);
     ui::Settings& s = ui::settings;
     s.language = i18n::language();
     g_languageChoice = i18n::languageIndex(s.language);
@@ -302,6 +336,8 @@ void load() {
     s.y = std::max(0.f, std::min(1.f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
     s.zoom = std::clamp(ini.geti("mango_zoom",100),75,150);
+    const int pause = ini.geti("mango_menu_pause",0);
+    world::menuPauseMode() = pause >= 0 && pause <= 2 ? pause : 0;
     s.warmVehicles = ini.geti("mango_vehicle_preload",1) != 0;
     s.previews = ini.geti("mango_previews",1) != 0;
     s.orbit = ini.geti("mango_3d",1) != 0;
@@ -317,6 +353,7 @@ void load() {
     // in Settings > Appearance keeps it on.
     s.snow = ini.geti("snow2", s.snow) != 0;
     s.fullHelp = ini.geti("mango_full_help", 0) != 0;
+    s.messages = ui::messageMode(ini.geti("mango_messages", ui::MessagesAll));
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
     s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
@@ -344,9 +381,15 @@ void load() {
     if (mango_ports::is("shadder") && menuKey == VK_F11 && noclipKey == VK_F4)
         menuKey = noclipKey = 0;
     if (mango_ports::is("nerr") && noclipKey == VK_F4) noclipKey = 0;
-    for (int i = 0; i < int(ui::Hotkey::Count); ++i) {  // pad combos (0.11.0): two buttons, RB+Left; none / auto: 0
+    for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);
-        const std::string v = util::lower(util::trim(ini.get(padIniKey(h).c_str(), "none")));
+        const std::string v = util::lower(util::trim(ini.get(padIniKey(h).c_str(), "auto")));
+        // Older defaults wrote "auto" or omitted the setting. Only an
+        // explicit "none" opts out of the automatic opening shortcut.
+        if (h == ui::Hotkey::Menu && v == "none") {
+            s.pads[i] = -1;
+            continue;
+        }
         s.pads[i] = (v.empty() || v == "none" || v == "auto") ? 0 : ui::padComboFromName(v);
         if (s.pads[i] && (ui::reservedPad(s.pads[i], nullptr) || blockedWheelPair(h, s.pads[i]))) s.pads[i] = 0;
         if (!s.pads[i] && !v.empty() && v != "none" && v != "auto")
@@ -360,22 +403,36 @@ void load() {
                           ui::padComboName(s.pads[i], true).c_str(), ui::hotkeyLabel(ui::Hotkey(j)));
                 s.pads[i] = 0;
             }
-    // A key the emulator uses would do both (F7 is larp's first-person view since larp 4.3: issue #5): back to
-    // automatic, said once. After every key is read, so the key named is the one in effect.
-    for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
-        const ui::Hotkey h = ui::Hotkey(i);
+    // Validate before resolving any automatic key. When an edited file
+    // assigned a key twice, keep its first owner and only reset the duplicate.
+    int owner[256]{};
+    int rejected[int(ui::Hotkey::Count)]{};
+    for (int i=0; i<int(ui::Hotkey::Count); ++i) {
+        const int vk=s.keys[i];
+        if (vk<=0 || i==int(ui::Hotkey::ReloadPlugins)) continue;
+        if (ui::reservedKey(vk,nullptr) || owner[vk]) {
+            rejected[i]=vk;
+            s.keys[i]=0;
+        } else owner[vk]=i+1;
+    }
+    for (int i=0; i<int(ui::Hotkey::Count); ++i) {
+        const int vk=rejected[i];
+        if (!vk) continue;
+        const auto h=ui::Hotkey(i);
         std::string who;
-        if (s.keys[i] <= 0 || !ui::reservedKey(s.keys[i], &who)) continue;
-        const std::string was = ui::keyName(s.keys[i]);
-        s.keys[i] = 0;
-        util::log("settings: %s = %s is %s; using %s instead", ui::hotkeyIniKey(h), was.c_str(), who.c_str(),
-                  ui::keyName(ui::hotkey(h)).c_str());
-        util::toast("%s: %s is %s, so it's %s now", i18n::tr(ui::hotkeyLabel(h)).c_str(), was.c_str(), i18n::tr(who).c_str(), ui::keyName(ui::hotkey(h)).c_str());
+        if (!ui::reservedKey(vk,&who)) who=ui::hotkeyLabel(ui::Hotkey(owner[vk]-1));
+        const int effective=ui::hotkey(h);
+        const auto replacement=effective ? ui::keyName(effective) : i18n::tr("None");
+        util::log("settings: %s = %s is %s; using %s instead",ui::hotkeyIniKey(h),ui::keyName(vk).c_str(),
+                  who.c_str(),replacement.c_str());
+        util::toast("%s: %s is %s, so it's %s now",i18n::tr(ui::hotkeyLabel(h)).c_str(),ui::keyName(vk).c_str(),
+                    i18n::tr(who).c_str(),replacement.c_str());
     }
     // Beta 27 had no switch. Only an old shortcut that survived validation
     // opts in. A rejected duplicate must not silently enable Alt+X (#32).
     const int wheel = int(ui::Hotkey::FavoritesWheel);
-    s.favoritesWheel = ini.geti("favorites_wheel", (s.keys[wheel] > 0 || s.pads[wheel]) ? 1 : 0) != 0;
+    s.favoritesWheel = mango_manager::wheelSetting(ini.get("favorites_wheel",
+        (s.keys[wheel] > 0 || s.pads[wheel]) ? "1" : "0") == "1");
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
@@ -388,6 +445,7 @@ void save() {
     ini.setf("menu_y", s.y);
     ini.setf("menu_width", s.width);
     ini.seti("mango_zoom",s.zoom);
+    ini.seti("mango_menu_pause",world::menuPauseMode());
     ini.seti("mango_vehicle_preload",s.warmVehicles);
     ini.seti("mango_previews",s.previews);
     ini.seti("mango_3d",s.orbit);
@@ -398,8 +456,9 @@ void save() {
     ini.seti("show_logo", s.showLogo);
     ini.seti("snow2", s.snow);
     ini.seti("mango_full_help", s.fullHelp);
+    ini.seti("mango_messages", s.messages);
     ini.seti("show_hints", s.showHints);
-    ini.seti("favorites_wheel", s.favoritesWheel);
+    if (!mango_manager::hasWheelProfile()) ini.seti("favorites_wheel", s.favoritesWheel);
     ini.seti("spooner_key", s.spoonerKey);
     ini.seti("pricedown_headings", s.pricedown);
     ini.set("language", s.language.empty() ? "en-US" : s.language);
@@ -412,7 +471,9 @@ void save() {
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         if (i != int(ui::Hotkey::ReloadPlugins))  // ViceHook keeps that key (ViceHook.ini [keys] reload_key)
             ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : std::string(s.keys[i] < 0 ? "none" : "auto"));
-        ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
+        const bool automaticPad = i == int(ui::Hotkey::Menu) && s.pads[i] == 0;
+        ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] > 0 ? ui::padComboName(s.pads[i], true) :
+                std::string(automaticPad ? "auto" : "none"));
     }
     addons::writeSettings(ini);
     ini.saveSoon(path(), "# Mango Menu settings (written by the menu; safe to edit while the game is closed)\n"
@@ -423,7 +484,8 @@ void save() {
                          "# or auto. Menu opens with F11 (SHADDER F4). Noclip uses F4 (Nerr F5, SHADDER Home).\n"
                          "# Settings > Hotkeys shows the keys in effect for the current host.\n"
                          "# Pad combos (menu_pad, clean_pad, ...: two buttons held together): two of A B X Y LB RB LT RT LS RS\n"
-                         "# View Menu Up Down Left Right, as RB+Left; none (menu_pad: auto, RB+Left). Not RB+Right (ViceMenu's).\n"
+                         "# View Menu Up Down Left Right. menu_pad=auto uses RB+Left. menu_pad=none keeps keyboard access only.\n"
+                         "# RB+Right belongs to ViceMenu.\n"
                          "# Reload Plugins: its key is ViceHook's own (ViceHook.ini beside ViceHook.dll: [keys] reload_key=Insert, or\n"
                          "# none); reload_plugins_pad is Mango Menu's.\n"
                          "# Key Bindings: keybind.N=<[Ctrl+][Alt+][Shift+]key, or none>|<pad combo, or none>|<when: 0 always, 1 on\n"
@@ -435,6 +497,7 @@ int buildMenu() {
     // rarely needed on Advanced (addon settings, diagnostics, reloading, unloading). Clean Recording Mode moved to
     // Creator & Freecam.
     int id = ui::create("Settings", "menu_settings");
+    const int resumePage = mango_persist::menu();
     ui::get(id).remember = false;  // saved by settingsm::save itself
     const int appearanceM = ui::create("Appearance", "menu_appearance");
     const int advancedM = ui::create("Advanced", "menu_advanced");
@@ -448,10 +511,10 @@ int buildMenu() {
     auto key = [](int bit){ return [bit] {return ui::padButtonName(bit);}; };
     auto pair = [](int a, int b){ return [a,b] {return ui::padButtonName(a)+" / "+ui::padButtonName(b);}; };
     ui::get(controllerM)
-        .info("Open / Close", "Remap this combo in Settings > Hotkeys.", [] {
-            const auto combo=ui::padComboName(ui::padCombo(ui::Hotkey::Menu));
-            return combo.empty()?std::string("Off"):combo;
-        })
+        .action("Open / Close", "Press this, then hold one pad button and press another (B alone cancels). Esc: no pad combo. "
+                 "Right clears it. The game gets the buttons too.", rebindMenuPad)
+        .val(menuPadValue)
+        .right(clearMenuPad, "Clear Pad Combo")
         .info("Move / Adjust", "Hold a direction to scroll.", []{return "L-stick / D-pad";})
         .info("Select / Back", "Select an option or return to the previous page.", pair(0x1000,0x2000))
         .info("Erase / Done", "Use the on-screen keyboard to enter names and searches.", pair(0x4000,0x8000))
@@ -461,7 +524,7 @@ int buildMenu() {
         .info("Weapon Zoom", "Use the triggers to zoom out and in.", pair(0x0400,0x0800))
         .info("Reset View", "Click the right stick to center the weapon.", key(0x0080))
         .info("Tools / Apply", "Apply includes the highlighted part.", pair(0x4000,0x8000))
-        .toggle("Favorites Wheel", &ui::settings.favoritesWheel, "Off by default. Hold Alt+X or your pair from Hotkeys, aim, then release to use.", []{save();}).noSave()
+        .toggle("Favorites Wheel", &ui::settings.favoritesWheel, "Off by default. Hold Alt+X or your pair from Hotkeys, aim, then release to use.", []{mango_manager::setWheelEnabled(ui::settings.favoritesWheel);}).noSave()
         .link("Hotkeys", keysM, "Select a shortcut, then hold one button and press another.");
     const int bindM = keybinds::buildMenu();  // Key Bindings (0.11.0, Gamen0ut's #109)
     std::vector<std::string> accents = ui::themeNames();
@@ -501,6 +564,8 @@ int buildMenu() {
             ui::Settings keep = ui::settings;
             ui::settings = ui::Settings{};
             ui::settings.language = keep.language;
+            ui::settings.favoritesWheel = keep.favoritesWheel;
+            ui::settings.messages = keep.messages;
             if (int t = ui::themeByFile("mango.ini"); t >= 0) ui::settings.accent = t;
             ui::settings.experimental = keep.experimental;
             for (int i = 0; i < int(ui::Hotkey::Count); ++i) {  // Hotkeys has its own reset: keys and pad combos stay
@@ -535,9 +600,12 @@ int buildMenu() {
         .action("Move & Resize", "Arrows to move. PgUp / PgDn to resize.", ui::editLayout)
         .link("Appearance", appearanceM, "Previews, colors and size.")
         .link("Controller", controllerM, "Controls for your gamepad and shortcuts.")
+        .link("Character & Vehicle", resumePage, mango_persist::help)
         .link("Updates", updatePage, "Get new version alerts from GitHub.")
         .val([]{return updates::state()==updates::State::Unknown ? std::string() : updates::status();})
         .toggle("Vehicle Preload", &s.warmVehicles, "Load one vehicle when you pause on its row.", persist).noSave()
+        .list("On-screen Messages", &s.messages, {"All", "Notifications Only", "Hints Only", "Off"},
+              "Off hides Mango pop-ups and control hints during play. The menu stays available.", persist).noSave()
         .toggle("Detailed Help", &s.fullHelp, "Show full descriptions.",persist).noSave()
         .list("Language", &g_languageChoice, i18n::languages(), "Change the menu language instantly.", [] {
             if (!i18n::setLanguage(i18n::languageCode(g_languageChoice))) {
@@ -587,6 +655,7 @@ int buildMenu() {
         .action("Turn Everything Off", "Switch off every Mango Menu effect: player, world, visuals, NPC, freecam, noclip.", [] {
             remember::stopPendingToggles();
             stopEffects();
+            save();
             util::notify("Mango Menu • Effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })
@@ -596,6 +665,7 @@ int buildMenu() {
     // Hotkeys: press a row, then the new key (Esc: no key; Backspace cancels). Two hotkeys can't share a key.
     ui::get(keysM).newInside = "0.11.0";  // six new hotkeys: the dot on its link before it's first built
     ui::get(keysM).rebuild = [](ui::Menu& m) {
+        mango_keys::refresh();
         for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
             const ui::Hotkey h = ui::Hotkey(i);
             if (h == ui::Hotkey::ReloadPlugins) {  // ViceHook's own key (0.11.0)
@@ -619,6 +689,7 @@ int buildMenu() {
                      [h] { rebindHotkey(h); })
                 .val([h] { return hotkeyValue(h); })
                 .right([h] { clearHotkey(h); }, "Clear Hotkey");
+            if (auto warning=mango_keys::warning(ui::hotkey(h)); !warning.empty()) m.items.back().desc=warning;
             if (h == ui::Hotkey::Waypoint || h == ui::Hotkey::UndoTeleport || h == ui::Hotkey::AutoDrive ||
                 h == ui::Hotkey::VehicleJump || h == ui::Hotkey::RestoreCharacter)
                 m.markNew("0.11.0");
@@ -627,22 +698,24 @@ int buildMenu() {
                  "Reload Plugins keeps its ViceHook binding.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
-                ui::settings.favoritesWheel = false;
+                mango_manager::setWheelEnabled(false);
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
-                             ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
+                             ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), hotkeyValue(ui::Hotkey::Ghost).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::hotkey(ui::Hotkey::FirstPerson) ? ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str() : "-");
                 ui::refresh();
             })
             .info("Pad", "Every hotkey can have a pad combo: on its row, hold one pad button and press another (Xbox, PlayStation "
                   "and Switch pads, under every emulator). The menu's is RB + d-pad left until you pick another; Reset "
                   "Hotkeys puts it back.",
-                  [] { return ui::padComboName(ui::padCombo(ui::Hotkey::Menu)); })
+                  menuPadValue)
             .markNew("0.11.0")
-            .info("Emulator", "The automatic keys depend on it, and the keys an emulator uses itself can't be "
-                  "hotkeys: darner F1-F3, F7 and F8; larp F5-F10 (GIMZZY's build F2 too); Nerr F1-F4, F6, F7, F9 and "
-                  "F10; MiniXS F1, F3, F5-F8, F10 and F12; Vodka F5-F10.",
+            .info("Emulator", "Mango skips reserved shortcuts when choosing automatic keys.",
                   [] { return std::string(ui::layerName()); });
+        if (ui::underDarner()) {
+            m.info("Darner", "F9 controls the FPS display. Reserved keys cannot be assigned to Mango.",
+                   [] { return std::string("F9  /  FPS"); });
+        }
     };
 
     ui::get(diag).rebuild = [](ui::Menu& m) {

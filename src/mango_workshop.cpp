@@ -1,14 +1,17 @@
 // Optional, read-only catalog. Same data-only format for every entry, never executable downloads.
 #include "mango_share.h"
 #include "mango_world.h"
+#include "mango_manager.h"
 #include "release_feed.h"
 #include <set>
 #include <algorithm>
 #include <winhttp.h>
+#include <bcrypt.h>
+#pragma comment(lib,"bcrypt.lib")
 #pragma comment(lib,"winhttp.lib")
 namespace mx {
 namespace {
-int shop=-1,detail=-1,challengePage=-1;
+int shop=-1,detail=-1,challengePage=-1,localPage=-1;
 int category=0,sortMode=0;
 const char* tags[]={"","car","guns","look","form","scene","challenge","chaos","theme"};
 const char* types[]={"All","Cars","Guns","Outfits","Transformations","Scenes","Challenges","Chaos","Themes"};
@@ -52,6 +55,58 @@ bool valid(const File& f){
  if(t=="challenge")return challengePreset(f);
  return false;
 }
+#include "mango_gamekit.inc"
+int kitPage=-1,quickPage=-1;
+GameKit selectedKit;
+std::string selectedFile;
+
+// Re-read a pin at activation. Never retain a copy of the user's outfit or
+// turn a local file reference into an overlay request. Manager kit names are
+// content IDs. Verify the very bytes read and parsed under the same handle.
+bool readLocalKit(const std::string& filename,GameKit& kit,bool* collection=nullptr){
+ if(!quickPackName(filename))return false;
+ const auto leaf=util::toWide(filename);
+ if(leaf.empty() || leaf.size()>255 || util::toUtf8(leaf)!=filename)return false;
+ const auto path=folder()+leaf;
+ const auto name=util::lower(filename);
+ if(name.substr(name.size()-4)!=".kit")return readKit(path,kit,false,collection);
+ if(name.size()!=72 || name.find_first_not_of("0123456789abcdef",4)!=68)return false;
+ std::string body;
+ if(!readKit(path,kit,false,nullptr,&body))return false;
+ BYTE digest[32];
+ if(BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,reinterpret_cast<PUCHAR>(body.data()),
+               ULONG(body.size()),digest,sizeof(digest))<0)return false;
+ static const char hex[]="0123456789abcdef";
+ for(int i=0;i<32;++i)if(name[4+2*i]!=hex[digest[i]>>4] || name[5+2*i]!=hex[digest[i]&15])return false;
+ return true;
+}
+std::string pinLabel(const std::string& file){
+ int slot=quickPackSlot(file);
+ return i18n::tr(!slot?"Pin to wheel":slot>8?"Move to wheel":"Unpin from wheel");
+}
+void changePin(std::string file){
+ const int slot=quickPackSlot(file);
+ pinQuickPack(file,!slot||slot>8);
+}
+std::string quickLabel(const std::string& file,const std::string& fallback){
+ const int slot=quickPackSlot(file);
+ return slot && slot<=8?util::fmt(i18n::tr("Wheel %d").c_str(),slot):fallback;
+}
+std::string kitActor(const GameKit& kit){
+ auto who=util::lower(kit.look.get("look"));
+ who.resize(std::min(who.size(),who.find('|')));
+ if(who=="lucia" || who=="player_lucia" || who=="player_story000_00" || who=="0x6b13b6b43f959856")return "Lucia";
+ if(who=="jason" || who=="player_jason" || who=="player_story000_01" || who=="0xfbf1dae41545b75d")return "Jason";
+ return {};
+}
+std::string kitSummary(const GameKit& kit){
+ auto line=kitActor(kit);
+ for(auto file:{&kit.look,&kit.guns,&kit.car})if(!file->kv.empty()){
+  if(!line.empty())line+="  /  ";
+  line+=file->get("title");
+ }
+ return line;
+}
 void art(ui::Item& row,const File& f){
  if(f.get("type")=="car"){
   auto fields=util::split(f.get("build"),'|');if(fields.size()<3)return;
@@ -72,7 +127,7 @@ bool apply(const File& f){
  if(t=="scene")return spooner::importScene(f);
  if(t=="chaos")return loadChaos(f);
  if(t=="look")return wardrobe::importLook(f);
- if(t=="form")return castmode::tryForm(f.get("model"));
+ if(t=="form")return mango_manager::require(mango_manager::Playground) && castmode::tryForm(f.get("model"));
  if(t=="car")return vsaved::importCar(f);
  if(t=="guns")return weapons::importSet(f);
  if(t=="challenge")return loadChallenge(f);
@@ -99,14 +154,69 @@ void card(ui::Menu& m,File f,bool fromLocal=false){
   return !fromLocal && sortMode && votes(f)>=0 ? std::to_string(votes(f))+" votes" : f.get("author");});
  art(m.items.back(),f);
 }
-void local(ui::Menu& m){
- WIN32_FIND_DATAW data{};auto dir=folder();CreateDirectoryW(dir.c_str(),nullptr);
- HANDLE h=FindFirstFileW((dir+L"*.mango").c_str(),&data);
+// Inspect up to 200 directory entries while Local Packs is visible. Only
+// reopen pack files and rebuild previews after an add, update or removal.
+struct PackStamp {
+ std::wstring name;
+ DWORD size,low,high;
+ bool operator==(const PackStamp& b)const{
+  return name==b.name && size==b.size && low==b.low && high==b.high;
+ }
+};
+std::vector<PackStamp> shown,shownQuick;
+double nextLocal=0;
+std::vector<PackStamp> scanLocal(){
+ std::vector<PackStamp> files;
+ WIN32_FIND_DATAW data{};auto dir=folder();
+ const auto attr=GetFileAttributesW(dir.c_str());
+ if(attr==INVALID_FILE_ATTRIBUTES || (attr&FILE_ATTRIBUTE_REPARSE_POINT))return files;
+ for(auto pattern:{L"kit_*.kit",L"*.mango"}){
+ HANDLE h=FindFirstFileW((dir+pattern).c_str(),&data);
  if(h!=INVALID_HANDLE_VALUE){
   int count=0;do{
    if(data.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)||data.nFileSizeHigh||data.nFileSizeLow>131072)continue;
-   File f;if(f.load(dir+data.cFileName))card(m,f,true);
+   files.push_back({data.cFileName,data.nFileSizeLow,data.ftLastWriteTime.dwLowDateTime,data.ftLastWriteTime.dwHighDateTime});
   }while(++count<200&&FindNextFileW(h,&data));FindClose(h);
+ }
+ }
+ return files;
+}
+void quickRows(ui::Menu& m){
+ shownQuick=scanLocal();
+ if(canUndoEquippedKit())m.action("Undo equipped pack","",[]{undoEquippedKit();});
+ int count=0;
+ for(const auto& item:shownQuick){
+  const auto file=util::toUtf8(item.name);
+  GameKit kit;
+  if(!readLocalKit(file,kit))continue;
+  const auto who=kitActor(kit);
+  m.action(kit.title,kitSummary(kit),[file]{quickEquip(file);})
+   .val([file,tag=who.empty()?kit.author:who]{return quickLabel(file,tag);})
+   .right([file]{changePin(file);},pinLabel(file)).saveAs(file);
+  m.items.back().quickOrigin=10006;
+  ++count;
+ }
+ if(!count)m.info("No packs yet","Install a pack with at least two categories in Mango Manager.");
+ if(!mango_manager::enabled(mango_manager::FavoritesWheel))
+  m.info("Favorites Wheel","Turn it on in Quick Access to use your pinned packs.");
+}
+void local(ui::Menu& m){
+ const auto dir=folder();CreateDirectoryW(dir.c_str(),nullptr);
+ shown=scanLocal();
+ for(const auto& item:shown){
+  const auto file=util::toUtf8(item.name);
+  GameKit kit;
+  const bool grouped=file.size()>=4&&util::lower(file.substr(file.size()-4))==".kit";
+  bool collection=false;
+  if(readLocalKit(file,kit,&collection)){
+   m.link(kit.title,kitPage,kitSummary(kit),[kit,file]{selectedKit=kit;selectedFile=file;})
+    .val([file]{return quickLabel(file,i18n::tr("Equip pack"));}).saveAs(file);
+   if(kit.hasCar())art(m.items.back(),kit.car);
+   else if(kit.hasGuns())art(m.items.back(),kit.guns);
+   m.items.back().quickOrigin=10006;
+  }else if(!grouped&&!collection){
+   File f;if(f.load(dir+item.name))card(m,f,true);
+  }
  }
  if(m.items.empty())m.info("No shared builds","Place .mango files in MangoMenu / Workshop.");
 }
@@ -168,7 +278,38 @@ bool parse(const std::string& raw){
 }
 #include "mango_community.inc"
 }
-void workshopTick(double){
+int quickEquipMenu(){return quickPage;}
+bool canUndoEquippedKit(){return rollbackReady();}
+bool undoEquippedKit(){return rollbackKit();}
+std::string quickPackTitle(const std::string& filename){
+ GameKit kit;
+ return readLocalKit(filename,kit)?kit.title:std::string();
+}
+bool quickEquip(const std::string& filename){
+ if(task.part!=Part::Done || jobs::busy() || jobs::queued() || mango_manager::overlayOpen() ||
+    wardrobe::packState()==1 || weapons::packState()==1 || vsaved::packState()==1){
+  util::notify("Wait for the current action to finish");return false;
+ }
+ GameKit kit;
+ if(!readLocalKit(filename,kit)){
+  util::notify("Pack missing or changed. Reinstall it in Mango Manager.");return false;
+ }
+ startKit(kit);
+ return task.part!=Part::Done;
+}
+void playOverlayKit(DWORD processId){
+ GameKit kit;
+ if(!processId||!readKit(folder()+L"play_"+std::to_wstring(processId)+L".request",kit,true))
+  return util::notify("Reopen the pack in Mango Manager");
+ startKit(kit);
+}
+void workshopTick(double now){
+ tickKit(now);
+ const auto page=ui::currentMenu();
+ if(ui::isOpen() && page>=0 && (page==localPage||page==quickPage) && now>=nextLocal){
+  nextLocal=now+0.75;
+  if(scanLocal()!=(page==localPage?shown:shownQuick))ui::replaceModuleRows(page,{});
+ }
  if(!job||WaitForSingleObject(job,0)!=WAIT_OBJECT_0)return;
  CloseHandle(job);job=nullptr;
  if(parse(reply)){
@@ -188,7 +329,11 @@ void pack(File f,std::string type,std::string name){
 }
 int workshop(){
  shop=ui::create("Mango Community","mx_workshop");detail=ui::create("Build Details");
- int localPage=ui::create("Local Packs"),exports=ui::create("Share Preset");
+ localPage=ui::create("Local Packs");
+ kitPage=ui::create("Equip pack");
+ quickPage=ui::create("Quick Equip","mx_quick_equip");
+ ui::get(quickPage).rebuild=quickRows;
+ int exports=ui::create("Share Preset");
  int submitPage=ui::create("Submit Creation");
  ui::get(submitPage).rebuild=submit;
  File prefs;prefs.load(util::dataDir()+L"community.ini");
@@ -221,6 +366,18 @@ int workshop(){
   ui::get(exports).action(title,"Export challenge.",[title]{File f;f.set("event",title);pack(f,"challenge",title);});
  }
  ui::get(localPage).rebuild=local;
+ ui::get(kitPage).rebuild=[](ui::Menu& m){
+  const auto file=selectedFile;
+  m.action("Equip pack",selectedKit.title,[file]{quickEquip(file);});
+  m.items.back().quickOrigin=10006;
+  m.items.back().key=file;
+  m.action(pinLabel(file),selectedKit.title,[file]{changePin(file);})
+   .val([file]{return quickLabel(file,{});}).saveAs("Pin to wheel");
+  for(auto item:{&selectedKit.look,&selectedKit.guns,&selectedKit.car}){
+   if(item->kv.empty())continue;
+   m.info(item->get("title"),item->get("description"));art(m.items.back(),*item);
+  }
+ };
  ui::get(detail).rebuild=[submitPage](ui::Menu& m){
   auto f=picked;if(!valid(f))return;
   m.info(f.get("title"),f.get("description"),[f]{return f.get("type");});art(m.items.back(),f);

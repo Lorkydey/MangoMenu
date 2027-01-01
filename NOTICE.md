@@ -14,7 +14,7 @@ Mango Menu is a community project by [Lorkydey](https://github.com/Lorkydey). It
 
 * The separate MangoPreviewCache tool includes [SixNG core](https://github.com/holdmysocks/SixNG/tree/e78164c64b51d4f181111f82b998549ff60f6aae), GPL-3.0-only. The tool reads local material references and creates the first-view cache. It runs outside the game. See the packaged Preview-GPL-3.0.txt, Preview-Notices.md and Preview-Dependencies.txt. Its build sources are in `scripts/vehicle_views.cpp`, `scripts/preview_prepare.inc`, `scripts/preview-tool.cmd` and `tools/preview-materials` in the corresponding source distribution.
 
-The upstream notes also describe other distribution formats. This ZIP includes Mango, its menu resources, a PhoneSDK layout, ViceHook, the standalone cache tool and notices. No game executable, emulator, save data or game-model renders are included.
+The upstream notes also describe other distribution formats. This ZIP includes Mango, its menu resources, a PhoneSDK layout, ViceHook, the standalone cache tool and notices. The optional Windows Manager includes interface illustrations and its own notices. No game executable, emulator, game archive or player save is included.
 
 ### Tsunami
 

@@ -3,8 +3,10 @@
 struct Carrier {
     Ped p;
     uint64_t model;
+    uint64_t deadline=0; // Only a Workshop request has a deadline.
     bool valid()const{
-        return p==game::me() && game::exists(p) && game::modelOf(p)==model && !ENTITY::IS_ENTITY_DEAD(p);
+        return (!deadline || GetTickCount64()<deadline) &&
+            p==game::me() && game::exists(p) && game::modelOf(p)==model && !ENTITY::IS_ENTITY_DEAD(p);
     }
     bool draw(uint32_t hash,int frames=60)const{
         if(!valid() || !carried(p,hash))return false;
@@ -49,23 +51,58 @@ bool snapshotParts(const Carrier& actor,uint32_t hash,Setup& out,const Setup* kn
 bool restoreParts(const Carrier& actor,uint32_t hash,const Setup& parts,bool preferWheel=false);
 bool confirmParts(const Carrier& actor,uint32_t hash,const Setup& expected);
 std::string report;
-struct ReleaseLoadout { ~ReleaseLoadout(){g_applying=false;g_bodyAt=-1;} };
-void apply(Loadout lo,bool keepRest) {
-    if(g_applying || jobs::busy() || busyBench())return util::notify("Wait for the current job");
+// The UI and jobs run on separate fibers of the same script thread. A queued
+// request is pending until the worker has inspected the actual carried copies.
+struct CarryCheckpoint {
+    Ped owner{};
+    uint64_t model=0;
+    Loadout loadout;
+    bool captured=false;
+} priorKit;
+int workshopState=0;
+uint64_t workshopDeadline=0;
+struct ReleaseLoadout {
+    bool workshop=false;
+    ~ReleaseLoadout(){
+        if(workshop && workshopState==1)workshopState=-1;
+        g_applying=false;g_bodyAt=-1;
+    }
+};
+bool apply(Loadout lo,bool keepRest,bool workshop=false) {
+    if(g_applying || jobs::busy() || busyBench()){util::notify("Wait for the current job");return false;}
     auto p=game::me();
-    Carrier actor{p,game::modelOf(p)};
-    if(!actor.valid())return util::notify("Character unavailable");
+    if(!game::exists(p)){util::notify("Character unavailable");return false;}
+    Carrier actor{p,game::modelOf(p),workshop?workshopDeadline:0};
+    if(!actor.valid()){util::notify("Character unavailable");return false;}
     classify();
     Setup want[kKinds],order;
     std::string extra;
     plan(lo.weapons,want,&extra);
     for(int k=0;k<kOther;++k)order.insert(order.end(),want[k].begin(),want[k].end());
-    if(order.empty())return util::notify("No compatible weapons in this build");
+    if(order.empty() || (workshop && order.size()!=lo.weapons.size())){
+        util::notify("No compatible weapons in this build");return false;
+    }
     report="Equipping...";
     g_applying=jobs::post("Equipping loadout",[=]{
-        ReleaseLoadout release;
-        auto changed=[] {report="Character changed";util::notify("%s",report.c_str());};
+        ReleaseLoadout release{workshop};
+        auto changed=[] {report=i18n::tr("Character changed");util::notify("%s",report.c_str());};
         if(!actor.valid())return changed();
+        if(workshop && !priorKit.captured && priorKit.owner==p && priorKit.model==actor.model){
+            auto& prev=priorKit.loadout;
+            for(auto h:prev.weapons){
+                // Only those already carried and about to be refitted need
+                // a live attachment read. Other items keep their original parts.
+                if(!lo.parts.count(h) || (kindOf(h)!=kLong && kindOf(h)!=kHand))continue;
+                Setup parts;
+                if(!snapshotParts(actor,h,parts) || !actor.valid()){
+                    if(actor.valid() && prev.drawn && prev.drawn!=kUnarmed)actor.draw(prev.drawn);
+                    util::log("Mango workshop: cannot back up %08X, no grants made",h);
+                    return;
+                }
+                prev.parts[h]=std::move(parts);
+            }
+            priorKit.captured=true;
+        }
         Setup before=carriedAll(p);
         for(auto h:order){
             if(!actor.valid())return changed();
@@ -104,7 +141,7 @@ void apply(Loadout lo,bool keepRest) {
         // The hand can confirm the edit and then discard it on holster.
         // Prefer a stable inventory read. If unavailable, redraw the gun
         // for inspection and return to the requested hand before moving on.
-        if(order.size()>1)for(auto h:configured){
+        if(workshop || order.size()>1)for(auto h:configured){
             if(std::find(failed.begin(),failed.end(),h)!=failed.end())continue;
             bool confirmed=false;
             for(int check=0;check<2;++check){
@@ -129,14 +166,23 @@ void apply(Loadout lo,bool keepRest) {
         bool lost=false;
         if(keepRest)for(auto h:before)if(!carried(p,h) && want[kindOf(h)].size()<size_t(kKindCap[kindOf(h)]))lost=true;
         report=util::fmt("%zu/%zu carried",count,order.size());
-        if(!missing.empty())report+="  -  Missing "+missing;
-        if(!failed.empty())report+="  -  Check parts on "+shownName(failed.front());
-        if(unspecified)report+="  -  No parts saved for "+shownName(unspecified);
-        if(skipped)report+=util::fmt("  -  %zu skipped",skipped);
-        if(lost)report+="  -  A kept slot changed";
-        if(first && (!drawn || currentWeapon(p)!=first))report+="  -  Draw refused";
+        if(!missing.empty())report+="  -  "+util::fmt("Missing %s",missing.c_str());
+        if(!failed.empty())report+="  -  "+util::fmt("Check parts on %s",shownName(failed.front()).c_str());
+        if(unspecified)report+="  -  "+util::fmt("No parts saved for %s",shownName(unspecified).c_str());
+        if(skipped)report+="  -  "+util::fmt("%zu skipped",skipped);
+        if(lost)report+="  -  "+i18n::tr("A kept slot changed");
+        if(first && (!drawn || currentWeapon(p)!=first))report+="  -  "+i18n::tr("Draw refused");
+        // A successful post or inventory grant is not proof of fitment.
+        // Confirm every declared setup, including a one-gun Workshop preset.
+        if(workshop && workshopState==1){
+            const bool confirmed=count==lo.weapons.size() && configured.size()==lo.parts.size() &&
+                failed.empty() && !skipped && !lost && first && (!lo.drawn || first==lo.drawn) &&
+                drawn && currentWeapon(p)==first && actor.valid();
+            workshopState=confirmed?2:-1;
+        }
         util::notify("%s  /  %s",lo.name.c_str(),report.c_str());
         util::log("Loadout %s: %s",lo.name.c_str(),report.c_str());
     });
     if(!g_applying)report="Worker busy";
+    return g_applying;
 }

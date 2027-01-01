@@ -35,6 +35,8 @@ void log(const char* f, ...) {
 }
 
 void notify(const char* f, ...) {
+    // Opt out before translating, flushing the log or touching the shared toast queue.
+    if (!ui::allowsNotifications(ui::settings.messages)) return;
     char buf[512];
     const std::string translated = i18n::tr(f ? f : "");
     va_list ap;
@@ -46,7 +48,7 @@ void notify(const char* f, ...) {
 }
 
 void toast(const char* f, ...) {
-    if (ui::settings.cleanMode || remember::restoring()) return;
+    if (!ui::notificationsEnabled() || remember::restoring()) return;
     char buf[512];
     const std::string translated = i18n::tr(f ? f : "");
     va_list ap;

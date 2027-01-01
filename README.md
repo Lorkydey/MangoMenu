@@ -12,14 +12,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.28/MangoMenu-1.1.0-beta.28-win64.zip"><strong>Download beta 28 for Windows x64</strong></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.29/MangoMenu-1.1.0-beta.29-with-Manager-win64.zip"><strong>Download Mango Menu + Manager · Beta 29</strong></a> ·
+  <a href="https://github.com/Lorkydey/MangoMenu/releases/download/v1.1.0-beta.29/MangoMenu-1.1.0-beta.29-win64.zip">Menu only</a> ·
   <a href="INSTALL.md">Install</a> ·
   <a href="INSTALL.md#upgrading-from-an-earlier-beta">Upgrade</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img src="docs/home.png" width="29%" alt="Mango Menu home with all eight sections, including Loadouts and Quick Access">
+  <img src="docs/home.png" width="29%" alt="Classic Mango Menu home, including Loadouts and Quick Access">
   <img src="docs/bodyguards.jpg" width="67%" alt="Five bodyguards in suits on the airstrip in story mode">
   <br>
   <img src="docs/garage.png" width="45%" alt="Vehicles → Modify with an orange Emerus in the hangar and Performance selected">
@@ -38,9 +39,10 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 <summary><strong>Install or upgrade</strong> · Files, settings and troubleshooting</summary>
 
 1. Close the game and back up your existing `mods` folder. In VODKA, choose **Mods → Open folder**.
-2. In [Releases](https://github.com/Lorkydey/MangoMenu/releases), choose the file ending in **`-win64.zip`**. Open it and look for `mods/MangoMenu.asi`. The source archives contain code for developers.
+2. Choose **Mango Menu + Manager** for the Windows app and in-game overlay, or **Menu only** for just the plugin. Both Windows ZIPs contain `mods/MangoMenu.asi`.
 3. Copy the **contents** of the ZIP’s `mods` folder into your active `mods` folder. Check that `MangoMenu.asi` sits next to `ViceHook.dll`. Avoid a second `mods` folder inside the first.
-4. Start story mode and press **F11** (**F4** on SHADDER). Check **Settings → Updates → Installed** to confirm the version.
+4. With the bundle, place the **Mango Manager** folder beside the active **mods** folder. Open **MangoManager.exe** on Windows or select **Mango Manager** in the menu in windowed or borderless mode. [Manager guide](manager/README.md)
+5. Start story mode and press **F11** (**F4** on SHADDER). Check **Settings → Updates → Installed** to confirm the version.
 
 **Upgrading?** Replace both files from the same ZIP and merge the `MangoMenu` folder, including `MangoPreviewCache.exe`. Keep your `settings.ini`, loadouts, presets, gallery and scenes. [Upgrade guide](INSTALL.md#upgrading-from-an-earlier-beta)
 
@@ -49,14 +51,16 @@ Mango is an unofficial beta for **offline story mode only**. You need your own c
 </details>
 
 <details>
-<summary><strong>What’s new in beta 28</strong> · Outfit Studio, CJ and Extreme Traffic</summary>
+<summary><strong>What’s new in beta 29</strong> · Mango Manager, Workshop and controller fixes</summary>
 
-- **Player → Outfit Studio** — Preview a look as you browse. Confirm to wear it or go back to cancel.
-- **FUN → Become CJ** — Try the new skin on foot. It stays selected when you change weapons. [Rendering and model credit](INSTALL.md#become-cj)
-- **FUN → Playground → Extreme Traffic** — Newly streamed cars can now reach the chosen speed sooner, up to 500 km/h.
-- **Favorites Wheel** — Optional on keyboard and controller. Toggle it under **Settings → Controller** or **Quick Access**.
+- **Mango Manager** opens on Windows or over a windowed or borderless game. Toggle Mango modules, scan your mods and review compatibility warnings.
+- **Workshop** lets you build outfits, customize weapons and vehicles, and share presets as `.mango` packs. Prepare a pack on Windows and find it in game.
+- **Menu layout** adds Modern and Classic navigation, saved looks with Delete, and optional Smart Pause. Use the Manager to rearrange or hide categories. [#36](https://github.com/Lorkydey/MangoMenu/issues/36)
+- **Controller shortcuts** can be changed or switched off. Holding both shoulders for the item wheel no longer opens Mango. [#37](https://github.com/Lorkydey/MangoMenu/issues/37)
+- **On-screen Messages** lets you silence notifications, hide control hints or turn both off. The shortcut checker flags conflicts, including F9 on Darner.
+- **Library** includes optional Nextbots, Physgun & Toolgun, Chaos Roulette, Super Speed, Don't Stop Driving and the Favorites Wheel. Your pins stay saved when the wheel is off.
 
-[Beta 28 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.28) · [Full changelog](CHANGELOG.md)
+[Beta 29 release notes](https://github.com/Lorkydey/MangoMenu/releases/tag/v1.1.0-beta.29) · [Full changelog](CHANGELOG.md)
 
 </details>
 
@@ -159,7 +163,13 @@ Open [Playground](INSTALL.md#playground) for Tsunami, Extreme Traffic, Tornado a
 <details>
 <summary><strong>Quick Access</strong> · Search, favorites and undo</summary>
 
-With Mango open, press **Ctrl + F** to search and **Ctrl + P** to pin an action. Close the menu, hold **Alt + X**, choose a favorite with the arrows and release to run it. **Undo** works on supported settings only.
+Press **Ctrl + F** anywhere in Mango to search by the current label or the original name. Try **Invincible** or **God Mode**. Press **Ctrl + P** to pin a row. **Recent** keeps your last ten distinct actions for this session. With Favorites Wheel enabled, close the menu, hold **Alt + X**, choose a favorite with the arrows and release to run it. **Undo** works on supported settings only.
+
+**Settings → Menu Layout** switches between **Modern** and **Classic**. Modern groups saved cars under Vehicles, gun loadouts under Weapons and saved looks under Appearance. Switch to Classic to use the previous layout. Your presets and favorites stay in place.
+
+In **Mango Manager → Settings → Menu layout**, drag categories to reorder them, hide entries or build up to eight custom categories with up to 30 shortcuts each. Press **Save** to update the open game. You can export or import a layout file (`.mango`) from the desktop app. These files contain menu choices only. Settings always stays accessible.
+
+**Settings → Smart Pause** lets you slow the game to 10% or nearly freeze it while you browse. The default is Off. Previews and actions may need to run at normal speed. Closing the menu restores your previous game speed.
 
 <p align="center">
   <img src="docs/quick-access.png" width="350" alt="Quick Access with search, favorites, recent actions and profiles">

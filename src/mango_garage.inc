@@ -4,7 +4,7 @@
 namespace {
 using Garage = std::map<int,Saved>;
 std::wstring garagePath() { return util::dataDir()+L"vehicle_favorites.ini"; }
-struct Binding { Vehicle car{}; int id=0; };
+struct Binding { Vehicle car{}; int id=0; bool pending=false; };
 std::vector<Binding> bindings;
 Garage garage;
 bool loaded=false;
@@ -96,10 +96,10 @@ void buildGarage(ui::Menu& m) {
         const Saved& s=pair.second;
         m.action(s.name,"Spawn with saved parts. Space removes this favorite.",[id]{spawnFavorite(id);})
             .right([id]{removeFavorite(id);},"Remove")
-            .val([n=s.slots.size()]{return n?util::fmt("%zu slots",n):std::string("Stock");});
+            .val([n=s.slots.size()+s.customCount()]{return n?util::fmt("%zu slots",n):std::string("Stock");});
         auto& row=m.items.back();
         row.storeRow=true;
-        vshop::studio(row,s.key,s.slots);
+        garageStudio(row,s);
     }
 }
 } // namespace
@@ -127,7 +127,7 @@ void favoriteModel(uint64_t key,const std::string& name,uint32_t preset) {
     openGarage();
     for(const auto& pair:garage) {
         const auto& s=pair.second;
-        if(s.key==key && s.preset==preset && s.slots.empty() && s.parts.empty())
+        if(s.key==key && s.preset==preset && s.slots.empty() && s.parts.empty() && !s.customCount())
             return util::notify("Already in favorites");
     }
     Saved entry;
@@ -137,6 +137,12 @@ void favoriteModel(uint64_t key,const std::string& name,uint32_t preset) {
 void shopChanged(const Vehicle& car) {
     int id=linked(car);
     if(!id)return;
+    // Fit verification can finish after the overlay has opened. Wait until
+    // the file is current before committing a whole-library autosave.
+    if(mango_manager::overlayRunning()){
+        for(auto& b:bindings)if(b.id==id)b.pending=true;
+        return;
+    }
     Saved fresh;
     std::string why;
     const auto& prev=garage.at(id);
@@ -155,4 +161,22 @@ void shopChanged(const Vehicle& car) {
     Garage next=garage;
     next[id]=std::move(fresh);
     if(commitGarage(std::move(next)))util::notify("Favorite updated");
+}
+void afterManager(bool slotsChanged,bool favoritesChanged){
+    if(slotsChanged){g_count=0;g_used=-1;}
+    if(loaded && favoritesChanged){
+        Garage previous;
+        previous.swap(garage);
+        loaded=false;
+        openGarage();
+        // A reused ID can refer to a new build of the very same model.
+        bindings.erase(std::remove_if(bindings.begin(),bindings.end(),[&](const Binding& b){
+            return !previous.count(b.id) || !garage.count(b.id) ||
+                   encode(previous.at(b.id))!=encode(garage.at(b.id));
+        }),bindings.end());
+    }
+    for(auto& b:bindings)if(b.pending){
+        b.pending=false;
+        shopChanged(b.car);
+    }
 }

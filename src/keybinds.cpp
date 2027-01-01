@@ -18,6 +18,7 @@
 // keybind.N=<[Ctrl+][Alt+][Shift+]key or none>|<pad combo or none>|<when>|<keep>|<page>|<row>|<page title>
 // (settings.cpp keeps keys it doesn't own; #109's keybind.N=<key>|<when>|<keep>|<page title>|<row> is read too). UI fiber.
 #include "kerosene.h"
+#include "mango_hotkey_guard.h"
 
 namespace keybinds {
 namespace {
@@ -115,10 +116,23 @@ void save() {
 // The page and row of a binding now: (page id, row index), or (-1, -1). Pages that build their rows when opened are
 // built first, so the row is current (and there at all).
 std::pair<int, int> locate(const Binding& b) {
+    // Both layouts use the same home ID. Prefer the visible destination, then
+    // resolve older links such as Loadouts even when the new home omits them.
+    if (ui::menuCount() && (b.page == ui::pageName(0) || b.page == ui::get(0).title)) {
+        ui::rebuildMenu(0);
+        for (int id : {0, mango_nav::legacyHome(), mango_nav::playerLinks()}) {
+            if (id < 0 || id >= ui::menuCount()) continue;
+            const auto& rows = ui::get(id).items;
+            for (size_t i = 0; i < rows.size(); ++i)
+                if (rows[i].key == b.row) return {id, int(i)};
+        }
+        return {-1, -1};
+    }
     for (int pass = 0; pass < 2; ++pass) {
         for (int id = 0; id < ui::menuCount(); ++id) {
             ui::Menu& m = ui::get(id);
-            if (ui::pageName(id) != b.page && m.title != b.page) continue;
+            // User-named groups must never shadow an existing binding by title.
+            if (ui::pageName(id) != b.page && (m.title != b.page || m.image.rfind("mx_layout_", 0) == 0)) continue;
             if (bool(m.rebuild) != (pass == 1)) continue;
             if (pass == 1) ui::rebuildMenu(id);
             for (size_t i = 0; i < m.items.size(); ++i)
@@ -207,7 +221,9 @@ void askKey(int index, int row, Binding fresh) {
         save();
         const Binding& s = g_binds[size_t(g_edit)];
         util::log("keybinds: %s runs %s (%s|%s)", inputText(s).c_str(), describe(s).c_str(), s.page.c_str(), s.row.c_str());
-        util::notify("%s now runs %s", inputText(s).c_str(), describe(s).c_str());
+        if (auto warning=mango_keys::warning(s.vk); !(got & ui::kPadCaptured) && !warning.empty())
+            util::notify("%s",warning.c_str());
+        else util::notify("%s now runs %s", inputText(s).c_str(), describe(s).c_str());
         ui::refresh();
     });
     ui::refresh();
@@ -225,8 +241,12 @@ void startAdd() {
             return util::notify("%s can't be bound: it only shows something", i18n::tr(it.label).c_str());
         if (it.badge == ui::Badge::NA) return util::notify("%s: not available in this game build", i18n::tr(it.label).c_str());
         Binding b;
-        b.page = ui::pageName(menu);
-        b.title = m.title;
+        // A custom category can contain two different "Modify" rows. Keep
+        // the original command even when this particular shortcut disappears.
+        int origin = it.quickOrigin >= 0 && it.quickOrigin < ui::menuCount() ? it.quickOrigin : menu;
+        if (origin == mango_nav::legacyHome() || origin == mango_nav::playerLinks()) origin = 0;
+        b.page = ui::pageName(origin);
+        b.title = ui::get(origin).title;
         b.row = it.key;
         ui::push(g_menu);
         askKey(-1, 0, b);
@@ -360,6 +380,7 @@ int buildMenu() {
             m.info("No key binding", "Go back and pick one.");
             return;
         }
+        mango_keys::refresh();
         Binding& b = g_binds[size_t(g_edit)];
         static int when = 0, mods = 0;
         static bool keep = true;
@@ -374,7 +395,7 @@ int buildMenu() {
                 if (g_waitRow == 0 && ui::capturingKey()) return i18n::tr("Key or 2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
                 const std::string k = keyText(g_binds[size_t(g_edit)]);
-                return k.empty() ? std::string("-") : k;
+                return k.empty() ? std::string("-") : k+(mango_keys::gameAction(g_binds[size_t(g_edit)].vk).empty() ? "" : "  !");
             })
             .right([] {
                 if (!valid(g_edit)) return;
@@ -384,6 +405,7 @@ int buildMenu() {
                 util::notify("%s: no key", describe(x).c_str());
                 ui::refresh();
             }, "Clear Key");
+        if (auto warning=mango_keys::warning(b.vk); !warning.empty()) m.items.back().desc=warning;
         m.list("Modifier", &mods, modNames(),
                "Held with the key: the binding runs with exactly these held, so E and Alt+E can run different rows (E "
                "alone also runs with Shift held to sprint, unless Shift+E has a binding of its own).",

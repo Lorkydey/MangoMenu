@@ -1,0 +1,11 @@
+Phys Gun
+
+This work is based on "Phys Gun" by sonic546654686648.
+https://sketchfab.com/3d-models/phys-gun-b1aef0fc805d4efd926456de4a213cda
+https://sketchfab.com/sonic546654686648
+
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Mango Menu adapted the model for handheld placement, aligned its barrel,
+separated coincident faces and baked its colour texture and mesh into PGS1.

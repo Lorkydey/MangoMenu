@@ -71,15 +71,19 @@ struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<Tri> faces;
     std::array<Texture,4> texture;
+    static bool header(std::ifstream& f) {
+        if(!f||f.tellg()!=578692)return false;
+        f.seekg(0);
+        uint32_t h[5]{};
+        return f.read(reinterpret_cast<char*>(h),sizeof h) && !std::memcmp(h,"CJS1",4) &&
+               h[1]==1630 && h[2]==2304 && h[3]==26 && h[4]==4;
+    }
     bool read(const std::filesystem::path& path) {
         static_assert(sizeof(Vertex)==52&&sizeof(Tri)==8&&sizeof(Skeleton)==312);
         std::ifstream f(path,std::ios::binary|std::ios::ate);
-        if(!f||f.tellg()!=578692)return false;
-        f.seekg(0);
+        if(!header(f))return false;
         auto read=[&](void* p,size_t n){return !!f.read(static_cast<char*>(p),n);};
-        uint32_t h[5]{};
-        if(!read(h,sizeof h)||std::memcmp(h,"CJS1",4)||h[1]!=1630||h[2]!=2304||h[3]!=26||h[4]!=4)return false;
-        vertices.resize(h[1]);faces.resize(h[2]);
+        vertices.resize(1630);faces.resize(2304);
         if(!read(bind.data(),sizeof(bind))||!read(vertices.data(),sizeof(Vertex)*vertices.size())||
            !read(faces.data(),sizeof(Tri)*faces.size()))return false;
         for(auto p:bind)if(!finite(p)||len(p)>2.5f)return false;
@@ -93,7 +97,7 @@ struct Mesh {
             }
             if(std::abs(total-1)>.0005f)return false;
         }
-        for(auto t:faces)if(t.a>=h[1]||t.b>=h[1]||t.c>=h[1]||t.m>=4)return false;
+        for(auto t:faces)if(t.a>=vertices.size()||t.b>=vertices.size()||t.c>=vertices.size()||t.m>=texture.size())return false;
         for(auto& tx:texture) {
             if(!read(&tx.width,4)||!read(&tx.height,4)||!tx.width||!tx.height||tx.width>256||tx.height>256)return false;
             tx.pixel.resize(tx.width*tx.height);
@@ -229,33 +233,10 @@ inline V sample(const Texture& t,float u,float v) {
 struct Projected {float x,y,iz,u,v,light;};
 inline uint32_t bits(float f){uint32_t t;std::memcpy(&t,&f,4);return t;}
 inline float fbits(uint32_t u){float f;std::memcpy(&f,&u,4);return f;}
-// Local triangle buffer. Projection, lighting and skinning use one immutable snapshot.
-// Output is a tight rectangle of RGBA + linear eye-depth, not a full-screen overlay.
-inline bool draw(const Mesh& mesh,const Snapshot& snap,unsigned w,unsigned h,float lens,uint32_t* rect,uint32_t* target,unsigned count) {
-    if(!w||!h||w>8192||h>8192||!target||!rect||!snap.stamp||mesh.vertices.size()!=1630)return false;
-    float fov=lens>.12f&&lens<2.8f?lens:snap.fov;
-    if(!(fov>.12f&&fov<2.9f))return false;
-    float focus=h*.5f/std::tan(fov*.5f);
-    std::array<Projected,1630> points;
-    int x0=int(w),y0=int(h),x1=0,y1=0;
-    size_t i=0;
-    for(auto& v:mesh.vertices){
-        V n;
-        V a=deform(v,snap.bones,n)-snap.eye;
-        float z=dot(a,snap.front);
-        Projected& pt=points[i++];
-        if(z<=.11f){pt.iz=0;continue;}
-        float iz=1.f/z;
-        float x=.5f*w+focus*dot(a,snap.right)*iz;
-        float y=.5f*h-focus*dot(a,snap.up)*iz;
-        if(!std::isfinite(x+y)||std::abs(x)+std::abs(y)>80000)return false;
-        float diffuse=sat(dot(n,snap.light));
-        float fill=sat(.48f+.48f*n.z);
-        float light=(.63f+.20f*fill+.24f*diffuse)*(.84f+.16f*snap.day);
-        pt={x,y,iz,v.u*iz,v.v*iz,light*iz};
-        x0=std::min(x0,int(x)-1);y0=std::min(y0,int(y)-1);
-        x1=std::max(x1,int(x)+2);y1=std::max(y1,int(y)+2);
-    }
+// Shared triangle pass for both the character mesh and the handheld tool.
+template<bool glowing=false>
+inline bool raster(const Mesh& mesh,const Projected* points,unsigned w,unsigned h,
+                   int x0,int y0,int x1,int y1,uint32_t* rect,uint32_t* target,unsigned count) {
     x0=std::max(x0,0);y0=std::max(y0,0);x1=std::min(x1,int(w));y1=std::min(y1,int(h));
     if(x1<=x0||y1<=y0)return false;
     int stride=x1-x0;
@@ -286,11 +267,45 @@ inline bool draw(const Mesh& mesh,const Snapshot& snap,unsigned w,unsigned h,flo
                 if(px[0]&&fbits(px[1])<=z)continue;
                 float u=(t*a.u+r*b.u+s*c.u)*z,v=(t*a.v+r*b.v+s*c.v)*z;
                 float illumination=(t*a.light+r*b.light+s*c.light)*z;
-                px[0]=pack(sample(tex,u,v),illumination);px[1]=bits(z);
+                const V rgb=sample(tex,u,v);
+                if constexpr(glowing) {
+                    if(rgb.z>105 && rgb.y>rgb.x*1.3f && rgb.z>rgb.x*1.5f)
+                        illumination=std::max(illumination,1.26f);
+                }
+                px[0]=pack(rgb,illumination);px[1]=bits(z);
                 ++written;
             }
         }
     }
     return written>=10;
+}
+// Local triangle buffer. Projection, lighting and skinning use one immutable snapshot.
+// Output is a tight rectangle of RGBA + linear eye-depth, not a full-screen overlay.
+inline bool draw(const Mesh& mesh,const Snapshot& snap,unsigned w,unsigned h,float lens,uint32_t* rect,uint32_t* target,unsigned count) {
+    if(!w||!h||w>8192||h>8192||!target||!rect||!snap.stamp||mesh.vertices.size()!=1630)return false;
+    float fov=lens>.12f&&lens<2.8f?lens:snap.fov;
+    if(!(fov>.12f&&fov<2.9f))return false;
+    float focus=h*.5f/std::tan(fov*.5f);
+    std::array<Projected,1630> points;
+    int x0=int(w),y0=int(h),x1=0,y1=0;
+    size_t i=0;
+    for(auto& v:mesh.vertices){
+        V n;
+        V a=deform(v,snap.bones,n)-snap.eye;
+        float z=dot(a,snap.front);
+        Projected& pt=points[i++];
+        if(z<=.11f){pt.iz=0;continue;}
+        float iz=1.f/z;
+        float x=.5f*w+focus*dot(a,snap.right)*iz;
+        float y=.5f*h-focus*dot(a,snap.up)*iz;
+        if(!std::isfinite(x+y)||std::abs(x)+std::abs(y)>80000)return false;
+        float diffuse=sat(dot(n,snap.light));
+        float fill=sat(.48f+.48f*n.z);
+        float light=(.63f+.20f*fill+.24f*diffuse)*(.84f+.16f*snap.day);
+        pt={x,y,iz,v.u*iz,v.v*iz,light*iz};
+        x0=std::min(x0,int(x)-1);y0=std::min(y0,int(y)-1);
+        x1=std::max(x1,int(x)+2);y1=std::max(y1,int(y)+2);
+    }
+    return raster(mesh,points.data(),w,h,x0,y0,x1,y1,rect,target,count);
 }
 } // namespace cjskin

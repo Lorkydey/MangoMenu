@@ -36,16 +36,17 @@ namespace {
 struct Language {
     const char* code;
     const char* name;
+    int resource;  // RCDATA in art/menu_locales.rc
 };
 constexpr Language kLanguages[] = {
-    {"en-US", "English (US)"},
-    {"zh-CN", "\xE7\xAE\x80\xE4\xBD\x93\xE4\xB8\xAD\xE6\x96\x87"},  // 简体中文
-    {"fr-FR", "Fran\xC3\xA7" "ais"},                                          // Français
-    {"de-DE", "Deutsch"},
-    {"es-MX", "Espa\xC3\xB1ol (Latinoam\xC3\xA9rica)"},                     // Español (Latinoamérica)
-    {"pt-BR", "Portugu\xC3\xAAs (Brasil)"},                                   // Português (Brasil)
-    {"ru-RU", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"},  // Русский
-    {"tr-TR", "T\xC3\xBCrk\xC3\xA7" "e"},                                   // Türkçe
+    {"en-US", "English (US)", 202},
+    {"zh-CN", "\xE7\xAE\x80\xE4\xBD\x93\xE4\xB8\xAD\xE6\x96\x87", 210},  // 简体中文
+    {"fr-FR", "Fran\xC3\xA7" "ais", 201},                                          // Français
+    {"de-DE", "Deutsch", 205},
+    {"es-MX", "Espa\xC3\xB1ol (Latinoam\xC3\xA9rica)", 206},                     // Español (Latinoamérica)
+    {"pt-BR", "Portugu\xC3\xAAs (Brasil)", 207},                                   // Português (Brasil)
+    {"ru-RU", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9", 208},  // Русский
+    {"tr-TR", "T\xC3\xBCrk\xC3\xA7" "e", 209},                                   // Türkçe
 };
 std::shared_mutex g_lock;
 std::string g_language = "en-US";
@@ -83,7 +84,13 @@ void readLine(Entries& out, std::string line) {
 Entries readLocale(const std::string& file) {
     Entries out;
 #ifdef _WIN32
-    const int id = file == "fr-FR.ini" ? 201 : file == "en-US.ini" ? 202 : 0;
+    int id = 0;
+    for (const auto& loc : kLanguages) {
+        if (file == std::string(loc.code) + ".ini") {
+            id = loc.resource;
+            break;
+        }
+    }
     if (id && g_module) {
         HRSRC res = FindResourceW(g_module, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
         if (res) {

@@ -3,6 +3,13 @@ Set-StrictMode -Version Latest
 $root = (Resolve-Path -LiteralPath 'out\package').Path
 $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)
 $base = 'mods/MangoMenu/'
+$graphite = @('themes/graphite/search.png')
+foreach ($icon in 'player','vehicles','weapons','looks','world','fun','quick','manager','settings','group') {
+    $graphite += "themes/graphite/$icon.png","themes/graphite/amber-$icon.png"
+}
+foreach ($path in $graphite) {
+    if (!(Test-Path -LiteralPath (Join-Path $root ($base + $path)) -PathType Leaf)) { throw "Missing $path" }
+}
 if (!(Test-Path -LiteralPath (Join-Path $root 'licenses\miniz-LICENSE.txt') -PathType Leaf)) { throw 'Missing miniz notice' }
 if (Test-Path -LiteralPath (Join-Path $root 'mods\MangoMenu\gallery')) { throw 'Gallery files must stay local' }
 if ($files.Name -match '^meteor_.*\.png$') { throw 'Obsolete meteor overlay in package' }
@@ -14,9 +21,11 @@ foreach ($file in $files) {
     if (!$relative.StartsWith($base)) { throw "Unexpected package path $relative" }
     $asset = $relative.Substring($base.Length)
     if ($asset -ceq 'characters/cj.msk') { continue }
+    if ($asset -cin @('Nextbots/README.txt','nextbot-intro.wav','physgun/physgun.mpg','physgun/CREDITS.txt','toolgun/toolgun.mpg','toolgun/CREDITS.txt')) { continue }
     if ($asset -eq 'MangoPreviewCache.exe') { continue }
     if ($asset -match '^(mango_breaker\.hlsl|banner\.png|mangologo\.png|settings\.default\.ini|(objects|locations|peds|scenarios|vehicles|vehicle_model_parts|vehicle_parts|weapons)\.txt)$') { continue }
     if ($asset -match '^themes/(mango\.ini|coast\.png|midnight_gold\.ini)$') { continue }
+    if ($asset -cin $graphite) { continue }
     if ($asset -match '^(locales/[a-z]{2}-[A-Z]{2}\.ini|pricedown/metrics\.txt|(pricedown|xmas)/[A-Za-z0-9_-]+\.png)$') { continue }
     throw "Unexpected resource $asset"
 }

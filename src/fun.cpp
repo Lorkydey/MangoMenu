@@ -8,6 +8,10 @@
 #include <cstdlib>
 #include <algorithm>
 #include <random>
+#include "mango_physgun.h"
+#include "mango_nextbots.h"
+#include "mango_manager.h"
+#include "mango_speed_trial.h"
 #include "mango_cj_live.inc"
 
 namespace fun {
@@ -377,6 +381,8 @@ void shoot(Ped p, Vector3 at, double now) {
     }
     run.shooting = firing;
 }
+#include "mango_speed.inc"
+
 void releaseRun() {
     if (run.owner.valid() && game::exists(run.owner) && player::state().runSpeed <= 1.001f)
         PED::SET_PED_MOVE_RATE_OVERRIDE(run.owner, 1.f);
@@ -408,8 +414,9 @@ float jumpHeight() {
     return opt.form == 1 ? 24.f : opt.form == 2 ? 16.f : opt.quake ? 12.f : 0.f;
 }
 float runSpeed() {
-    if (!run.owner.valid()) return 1.f;
-    return opt.sprint ? 4.f : opt.form == 2 ? 3.f : opt.form == 1 ? 2.f : 1.f;
+    const float sprint=speed::runner.owner.valid()?float(speed::runner.multiplier):1.f;
+    if (!run.owner.valid()) return sprint;
+    return std::max(sprint, opt.sprint ? 4.f : opt.form == 2 ? 3.f : opt.form == 1 ? 2.f : 1.f);
 }
 void landed(Vector3 at) {
     if (!jumpHeight() || !sane(at)) return;
@@ -425,14 +432,52 @@ void landed(Vector3 at) {
     }
 }
 void reset() {
+    speed::stopRunner();
+    speed::runner={};
+    speed::drive={};
+    nextbots::stop();
+    physgun::off();
     cjlocal::off();
     suspend();
     hints = shortcuts = true;
     opt = {};
 }
+// Cleanup after an ASI reload runs once, even if the new profile disables CJ.
+void recoverSkin(){cjlocal::recover();}
+void stopSkin(){
+    if(cjlocal::on||cjlocal::active)cjlocal::off();
+}
+const char* skinIssue(){
+    if(!cjlocal::alphaSupported() || !cjlocal::cameraSupported())return "This build lacks required game functions. Check your game and ViceHook versions.";
+    // Preflight only the 20-byte header. Decode the model on first use.
+    std::ifstream model(cjlocal::path(),std::ios::binary|std::ios::ate);
+    return cjskin::Mesh::header(model)?nullptr:"Restore characters/cj.msk from Mango Menu, then enable CJ again.";
+}
+void disableModule(mango_manager::Module module) {
+    switch(module){
+    case mango_manager::SuperSpeed: speed::stopRunner(); break;
+    case mango_manager::DontStopDriving: speed::disarm(); break;
+    case mango_manager::Nextbots: nextbots::unload(); break;
+    case mango_manager::Tools: physgun::unload(); break;
+    case mango_manager::CJ: cjlocal::unload(); break;
+    case mango_manager::Chaos: mx::stopChaosModule(); break;
+    case mango_manager::Playground: playground::reset(); break;
+    case mango_manager::Powers:
+        if(opt.form){opt.form=0;changePowers();}
+        break;
+    case mango_manager::Parody:
+        opt.ea=opt.ads=false;
+        parody::suspend();
+        break;
+    default: break;
+    }
+}
 void tick(double now) {
-    cjlocal::recover();
-    if(cjlocal::on||cjlocal::active){
+    speed::runTick();
+    speed::driveTick();
+    if(mango_manager::enabled(mango_manager::Nextbots))nextbots::tick(now);
+    if(mango_manager::enabled(mango_manager::Tools))physgun::tick(now);
+    if(mango_manager::enabled(mango_manager::CJ) && (cjlocal::on||cjlocal::active)){
         const auto who=game::me();
         // The aiming camera may take over from the regular gameplay camera.
         // The skin follows the final camera independently of FUN combat effects.
@@ -456,11 +501,12 @@ void tick(double now) {
     const Vector3 at = game::coords(p);
     if (!sane(at)) { suspend(); return; }
     if (!planes.empty()) ageJets(now);
-    if (!parody::tick(p, now)) shoot(p, at, now);
+    const bool interrupted=mango_manager::enabled(mango_manager::Parody) && parody::tick(p,now);
+    if (!interrupted && !physgun::active()) shoot(p, at, now);
     else { run.shooting = false; stopRapid(); }
     if (opt.shower) rain(at, now);
     if (opt.shower || opt.meteorGun || opt.form==2) meteors(at, now);
-    powers(p, at, now);
+    if(mango_manager::enabled(mango_manager::Powers))powers(p, at, now);
     wave(now);
     traffic(p, at, now);
     if (opt.disco) ride(now);
@@ -468,6 +514,9 @@ void tick(double now) {
 
 int buildMenu() {
     const int page = ui::create("FUN", "mango_fun");
+    const int tools = physgun::buildTools();
+    const int bots = nextbots::build();
+    const int runnerId=speed::runnerPage(), driveId=speed::drivePage();
     const int moves = ui::create("Colossus Powers", "local_colossus");
     auto& guide = ui::get(moves);
     guide.remember = false;
@@ -497,7 +546,7 @@ int buildMenu() {
     m.remember = false;
     auto formButton=[&](int form,const char* name,const char* help){
         m.action(name,help,[form] {
-            cjlocal::off();
+            stopSkin();
             opt.form=opt.form==form ? 0 : form;
             changePowers();
             util::notify("%s",!opt.form?"Back to normal":opt.form==1?"Atlas  |  H  J  K  L":"Ember  |  H  J  K  L");
@@ -505,17 +554,35 @@ int buildMenu() {
     };
     formButton(1,"Become Atlas","Titan build, overhead throws and shockwaves.");
     formButton(2,"Become Ember","Red aura, fast rush and double impacts.");
-    if(util::fileExists(cjlocal::path()))
-        m.toggle("Become CJ",&cjlocal::on,"Stay as Carl Johnson, even when armed. Switch off to restore your look.",[]{
-            cjlocal::change();
-            if(cjlocal::on&&opt.form){opt.form=0;changePowers();}
-        });
+    m.toggle("Become CJ",&cjlocal::on,"CJ replaces Atlas, Ember or the equipped tool. Turn off to restore your look.",[]{
+        if(!mango_manager::require(mango_manager::CJ)){cjlocal::on=false;return;}
+        cjlocal::change();
+        if(cjlocal::on && physgun::active())physgun::off();
+        if(cjlocal::on && opt.form){opt.form=0;changePowers();}
+    }).noSave();
+    util::Pad pgPad{};
+    const bool gamepad=util::padState(&pgPad);
     m.link("Colossus Powers",moves,"Lift cars, dive, clap and use your ultimate.")
+     .link("Super Speed",runnerId,"Sprint to boost. Release sprint to slow down.")
+     .val([]{return speed::runner.on?i18n::tr("On"):std::string{};})
+     .link("Don't Stop Driving",driveId,"Stay above the speed limit until time runs out.")
+     .val([]{return speed::drive.on?i18n::tr("On"):std::string{};})
      .toggle("Meteor Shower", &opt.shower, "Long, fiery trails across the sky. Best outdoors.", [] {
          cancelRain(false);
          run.nextRain = 0;
          run.rainIndex=0;
      })
+     .toggle("Physgun", &physgun::on, gamepad?
+         "Hold RT to grab. D-pad: distance. RB: rotate. LB: snap. LT: freeze. X twice: thaw all.":
+         "Hold LMB to grab. Wheel: distance. E: rotate. Shift: snap. RMB: freeze. R twice: thaw all.", [] {
+         if(physgun::on){
+             if(physgun::toolOn){physgun::off();physgun::on=true;}
+             stopRapid();
+         }
+         else physgun::off();
+     })
+     .link("Toolgun",tools,"Place props, weld them to vehicles and drive your creations.")
+     .val([]{return physgun::toolOn?i18n::tr("On"):std::string();})
      .toggle("Jet Gun", &opt.jets, "Fire Lazer jets. Up to five in flight.", [] {
          clearJets();
          run.shooting = false;
@@ -529,6 +596,8 @@ int buildMenu() {
      .list("Traffic", &opt.traffic, {"Off", "Repel", "Twister", "Popcorn"}, "Push cars away, swirl them or toss them up.", [] { run.nextTraffic = 0; })
      .onEnter([] { opt.traffic = (opt.traffic + 1) % 4; run.nextTraffic = 0; })
      .toggle("Disco Ride", &opt.disco, "Light up your ride in shifting colors.")
+     .link("Nextbots",bots,"Get chased by your own pictures and voices.")
+     .val([]{return nextbots::active()?i18n::tr("On"):std::string{};})
      .action("Shockwave", "Launch nearby cars and people once.", [] {
          const auto p = game::me();
          if (!ready(p)) { util::notify("Return to gameplay"); return; }
@@ -539,7 +608,7 @@ int buildMenu() {
      .action("Stop All", "Clear all effects, passes and ads.", [] {
          reset();mx::funReset();
          util::notify("FUN off");
-     }).val([] { return util::fmt("%d active", opt.count()+playground::activeCount()+int(cjlocal::on)); });
+     }).val([] { return util::fmt("%d active", opt.count()+int(speed::runner.on)+int(speed::drive.on)+playground::activeCount()+int(cjlocal::on)+int(physgun::active())+int(mx::rouletteOn())+int(nextbots::active())); });
     return page;
 }
 } // namespace fun

@@ -1,0 +1,202 @@
+﻿/* The shared desktop and in-game shell. Color only marks selection and actions. */
+:root{
+ --bg:#101115;--tile:#1a1b21;--outline:#ffffff17;--muted:#adafbc;--line:#ffffff21;
+ --amber:#ffbf63;--coral:#ff998b;--mint:#78e1be;--blue:#8dcaff;--lilac:#c5abff;
+ --peach:var(--amber);--lift:#22232b;--gold-dim:color-mix(in srgb,var(--peach) 11%,transparent);
+ --gold-rim:color-mix(in srgb,var(--peach) 34%,transparent);
+ --easeUI:cubic-bezier(.2,.8,.2,1);color:#f7f7fa;accent-color:var(--peach)
+}
+:root[data-accent=coral]{--peach:var(--coral)}
+:root[data-accent=mint]{--peach:var(--mint)}
+:root[data-accent=blue]{--peach:var(--blue)}
+:root[data-accent=lilac]{--peach:var(--lilac)}
+body:before{background:radial-gradient(ellipse at 38% -8%,#37374945,transparent 58%)}
+body>header{background:#121318ed;border-color:#ffffff10;z-index:2}
+body>header .brand{font-size:18px;letter-spacing:-.7px}
+body>header .brand span{color:#d5d5df}
+body>header #nav{gap:4px;margin-left:clamp(20px,4vw,82px)}
+#nav button{isolation:isolate;border-radius:11px;padding:0 clamp(10px,1.3vw,22px);height:37px;gap:8px;color:#b9bbc6;letter-spacing:0;font:600 13px var(--ui)}
+#nav button svg{width:17px;height:17px;stroke-width:1.75}
+#nav button.active{color:var(--peach)}
+#nav button.active:after{display:none}
+#nav button:before{content:'';position:absolute;inset:0;transform-origin:0 50%;background:transparent;z-index:-1;pointer-events:none;border-radius:inherit}
+#nav button.active:before,#actions .icon[aria-current]{background:var(--gold-dim);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--peach) 17%,transparent)}
+#nav button:not(.active):hover{background:#ffffff09;color:#fff}
+#actions{gap:9px}
+#actions .icon svg{transition:transform .46s var(--easeUI)}
+#actions .icon:hover svg{transform:rotate(40deg)}
+#actions .icon[aria-current]{color:var(--peach)}
+#window{border-color:var(--outline)}
+#window button{color:#acafba}
+@media(max-width:1100px){
+ #nav button{padding-inline:10px;font-size:12px}
+ body>header #nav{margin-left:18px}
+ body>header .brand{font-size:16px}
+}
+@media(max-width:990px){
+ .brand span{display:none}
+ #nav button{padding-inline:9px;gap:6px}
+}
+@media(max-width:930px){body>header #nav{margin-left:12px;gap:1px}#actions{gap:4px}#nav button{padding-inline:7px}}
+/* Preferences */
+.wrap[data-view=settings]{max-width:1392px}
+.uiHead{margin:2px 0 clamp(16px,2.4vh,26px)}
+.uiHead h2,.mi .miTop h2,.wrap[data-view=files] .pageTitle h2{color:#f7f7fa;font:700 clamp(24px,2.35vw,32px)/1.2 var(--ui);letter-spacing:-.045em}
+.uiColumns{display:grid;grid-template-columns:clamp(262px,27.2vw,365px) minmax(0,1fr);align-items:start;gap:clamp(18px,2.8vw,46px)}
+.uiRail{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);min-width:0}
+.uiProduct,.uiDesign,.uiPane .group,.wrap[data-view=files] .group{background:var(--tile);border:1px solid var(--outline);border-radius:17px;box-shadow:0 4px 12px #0000000c;overflow:hidden}
+.uiNote{position:relative;display:flex;isolation:isolate;align-items:start;justify-content:center;flex-direction:column;overflow:hidden;min-height:clamp(132px,17vh,180px);padding:17px 22px 19px;background:linear-gradient(106deg,#18191e 22%,transparent 100%),linear-gradient(153deg,#1d1d24 18%,color-mix(in srgb,var(--peach) 30%,#22232a) 110%)}
+.uiNote .silk{position:absolute;width:118%;height:100%;right:-10%;bottom:0;color:var(--peach);opacity:.69;mask-image:linear-gradient(95deg,transparent 22%,#0001 35%,#000a 63%,#000);z-index:-1}
+.uiNote img{object-fit:contain;width:60px;height:50px;margin:0 0 6px -11px}
+.uiNote b{font:750 22px/1.3 var(--ui);letter-spacing:-.85px}
+.uiNote span{margin-top:3px;font-size:13px;font-weight:600;color:#dedde4;font-variant-numeric:tabular-nums}
+.uiProduct .installEntry{display:grid;width:100%;margin:0;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:5px 10px;padding:17px 22px;border:none;border-top:1px solid var(--outline);border-radius:0;background:transparent;white-space:normal}
+.uiProduct .installEntry:hover{background:#ffffff06}
+.uiProduct .installEntry:focus-visible{outline-offset:-3px;border-radius:0 0 17px 17px}
+.uiProduct .installEntry .installGlyph,.uiProduct .installInfo small{display:none}
+.uiProduct .installEntry>.installInfo{grid-area:1/1}
+.uiProduct .installEntry>.installHealth{grid-area:2/1;color:#c5c6cf;max-width:none}
+.uiProduct .installEntry>svg{grid-area:1/2/3/3;width:17px;transition:transform .25s var(--easeUI),color .2s}
+.uiProduct .installEntry:hover>svg{transform:translateX(3px)}
+.uiDesign{padding:18px 22px}
+.uiDesign h3,.uiProduct .installInfo strong{font:650 15px var(--ui);letter-spacing:-.3px}
+.uiPalette{padding:17px 0 19px;border-bottom:1px solid var(--outline);margin:0 0 15px}
+.uiPalette>div:first-child,.uiMotion{display:flex;align-items:center;justify-content:space-between;font-size:13px;gap:10px;color:#e3e3ed;font-weight:500}
+#toneName{color:var(--peach);font-weight:600}
+.toneList{display:flex;align-items:center;justify-content:space-between;margin:13px 0 0}
+.tone[data-tone=amber]{--sw:var(--amber)}
+.tone[data-tone=coral]{--sw:var(--coral)}
+.tone[data-tone=mint]{--sw:var(--mint)}
+.tone[data-tone=blue]{--sw:var(--blue)}
+.tone[data-tone=lilac]{--sw:var(--lilac)}
+.toneList .tone{height:36px;width:36px;isolation:isolate;color:#211912;border-radius:50%;position:relative}
+.toneList .tone:after{content:'';position:absolute;inset:4px;background:var(--sw);box-shadow:inset 0 1px 0 #ffffff66;z-index:-1;border-radius:50%;transition:transform .24s var(--easeUI)}
+.toneList .tone:hover:after{transform:scale(1.09)}
+.toneList .tone[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--peach)}
+.toneList .tone svg{transform:scale(.3);opacity:0;transition:opacity .15s,transform .28s cubic-bezier(.2,1.45,.42,1);width:16px;height:16px;stroke-width:2.6}
+.toneList .tone[aria-pressed=true] svg{transform:scale(1);opacity:1}
+.uiMotion{cursor:pointer;min-height:30px}
+.uiMotion small{display:block;color:var(--muted)}
+.uiPane,.uiPane .line>div:first-child{min-width:0}
+.uiPane .group{margin:0 0 20px}
+.uiRail>.group{margin:0;background:var(--tile);border-radius:17px}
+.uiRail>.group .line{flex-wrap:wrap;gap:12px;padding:16px 21px}
+.uiRail>.group .line h3{margin-bottom:5px;font:650 15px var(--ui);letter-spacing:-.3px}
+.uiRail>.group .line p:empty{display:none}
+.uiRail>.group .line:first-child .outline{width:100%;height:34px}
+.uiRail>.group .line:not(:first-child){gap:6px;padding-block:12px;font-variant-numeric:tabular-nums}
+.uiRail>.group .line:not(:first-child) h3{font:500 13px 'Segoe UI',sans-serif;letter-spacing:0;margin:0}
+.uiRail>.group .line:not(:first-child) .outline{height:30px;font-size:12px;padding-inline:9px}
+.uiSection>h3 svg{width:14px;height:14px;stroke-width:1.75;color:var(--peach)}
+.uiSection>h3{display:flex;align-items:center;gap:8px;margin:0 0 10px 2px;color:#b6b9c9;font:650 11px/1.4 var(--ui);text-transform:uppercase;letter-spacing:1.25px}
+.uiPane .line{min-height:68px;padding:clamp(11px,1.52vh,19px) 20px;gap:14px;position:relative;transition:background .18s}
+.uiPane .line:hover{background:#ffffff04}
+.uiPane .line+.line{border-top:none}
+.uiPane .line+.line:before{content:'';position:absolute;top:0;inset-inline:20px;height:1px;background:var(--outline)}
+.uiPane .line h3{font-size:14px;line-height:1.35;letter-spacing:0;color:#f5f5f8;margin:0 0 3px}
+.uiPane .line p{color:var(--muted);font-size:13px;line-height:1.38;margin:0}
+.uiPane .line .row,.uiPane .line .choice{flex-shrink:0;gap:10px}
+.uiPane .line .choice{background:#24252d;min-width:156px}
+.uiPane .line .choice svg{margin-left:auto}
+.uiPane .line .row:has(.toggle){gap:18px}
+.uiPane .line [data-act="latest"] svg{color:var(--peach)}
+@media(max-width:1070px){
+ .uiColumns{grid-template-columns:245px minmax(0,1fr);gap:18px}
+ .uiRail{gap:13px}
+ .uiDesign,.uiProduct .installEntry,.uiNote{padding:15px 16px}
+ .uiPane .line{gap:10px;padding:11px 14px}
+ .uiPane .line .row{gap:5px}
+ .uiPane .line .row button:not(.toggle){padding-inline:10px}
+ .uiPane .line .choice{min-width:124px}
+ .uiPane .line:has([data-act=latest]){flex-wrap:wrap}
+}
+@media(max-width:770px){.uiColumns{display:block}.uiRail{position:static;grid-template-columns:1fr 1fr;margin-bottom:20px}}
+
+/* Consistent layers, keyboard focus and tactile controls. */
+:root .outline,.uiPane .choice,.mi .field{background:#ffffff06;border-color:#ffffff1a;box-shadow:inset 0 1px #ffffff04}
+:root .outline:hover,.uiPane .choice:hover{background:#ffffff0d;border-color:#ffffff32}
+:root .primary:not(.danger){color:#211810;background:var(--peach);box-shadow:inset 0 1px #ffffff3b,0 1px 3px #0001}
+:root .primary:not(.danger):not(:disabled):hover{background:color-mix(in srgb,var(--peach) 84%,white)}
+:root :is(.field,.choice,.outline,.primary,.optionWheel){transition:background-color .19s,border-color .17s,box-shadow .19s,color .17s,transform .15s var(--easeUI)}
+:root .field:focus-within,:root .choice:focus-within,:root .choice.picking,:root .optionWheel.picking{outline:none;border-color:var(--gold-rim);box-shadow:0 0 0 3px var(--gold-dim);background-color:var(--tile)}
+:root .field:focus-within>svg,:root .choice.picking>svg{color:var(--peach)}
+:root .field input:focus,:root .choice select:focus{outline:none}
+#miFilters button[aria-pressed=true] span,#mango-options [aria-selected=true]{color:var(--peach);background-color:var(--gold-dim)}
+#mango-options [aria-selected=true] svg{color:var(--peach)}
+#mango-options [role=option]{padding-block:9px}
+#mango-options.shown{animation-duration:.2s;animation-timing-function:var(--easeUI)}
+body .toggle{box-shadow:inset 0 1px 2px #0002,inset 0 0 0 1px #ffffff0a;background:#50515e;transition:background-color .24s var(--easeUI),box-shadow .18s,filter .19s}
+body .toggle:before{transition:transform .32s cubic-bezier(.15,1.3,.34,1),background-color .2s;box-shadow:0 1px 3px #0003}
+body .toggle[aria-checked=true]{background:var(--peach)}
+body .toggle[aria-checked=true]:before{background:#221c18}
+body .toggle:not(:disabled):hover{box-shadow:0 0 0 4px #ffffff09}
+body .toggle[aria-checked=true]:not(:disabled):hover{box-shadow:0 0 0 4px var(--gold-dim)}
+.mi .miBar{margin-top:20px}
+.mi .miRow{border-color:var(--outline);transition:background-color .2s,border-color .2s}
+.mi .miRow:hover{border-color:var(--line);background:#212229}
+.mi .miFileIcon.miKnown{background:var(--gold-dim);color:var(--peach)}
+.mi .miType,.mi .miBytes,.mi .miState{font-variant-numeric:tabular-nums}
+.mi .miTop p{max-width:70vw}
+.mi .miTop p svg{color:var(--peach)}
+#toast{font-size:13px;font-weight:600;line-height:1.45;padding:12px 19px;border-radius:14px;background:#272830;border:1px solid #ffffff20;box-shadow:0 8px 26px #0005,0 1px 4px #0003;transition:opacity .2s,transform .32s var(--easeUI)}
+#toast.show:not(.error){display:flex;align-items:center;gap:12px}
+#toast.show:not(.error):before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--peach);box-shadow:0 0 0 4px var(--gold-dim)}
+/* The stage owns its own camera. Only move pages when the route changes. */
+@media(prefers-reduced-motion:no-preference){
+ html[data-motion=on] .wrap.entrance:not([data-view^=workshop]){animation:uiRoute .32s var(--easeUI) backwards}
+ html[data-motion=on] .entrance :is(.uiRail,.uiSection,.uiPane>.group){animation:uiShow .42s var(--easeUI) backwards}
+ html[data-motion=on] .entrance .uiSection:nth-child(2){animation-delay:.045s}
+ html[data-motion=on] .entrance .uiPane>.group{animation-delay:.085s}
+ html[data-motion=on] .uiProduct:hover .silk{transform:translateX(-4%) scale(1.05)}
+ html[data-motion=on] .uiNote .silk{transition:transform .82s var(--easeUI), color .35s}
+ html[data-motion=on] .uiRail .uiNote{transition:background-color .24s}
+ html[data-motion=on] .entrance .summary .filemeter{animation:uiMeter .65s .08s var(--easeUI) backwards;transform-origin:left center}
+ html[data-motion=on] .entrance .surface{animation:uiShow .4s var(--easeUI) backwards}
+ html[data-motion=on] .entrance .surface.summary{animation-delay:.06s}
+ html[data-motion=on] .toggle.switched:before{animation:thumbBack .3s cubic-bezier(.19,1.15,.22,1)}
+ html[data-motion=on] .toggle.switched[aria-checked=true]:before{animation-name:thumbFwd}
+ html[data-motion=on] dialog[open]{animation:uiPop .27s var(--easeUI) backwards}
+ html[data-motion=on] dialog[open]::backdrop{animation:uiDim .21s ease-out}
+ html[data-motion=on] .mi .miRow.miArrive{animation:uiShow .26s var(--easeUI) backwards}
+ html[data-motion=on] .mi .miRow:nth-child(2){animation-delay:25ms}
+ html[data-motion=on] .mi .miRow:nth-child(3){animation-delay:50ms}
+ html[data-motion=on] .mi .miRow:nth-child(n+4){animation-delay:75ms}
+}
+@keyframes uiMeter{from{transform:scaleX(0)}}
+@keyframes uiRoute{from{opacity:0;translate:var(--shift,0px) 2px}}
+@keyframes uiShow{from{opacity:0;translate:0 9px}}
+@keyframes uiPop{from{opacity:0;translate:0 12px;scale:.976}}
+@keyframes uiDim{from{opacity:0}}
+@keyframes thumbBack{from{transform:translateX(16px)}}
+@keyframes thumbFwd{from{transform:translateX(0)}}
+html[data-motion=off] body *:not(#opening, #opening *),html[data-motion=off] body *:before,html[data-motion=off] body *:after,html[data-motion=off] dialog::backdrop{transition-duration:0s!important;transition-delay:0s!important;animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
+
+/* Carry the accent through the control editors. Warning and health colors are semantic. */
+:root #overlayActions .return,:root .ml-choice[aria-pressed=true],:root .ml-category.ml-active{
+ background:var(--gold-dim);color:var(--peach);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--peach) 20%,transparent)
+}
+:root #overlayActions kbd,:root .ml-symbol,#layoutItems [aria-pressed=true] .ml-check,.smartLaunch:hover{
+ background:var(--gold-dim)
+}
+:root #overlayActions .return:hover{background:color-mix(in srgb,var(--peach) 16%,transparent)}
+:root #layoutHidden,#layoutEditor .ml-hidden [data-layout=visibility],:root .smartKey:hover{color:var(--peach)}
+#layoutEditor .ml-top{background:linear-gradient(115deg,var(--gold-dim),transparent 58%)}
+:root #layoutDetail{background:radial-gradient(ellipse at 98% -22%,var(--gold-dim),transparent 55%)}
+:root #layoutName:focus,:root .ml-search:focus-within,:root .smartPalette label:focus-within{box-shadow:0 0 0 3px var(--gold-dim);border-color:var(--gold-rim)}
+#smartList button[aria-selected=true]{color:var(--peach);background:var(--gold-dim)}
+#smartList button[aria-selected=true] small{color:var(--peach)}
+#smartList button[aria-selected=true] svg{translate:2px 0}
+#smartList button svg{transition:translate .2s var(--easeUI)}
+#layoutItems .ml-check,.ml-category,.ml-choice{transition:color .18s,background-color .2s,box-shadow .16s}
+.controllerRow{transition:background-color .17s}
+.controllerRow:focus-within,.controllerRow:hover{background-color:#ffffff04}
+.uiPane .line [data-act="latest"]:hover svg{transform:rotate(60deg)}
+.uiPane .line [data-act="latest"] svg{transition:transform .32s var(--easeUI)}
+.uiColumns .line .outline:enabled:hover>svg{color:var(--peach)}
+.uiPane .line:has([data-act=introEnabled]:disabled) p{color:var(--peach)}
+@media(prefers-reduced-motion:no-preference){
+ html[data-motion=on] .depPanel[open] .depRows,html[data-motion=on] .depPanel[open] .depAdvice{animation:uiShow .23s var(--easeUI) backwards}
+ html[data-motion=on] #layoutDetail .ml-heading{animation:uiShow .2s var(--easeUI) backwards}
+ html[data-motion=on] #smartList:focus-within button[aria-selected=true] svg{animation:uiSymbol .22s var(--easeUI)}
+}
+@keyframes uiSymbol{from{scale:.85}}

@@ -1,0 +1,277 @@
+﻿/* The Workshop uses the shell's graphite surfaces, with a warmer key light
+   on equipment. Keep the viewport, picking regions and WebGL canvas intact. */
+:is(.studio,.atelier) {
+ --bench-highlight:color-mix(in srgb,var(--peach) 78%,white);
+ --bench-muted:#b8bac5;
+ --bench-ink:#fff8ee;
+}
+
+/* Start points. Light the dark cutouts from behind. Keep the lower third
+   readable even when the translated title wraps. */
+.studio .entryCard {
+ color:var(--bench-ink);
+ border-color:#ffffff20;
+ background-color:var(--tile);
+ box-shadow:inset 0 1px #ffffff08,0 3px 8px #0001;
+}
+.studio .entryCard.guns {
+ background:radial-gradient(ellipse 75% 100% at 76% 18%,#95897b,#504c4b 52%,#28272c);
+}
+/* The supplied weapon illustration has a menu in its left margin. Isolate
+   the model using its native aspect ratio at every window width. */
+.studio .entryCard.guns img {
+ width:112%;height:auto;left:46%;top:48%;object-fit:contain;
+ transform:translate(-50%,-50%) rotate(-13deg);
+ clip-path:polygon(25% 36%,46% 36%,46% 29%,98% 29%,98% 72%,25% 72%);
+}
+.studio .entryCard.car {
+ background:radial-gradient(ellipse 79% 100% at 77% 18%,#676c79,#393c46 53%,#22242e);
+}
+.studio .entryCard::before {
+ background:linear-gradient(0deg,#101116f2,transparent 71%),
+            linear-gradient(90deg,#0d0e14ae,transparent 78%);
+}
+.studio .entryCard:is(.guns,.car)::before {
+ background:linear-gradient(0deg,#0f1015e8,transparent 54%),
+            linear-gradient(55deg,#0f1015f5 4%,transparent 65%);
+}
+.studio .entryCard span svg {
+ top:11px;left:12px;width:28px;height:28px;padding:5px;
+ color:var(--bench-highlight);background:#16171dbd;border-radius:9px;
+ box-shadow:inset 0 0 0 1px #ffffff21;
+}
+.studio .entryCard small {color:#e2dfe0;text-shadow:0 1px 3px #0007}
+.studio .entryCard b {text-shadow:0 1px 6px #0005}
+.studio .entryCard>svg {opacity:.94}
+.studio .entryCard:is(:hover,:focus-visible) {
+ border-color:var(--gold-rim);
+ box-shadow:inset 0 1px #fff3,0 3px 12px #0002;
+}
+.studio .entryCard:is(:hover,:focus-visible) span svg {
+ color:#231a10;background:var(--bench-highlight);
+}
+.studio .entryCard:focus-visible>svg {color:var(--peach)}
+
+/* Navigation, library and saved pieces. */
+:is(.atelier,.studio) .shelfTabs button:not([aria-pressed=true]):not(:hover) {color:var(--bench-muted)}
+:is(.atelier,.studio) .shelfTabs button[aria-pressed=true] {color:var(--bench-ink)}
+:is(.atelier,.studio) .shelfTabs small {background:#ffffff0b}
+:is(.atelier,.studio) .shelfTabs button[aria-pressed=true] small {
+ color:var(--bench-highlight);background:var(--gold-dim);
+}
+.studio .kindFilters button {background:#ffffff07;color:#c6c7d0}
+.studio .kindFilters button:hover {background:#ffffff10;color:var(--bench-ink)}
+.studio .kindFilters button[aria-pressed=true] {background:var(--gold-dim);color:var(--bench-highlight)}
+.studio .templateGroup h3 small {font-variant-numeric:tabular-nums;color:#abacba}
+.studio :is(.personal,.templateCard:not(.look),.shareCard) {
+ background:var(--tile);
+ border-color:var(--outline);
+}
+.studio :is(.personal,.templateCard:not(.look),.shareCard):is(:hover,:focus-within) {
+ border-color:#ffffff45;background:#202128;
+}
+.studio .templateCard:not(.look)>.cutout {
+ background:radial-gradient(ellipse 72% 118% at 50% 29%,#373945,#23252d 66%,#1d1e25);
+ box-shadow:inset 0 -1px var(--outline);
+}
+.studio .templateCard.look::after {
+ background:linear-gradient(0deg,#0b0c11f5 0%,#0b0c1194 20%,transparent 49%);
+ box-shadow:inset 0 0 0 1px #ffffff25;
+}
+.studio .templateCard.look:is(:hover,:focus-visible)::after {box-shadow:inset 0 0 0 1px var(--bench-highlight)}
+.studio :is(.templateTitle,.personal,.packLine) small {color:var(--bench-muted)}
+.studio .personal .icon:hover {color:var(--peach)}
+
+/* Inspectors and stage controls. */
+.atelier #deskLayout[data-kind=look] {
+ --studio-panel:var(--tile);
+ --studio-select:var(--bench-highlight);
+ --studio-rule:#ffffff12;
+}
+.atelier #deskLayout:not([data-kind=look]) aside {
+ background:linear-gradient(157deg,#1f2027,var(--tile) 65%);
+ border-color:var(--outline);
+}
+.atelier .editFoot {background:var(--tile);border-color:#ffffff19}
+.atelier :is(.garageAngles,.studioCamera) {background:#111217e8;border-color:#ffffff20}
+.atelier .garageAngles button:hover {color:var(--bench-highlight);background:#ffffff0e}
+.atelier #stage .callout:not(.is-active) {background:#14151cf0;box-shadow:0 1px 4px #0002}
+.atelier #stage .callout:is(:hover,:focus-visible):not(.is-active) {
+ color:var(--bench-ink);border-color:var(--gold-rim);background:color-mix(in srgb,var(--peach) 9%,var(--tile));
+}
+.atelier .optionWheel {background:#25262d;border-color:#ffffff17}
+.atelier .optionWheel:focus-within {border-color:var(--gold-rim);background:color-mix(in srgb,var(--peach) 9%,var(--tile))}
+.atelier .garagePanel :is(.garageTabs,.garageOptions) button {
+ background:#ffffff0a;border-color:var(--outline);color:#ced0d8;
+}
+.atelier .garagePanel :is(.garageTabs,.garageOptions) button:hover {
+ background:#ffffff11;border-color:#ffffff26;color:var(--bench-ink);
+}
+.atelier .garagePanel :is(.garageTabs,.garageOptions) button[aria-pressed=true] {
+ color:var(--bench-highlight);background:var(--gold-dim);border-color:var(--gold-rim);
+}
+.atelier .garageList:not([hidden]) {background:#131419;border-color:#ffffff15}
+.atelier .garageList button[aria-pressed=true] {background:var(--gold-dim);color:var(--bench-highlight)}
+.atelier :is(.garageModHead,.typeRow,.packLine,.studioLink) small,
+.atelier .garagePanel>.garageNote {color:var(--bench-muted)}
+.atelier .garageModHead button[aria-expanded=true] small {color:var(--bench-highlight)}
+.atelier .studioLink>svg:first-child {color:var(--bench-highlight);background:var(--gold-dim)}
+.atelier :is(.studioLink,.packLine>button:first-child):is(:hover,:focus-visible) {
+ background:#ffffff09;
+}
+
+/* Model thumbnails keep their own lighting. Use a single selection stroke. */
+.atelier .objectList .pick {
+ background:linear-gradient(165deg,#262830,#191a21 85%);
+ border-color:var(--outline);
+}
+.atelier .objectList .pick:hover {border-color:#ffffff48}
+.atelier .objectList .pick .pLabel small {color:var(--bench-muted)}
+.atelier #inventory .pick:is(.focused,[aria-pressed=true]) {
+ border-color:var(--peach);box-shadow:none;
+}
+.atelier .objectList .pick:is(.focused,[aria-pressed=true]) {
+ background:linear-gradient(165deg,color-mix(in srgb,var(--peach) 9%,#262830),#1d1e23 85%);
+}
+.atelier .objectList .pick:is(.focused,[aria-pressed=true]) .pLabel small {color:var(--bench-highlight)}
+.atelier .objectList .pick i {background:#101116c4;color:#dbdce3}
+.atelier .objectList .pick[aria-pressed=true] i {background:var(--peach);color:#28180d}
+
+/* Follow the appearance setting in the quick editor as well as the stage.
+   This also matches the ink while moving between two categories. */
+:is(.atelier,.studio) .shelfTabs button[aria-pressed=true]::after,
+:is(.atelier,.studio) .flowLine {background:var(--peach);box-shadow:none}
+:is(.atelier,.studio) .flowPill {background:var(--gold-dim);border-color:var(--gold-rim)}
+.flowReceipt {background:var(--peach);box-shadow:0 0 0 4px var(--gold-dim),0 0 16px 3px var(--gold-rim)}
+.atelier .myPack {background:color-mix(in srgb,var(--peach) 30%,white);color:#16171a}
+.atelier .myPack:hover {background:var(--bench-highlight)}
+.atelier :is(.garageModHead button:first-child:hover,.garageModHead button[aria-expanded=true]) b,
+.atelier .packLine>button:first-child svg,
+.atelier .stageButtons :is(.gold,.icon:hover) {color:var(--bench-highlight)}
+.atelier .garagePalette button[aria-pressed=true] {outline-color:var(--peach)}
+.atelier .modelWires svg path.lit {stroke:var(--peach)}
+.atelier .modelWires svg circle {fill:var(--peach)}
+.atelier #stage .callout.fitted:not(.is-active) {color:var(--bench-highlight);border-color:var(--gold-rim)}
+.atelier #stage .callout.is-active {color:#121319;background:var(--peach);border-color:var(--bench-highlight);box-shadow:none}
+.atelier .studioGrid .studioLink .changedCount {background:var(--gold-dim)}
+.atelier .studioPills button[aria-pressed=true] {
+ background:var(--gold-dim);color:var(--bench-highlight);box-shadow:inset 0 0 0 1px var(--gold-rim);
+}
+.atelier #stage.portraitMode :is(.stageButtons,.studioToolbar) button[aria-pressed=true] {
+ color:var(--bench-highlight);background:var(--gold-dim);
+}
+.atelier #deskLayout[data-kind=look] .studioScale input::-webkit-slider-thumb {
+ background:var(--bench-ink);border-color:var(--peach);
+}
+
+/* Existing FLIP transitions own the larger movements. Keep feedback local to
+   the actual button, including for keyboard focus, and avoid reflow. */
+@media (prefers-reduced-motion:no-preference) {
+ html:not([data-motion="off"]) .studio .entryCard span svg {
+  transition:color .18s,background-color .2s,rotate .4s var(--easeUI);
+ }
+ html:not([data-motion="off"]) .studio .entryCard:is(:hover,:focus-visible) span svg {rotate:-6deg}
+ html:not([data-motion="off"]) :is(.atelier,.studio) :is(.shelfTabs,.kindFilters,.garageTabs,.garageOptions,.garageList,.garageAngles,.optionWheel,.packLine) button,
+ html:not([data-motion="off"]) .atelier .objectList .pick i {
+  transition:background-color .16s,border-color .17s,color .15s,scale .21s var(--easeUI);
+ }
+ html:not([data-motion="off"]) .atelier :is(.studioLink>svg,.garageModHead .icon svg) {
+  transition:translate .28s var(--easeUI),color .16s,background-color .16s;
+ }
+ html:not([data-motion="off"]) .atelier .studioLink:is(:hover,:focus-visible)>svg:last-child {translate:3px 0}
+ html:not([data-motion="off"]) .atelier .studioLink:is(:hover,:focus-visible)>svg:first-child {background:color-mix(in srgb,var(--peach) 16%,transparent)}
+ html:not([data-motion="off"]) .atelier .objectList .pick:is(:hover,:focus-visible) i {scale:1.09}
+ html:not([data-motion="off"]) .atelier :is(.garageTabs,.garageOptions,.optionWheel) button:enabled:active {scale:.97}
+}
+html[data-motion="off"] :is(.flowInk,.flowReceipt) {display:none}
+html[data-motion="off"] .studio .entryCard::after {animation:none}
+html[data-motion="off"] .studio :is(.entryCard,.templateCard) :is(img,.cutout canvas,.lookStrip),
+html[data-motion="off"] .atelier .pick :is(.cutout canvas,.garment canvas) {scale:none}
+html[data-motion="off"] .studio :is(.templateCard,.entryCard)>svg,
+html[data-motion="off"] .atelier :is(.typeRow button:first-child,.studioLink)>svg:last-child {transform:none;translate:none}
+
+/* A missing slot is a direct route to that catalogue. Keep a single row in
+   the footer so finishing a look never displaces the preview or grid. */
+.outfitSteps {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.outfitSteps button {
+ min-width:0;gap:7px;min-height:42px;padding:5px 6px;border-radius:10px;
+ color:var(--bench-muted);background:#ffffff05;border:1px solid var(--outline);
+}
+.outfitSteps button>span {overflow-wrap:anywhere;white-space:normal;line-height:1.15;text-align:center}
+.outfitSteps i {
+ display:grid;place-items:center;flex:none;width:19px;height:19px;
+ font:650 11px/1 var(--ui);border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff38;
+ font-variant-numeric:tabular-nums;
+}
+.outfitSteps i svg {width:12px;height:12px;stroke-width:2.6}
+.outfitSteps button[aria-pressed=true] {border-color:var(--gold-rim);color:var(--bench-highlight)}
+.outfitSteps button.done {color:var(--bench-ink)}
+.outfitSteps button.done i {color:var(--peach);background:var(--gold-dim);box-shadow:none}
+.outfitSteps button.next {color:var(--bench-highlight);background:var(--gold-dim);border-color:var(--gold-rim)}
+.outfitSteps button.next i {color:#16171a;background:var(--peach);box-shadow:none}
+.outfitSteps button:hover {border-color:var(--peach);color:var(--bench-ink)}
+.atelier .inventoryEmpty {
+ grid-column:1/-1;color:var(--bench-muted);display:flex;gap:4px 14px;align-items:center;
+ justify-content:center;flex-wrap:wrap;padding:16px 8px;border:1px dashed var(--line);border-radius:12px;
+}
+.inventoryEmpty button.ghost {color:var(--bench-highlight);gap:7px;height:32px;font-size:13px}
+.inventoryEmpty button svg {width:14px}
+.atelier #resultsCount,.atelier #packCount,.atelier .shelfTabs small {font-variant-numeric:tabular-nums}
+.atelier #inventory .pick:focus-visible {outline-color:var(--bench-highlight);outline-offset:-3px}
+.atelier #deskLayout.choosing .clothingCard[aria-pressed=true] {background:var(--gold-dim)}
+.atelier .typeRail button[aria-pressed=true] {background:var(--gold-dim);color:var(--bench-highlight);border-color:var(--gold-rim)}
+
+/* Each weapon remains editable separately while the loadout counts as one preset. */
+.packOverview .packInputs {gap:14px}
+.packOverview .packField {gap:5px;margin:0}
+.packOverview .packField input {margin:0;background:#101115a6}
+.packOverview .packField input:focus {border-color:var(--peach);box-shadow:0 0 0 3px var(--gold-dim)}
+.packOverview .packCapacity {
+ display:flex;align-items:center;gap:14px;margin:23px 0 10px;
+ font:550 12px var(--ui);font-variant-numeric:tabular-nums;color:#c0c2cd;
+}
+.packCapacity b {font-weight:600;color:#f5f6fa}
+.packCapacity meter {
+ flex:1;height:5px;min-width:0;appearance:none;background:#ffffff13;border-radius:4px;
+ mask:repeating-linear-gradient(90deg,black 0 calc(100% / 12 - 2px),transparent calc(100% / 12 - 2px) calc(100% / 12));
+}
+.packCapacity meter::-webkit-meter-bar {height:100%;border:0;background:none}
+.packCapacity meter::-webkit-meter-optimum-value {background:var(--peach)}
+.packOverview .packEntries {
+ margin:9px 0 20px;border:1px solid var(--outline);border-radius:13px;
+ background:#ffffff03;overscroll-behavior:contain;
+}
+.packOverview .packEntries>p {padding:17px}
+.packOverview .packLoadout h3 {padding:12px 12px 1px;color:#c0c2cd;font:600 12px/1.3 var(--ui)}
+.packOverview .packLoadout .packLine {border:0}
+.packOverview .packLoadout .packLine>button:first-child {padding-block:6px}
+.packOverview .packLoadout {padding-bottom:5px}
+.packOverview .packLine small {white-space:normal;line-height:1.35}
+.packOverview .packLine {padding-right:7px;gap:8px}
+.packOverview .packLine:first-child {border-top:0}
+.packOverview .packLine>button:first-child {padding:10px 11px}
+.packOverview .packLine>button:first-child:hover {background:#ffffff07}
+.packOverview .packLine>button:first-child:focus-visible {outline-offset:-2px;border-radius:8px}
+.packOverview .packLine>button:first-child>i {
+ display:grid;place-items:center;width:34px;height:34px;flex:none;
+ background:var(--gold-dim);border-radius:10px;
+}
+.packOverview .packLine>button:first-child>i svg {width:17px;height:17px;color:var(--peach)}
+.packOverview .packLine>button:first-child>svg {margin-left:auto;color:var(--muted);width:13px}
+.packOverview .packLine>button:first-child:hover>svg {color:var(--peach)}
+.packOverview .packLine .icon {width:29px;height:29px;color:#b1b2c0}
+.packOverview .packLine .icon:hover,.packOverview [data-act="trashDraft"]:hover {color:#ff9797;background:#f85e681a}
+@media(max-height:680px){
+ .packOverview .packEntries {max-height:31vh;margin-bottom:12px}
+ .packOverview .packCapacity {margin-top:14px}
+}
+@media(max-width:1110px){
+ #deskLayout[data-kind=look] .editFoot .outfitSteps button {font-size:12px;gap:5px;padding-inline:4px}
+}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-motion="off"]) .outfitSteps i svg {animation:slotFilled .28s var(--easeUI)}
+ html:not([data-motion="off"]) .outfitSteps button {transition:background-color .18s,border-color .17s,color .17s}
+ html:not([data-motion="off"]) .packLine button:first-child>svg {transition:translate .24s var(--easeUI)}
+ html:not([data-motion="off"]) .packLine button:first-child:hover>svg {translate:3px 0}
+ @keyframes slotFilled {from {scale:.5;opacity:0}65% {scale:1.12}}
+}

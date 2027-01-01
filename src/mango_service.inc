@@ -66,7 +66,7 @@ void deliver(int id,bool parked,bool trial){
    rental=car;PED::SET_PED_INTO_VEHICLE(me,car,-1);ui::close();util::notify("Test drive / Return via Personal Garage");
   }else{
    bindCar(id,car);util::notify("%s delivered",s.name.c_str());
-   mechanic.notifyFrom("Now","Mechanic","Your ride is ready.");
+   if(ui::notificationsEnabled())mechanic.notifyFrom("Now","Mechanic","Your ride is ready.");
   }
  });
 }

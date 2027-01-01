@@ -11,6 +11,7 @@ void mangoRow(ui::Menu& out, int page, const char* key, const char* label, const
         if (item.key != key) continue;
         auto slot = item;
         slot.label = label; slot.desc = help; slot.remember = false;
+        if (slot.quickOrigin < 0) slot.quickOrigin = page;
         out.items.push_back(std::move(slot));
         return;
     }
@@ -46,7 +47,7 @@ void mangoPlayer(int pl, int weapons) {
     player::focusMaxRow(q);
     mangoRow(q,pl,"Heal & Restore Vitals","Heal","Restore health and vitals.");
     mangoRow(q,ability,"Armour Vest","Give Armor","Equip or refill your vest.");
-    mangoRow(q,wanted,"Clear Wanted Level","Lose Cops","Clear your wanted stars.");
+    mangoRow(q,wanted,"Clear Wanted Level","Lose Cops","Clear wanted stars and end the police search.");
     mangoRow(q,wanted,"Never Wanted","Never Wanted","Keep your wanted level at zero.");
     q.link("Money",cash,"Add or remove cash.");
     for (const auto& it:ui::get(cash).items) if (it.key=="Cash") q.val(it.value);

@@ -1,0 +1,42 @@
+/* Keep the editor in the module's focus trap and the normal library route. */
+#modal:has(#nextbotStudio){width:min(610px,92vw)}
+.moduleSheet:has(#nextbotStudio) .moduleHero{height:clamp(150px,22vh,215px)}
+#nextbotStudio{border-block:1px solid #ffffff14;margin:16px 0 0;padding:14px 0;display:grid;gap:12px;color:#f7f6f9;font-size:13px;text-wrap:wrap}
+#nextbotStudio[aria-busy=true]{cursor:progress}
+#nextbotStudio h3{margin-right:auto;white-space:nowrap;letter-spacing:-.025em}
+#nextbotStudio :is(.nbHead,.nbVoice,.nbMix,.nbFooter){display:flex;align-items:center;gap:8px;min-width:0}
+#nextbotStudio .choice{min-width:0;justify-content:space-between;font-size:13px;gap:5px;height:34px}
+#nextbotStudio svg{flex-shrink:0}
+#nextbotStudio :is(.choice strong,.nbVoice span,.nbFields small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nextbotStudio .nbHead .choice{max-width:51%}
+#nextbotStudio .icon{height:32px;width:32px;flex-shrink:0}
+#nextbotStudio .icon svg{width:17px}
+#nextbotStudio .nbDraft{display:grid;grid-template-columns:37% minmax(0,1fr);gap:14px}
+#nextbotStudio .nbPicture{position:relative;display:flex;flex-direction:column;justify-content:center;min-height:110px;gap:3px;border-radius:12px;color:#ffca81;border:1px dashed #ffbf6666;background:radial-gradient(ellipse at 50% 70%,#ffb95014,transparent 90%),#100f15;overflow:hidden;white-space:normal;text-align:center;padding:6px;transition:border-color .15s,background-color .15s}
+#nextbotStudio .nbPicture:hover{background-color:#2c2420;border-color:var(--peach)}
+#nextbotStudio .nbPicture svg{width:28px;height:28px;margin-bottom:3px}
+#nextbotStudio .nbPicture:has(img){border-style:solid;border-color:#ffffff20;background:repeating-conic-gradient(#292931 0 25%,#202027 25% 50%) 0 0/24px 24px}
+#nextbotStudio .nbPicture img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#nextbotStudio .nbPicture img+small{position:absolute;bottom:5px;left:5px;padding:2px 6px;border-radius:5px;background:#100e13c9;color:#fff;font-size:11px}
+#nextbotStudio .nbFields{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+#nextbotName{width:100%;border-radius:9px;padding:6px 11px;background:#0f0f15;border:1px solid var(--line);font-size:14px;min-height:36px}
+#nextbotName:focus{outline:1px solid var(--peach)}
+#nextbotStudio .nbVoice .outline{flex:1;min-width:0;justify-content:flex-start}
+#nextbotStudio small,#nextbotStudio .nbMessage{font-size:12px;color:#bab8c6;line-height:1.35}
+#nextbotStudio .nbControls{display:grid;gap:6px;min-width:0}
+#nextbotStudio .nbMix .choice{flex:1}
+#nextbotStudio .nbMix input{flex:1;min-width:48px;width:68px;accent-color:var(--peach);cursor:pointer}
+#nextbotStudio .nbMix output{min-width:4ch;font-variant-numeric:tabular-nums;text-align:right}
+#nextbotStudio .nbFooter{flex-wrap:wrap;justify-content:flex-end}
+#nextbotStudio .nbMessage{flex:1 1 124px}
+#nextbotStudio .nbMessage[data-error]{color:#ffabab}
+#nextbotStudio :is(.outline,.primary,.ghost){min-height:35px;height:auto;padding:7px 11px;gap:6px;line-height:1.25;white-space:normal;text-align:center}
+@media(max-width:520px){
+ #nextbotStudio .nbHead{flex-wrap:wrap}
+ #nextbotStudio .nbHead h3{flex-basis:100%}
+ #nextbotStudio .nbHead .choice{max-width:none;flex:1}
+ #nextbotStudio .nbDraft{grid-template-columns:minmax(0,1fr)}
+ #nextbotStudio .nbMix{flex-wrap:wrap}
+ #nextbotStudio .nbMix .choice{min-width:90px}
+ #nextbotStudio .nbFooter .nbMessage{flex-basis:100%}
+}

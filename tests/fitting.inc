@@ -2,6 +2,7 @@
 #include <map>
 extern "C" __declspec(dllimport) unsigned testFitting(int,Vector3* = nullptr);
 namespace wardrobe { bool testSalonItem(uint32_t); namespace fitting {void bind(ui::Menu&,uint32_t,bool);} }
+namespace wardrobe::fitting { void bindOutfit(ui::Menu&,uint32_t,bool); }
 namespace metaped {
     extern bool simOn;
     extern std::vector<uint32_t> simLook;
@@ -83,11 +84,30 @@ static void checkFitting(){
         assert(ui::focused()->value()==i18n::tr("Preview") && testFitting(13)==stored);
         tap(VK_RIGHT);frame(10);
         assert(testFitting(2,&eye)==1 && eye.x>initial+.5f);
-        // Rapid changes, first still in flight. Never show a partial outfit.
-        tap(VK_DOWN);frame(1);tap(VK_UP);frame(1);tap(VK_DOWN);frame(10);
+        // Going back to the same selection cancels the queued body without
+        // spawning another or briefly revealing the player.
+        const auto firstBody=testFitting(14), firstCount=testFitting(19);
+        tap(VK_DOWN);frame(4,false);assert(jobs::queued()==1 && shows(hoodie));
+        tap(VK_UP);frame(10);
+        assert(shows(hoodie) && testFitting(14)==firstBody && testFitting(19)==firstCount);
+        // Even a full streaming timeout and retry must not flash the old outfit.
+        incomplete=true;tap(VK_DOWN);
+        for(int i=0;i<48;++i){
+            frame(1);assert(shows(hoodie) && testFitting(14)==firstBody);
+            assert(ui::focused()->value()==i18n::tr("Loading"));
+        }
+        incomplete=false;frame(16);
         assert(shows(shirt) && !shows(hoodie) && simDefs[1]==shirt && testFitting(15)==1);
         tap(VK_UP);frame(10);
         assert(shows(hoodie) && simDefs[1]==shirt);
+        // Whole outfits keep their preview until the asynchronous commit ends.
+        ui::Menu commit;
+        commit.action("Outfit","",[]{jobs::post("Dressing",[]{});});
+        wardrobe::fitting::bindOutfit(commit,1,true);
+        commit.items.front().fn();frame(6,false);
+        assert(jobs::busy() && shows(hoodie));
+        jobs::runNext();frame(1);original(shirt);
+        tap(VK_UP);frame(2);tap(VK_DOWN);frame(10);assert(shows(hoodie));
         int commits=0;
         auto confirm=[&]{
             ui::Menu m;
@@ -204,6 +224,40 @@ static void checkFitting(){
         ui::pop();ui::pop();frame(8);original(hoodie);
         ui::push(studio);ui::push(startPage);
         printf("PASS %s isolated preview, cancel, async races, validation, walls and camera takeover\n",male?"Jason":"Lucia");
+        // Free roam can report an ordinary garment in the story outfit slot.
+        // Run through the actual menu, including a stale queued request.
+        ui::settings.previews=false;
+        ui::pop();
+        auto beauty=byName("Hair & Beauty");beauty.fn();ui::push(beauty.target);
+        auto hair=byName("Hairstyles");hair.fn();ui::push(hair.target);
+        for(int i=0;i<6 && !ui::focused()->fittingId;++i)tap(VK_DOWN);
+        auto styleId=ui::focused()->fittingId;
+        auto selectHair=ui::focused()->fn;
+        assert(styleId && selectHair && testFitting(13)==stored);
+        selectHair();assert(jobs::queued()==1);
+        testFitting(11);jobs::runNext();assert(!testFitting(32));
+        auto refocus=[&]{
+            tap(VK_UP);frame(1);tap(VK_DOWN);
+            assert(ui::focused()->fittingId==styleId);
+        };
+        refocus();testFitting(33);selectHair();
+        assert(!jobs::queued() && !testFitting(32)); // no unknown story set
+        refocus();testFitting(1);testFitting(31);
+        simLookOf=[&](const Ped& ped,std::vector<Component>* out){
+            if(ped.a!=42)return false;
+            out->push_back({0x34596CE1u,0x34596CE1u});
+            out->push_back({simLook[1],simDefs[1]});
+            if(auto cut=testFitting(32))out->push_back({0x864B03AEu,cut});
+            return true;
+        };
+        selectHair();assert(jobs::queued()==1);jobs::runNext();
+        assert(testFitting(32)==styleId && testFitting(13)==styleId);
+        assert(testCloset(-2)==writes && simDefs[1]==hoodie);
+        util::Ini pins; pins.load(util::dataDir()+L"hair.ini");
+        assert(pins.get(male?"jason":"lucia")==util::fmt("%08X",styleId));
+        byName("Follow game").fn();ui::pop();ui::pop();ui::push(startPage);
+        ui::settings.previews=true;
+        printf("PASS %s hairstyle after clothing, interrupted apply and story guard\n",male?"Jason":"Lucia");
         simOn=false;simLook.clear();simDefs.clear();simDress={};simRemoveItem={};simLookOf={};
         testFitting(0);testCloset(-1);
     }

@@ -36,6 +36,7 @@
 //    a piece of the look back on them (a load of a save made in it, a safe house) comes off again. Every step and every
 //    piece is in ViceHook.log ("way back: ...").
 #include "kerosene.h"
+#include "mango_persist.h"
 
 #include <algorithm>
 
@@ -698,11 +699,12 @@ int look() { load(); const int w = who(game::basePed()); return w >= 0 ? g_st[w]
 // Wear look `index` of `model` (worker fiber). Called with you as anyone: a model you became is left first (you go back
 // to your story character, then wear the look). False: the model has no look to wear, or it's not a person (the caller
 // then becomes the model instead, and says why).
-int start(uint64_t model, int index, std::string* why) {
+static int startImpl(uint64_t model, int index, std::string* why, int fixedLead) {
     load();
-    if (game::transformed() && !game::restoreOriginal()) { if (why) *why = i18n::tr("couldn't go back to your story character first"); return 0; }
+    if (game::transformed() && (fixedLead>=0 || !game::restoreOriginal())) { if (why) *why = i18n::tr("couldn't go back to your story character first"); return 0; }
     Ped me = game::me();
     int w = who(me);
+    if (fixedLead>=0 && w!=fixedLead) return 0;
     if (w < 0) { if (why) *why = i18n::tr("you aren't Jason or Lucia right now"); return 0; }
     std::string lw;
     const int n = looks::countOf(me, model, &lw);
@@ -712,7 +714,8 @@ int start(uint64_t model, int index, std::string* why) {
     const char body = bodyOf(model);
     const int fits = leadFor(body);
     bool switched = false;
-    if (g_match && fits >= 0 && fits != w) {
+    if (fixedLead>=0 && (fits!=fixedLead || index<0 || index>=n)) return 0;
+    if (fixedLead<0 && g_match && fits >= 0 && fits != w) {
         std::string sw;
         if (!game::switchLead(fits == 1, &sw)) {
             util::notify(i18n::tr("%s's look is made for %s's body, and Mango Menu couldn't switch you to %s: %s. Try again on foot "
@@ -768,6 +771,13 @@ int start(uint64_t model, int index, std::string* why) {
                      modelLabel(model).c_str(), i18n::tr(whoName(fits)).c_str(), i18n::tr(whoName(w)).c_str());
     ui::refresh();
     return 1;
+}
+
+int start(uint64_t model,int index,std::string* why) {
+    return startImpl(model,index,why,-1);
+}
+bool wearForSnapshot(int lead,uint64_t model,int index) {
+    return unsigned(lead)<2 && startImpl(model,index,nullptr,lead)==1;
 }
 
 // Another of the character's looks (dir +1 / -1), as a job.

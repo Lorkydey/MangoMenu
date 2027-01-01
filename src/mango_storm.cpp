@@ -80,30 +80,7 @@ bool streetCar(Vehicle v,Vehicle mine){
 // The 60 x 68 world tiles are 512 m wide and centred at (-4096,0).
 // This query does not request streaming, take ownership or spawn vehicles.
 bool loadedTraffic(std::vector<Vehicle>& out){
-    static const bool supported=
-        game::nativeOk(0xCCDFF9A55E50E9F7ull) && game::nativeOk(0xEFAB646D8ED43960ull) &&
-        game::nativeOk(0xAC10A3892CF89A2Eull) && game::nativeOk(0xF9ACE1E1A64A83B4ull) &&
-        game::nativeOk(0x539FE756AA0D1C8Aull) && game::nativeOk(0xF05489EDD8A5D1D3ull) &&
-        game::nativeOk(0xE8C8E64C1A873751ull);
-    if(!supported)return false;
-    const int set=ITEMSET::CREATE_ITEMSET(TRUE);
-    if(!set||!ITEMSET::IS_ITEMSET_VALID(set))return false;
-    struct Release {
-        int set;
-        ~Release(){ITEMSET::DESTROY_ITEMSET(set);}
-    } release{set};
-    constexpr int vehicleType=2;
-    const int found=ENTITY::_GET_ENTITIES_NEAR_POINT({-4096.f,0,0},24000.f,set,vehicleType);
-    const int count=ITEMSET::GET_ITEMSET_SIZE(set);
-    // Reject malformed counts instead of reading indices outside the collection.
-    if(found<0||count<=0||count>16384)return false;
-    out.reserve(size_t(count));
-    for(int i=0;i<count;++i){
-        const int item=ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(i,set);
-        const auto v=MISC::_GET_VEHICLE_FROM_INDEXED_ITEM(item);
-        if(v.valid())out.push_back(v);
-    }
-    return !out.empty();
+    return streettraffic::streamed(out,{-4096.f,0,0},24000.f);
 }
 // Older hosts can lack item sets. Use the other pedestrians' lists too,
 // rotating the observers so a crowded junction cannot monopolise the scan.

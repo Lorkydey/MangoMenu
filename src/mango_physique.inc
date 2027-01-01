@@ -8,8 +8,8 @@ double nextProfileCheck=0;
 
 struct Build { const char* name; float muscle, fat; };
 constexpr Build builds[]={
-    {"Lean",5,-35}, {"Athletic",35,-20}, {"Muscular",70,-10},
-    {"Powerhouse",85,25}, {"Heavy",10,65}
+    {"Lean Build",5,-35}, {"Athletic",35,-20}, {"Muscular",70,-10},
+    {"Powerhouse",85,25}, {"Heavy Build",10,65}
 };
 int presetChoice[2]={1,1};
 
@@ -61,12 +61,12 @@ bool stillPlaying(int who) {
 bool beginPhysique(ui::Menu& m,bool regions) {
     displayed=physiqueWho(true);
     displayedPed=game::me();
-    m.title=regions?"Fine Tune":"Physique";
+    m.title=i18n::tr(regions?"Fine Tune":"Physique");
     if(displayed<0 || !game::exists(displayedPed)) {
         m.info("Story character required","Play as Jason or Lucia to edit their physique.");
         return false;
     }
-    m.title+=" / "+std::string(whoName(displayed));
+    m.title+=" / "+i18n::tr(whoName(displayed));
     auto& data=fitness[displayed];
     if(data.owner!=displayedPed) {
         data=Fitness{};
@@ -100,7 +100,7 @@ void adjustRank(int who,int i) {
     ATTRIBUTE::SET_ATTRIBUTE_BASE_RANK(displayedPed,training[i].id,value);
     int got=readRank(displayedPed,i);
     if(got<0){ui::refresh();return;}
-    if(got!=value)util::notify("The game kept %s at %d",training[i].name,got);
+    if(got!=value)util::notify("The game kept %s at %d",i18n::tr(training[i].name).c_str(),got);
     value=got;
     if(got==before)return;
     if(point.last!=before)point.original=before;
@@ -152,7 +152,8 @@ void shapeSlider(ui::Menu& m,int who,int group,int kind,const std::string& title
         (kind==2?"Visible muscle across all areas. Strength stays separate.":
                  "Relative body fat. Zero is your original shape."):
                  "Adjust this area only. Zero restores its original shape.";
-    m.real(title,&v,kind==1?-100.f:-40.f,120.f,5.f,"%+.0f%%",hint,[who,group,kind]{
+    // The unqualified "Muscle" label translates as the vehicle class. Preserve the binding key.
+    m.real(title=="Muscle"?"Body Muscle":title,&v,kind==1?-100.f:-40.f,120.f,5.f,"%+.0f%%",hint,[who,group,kind]{
         if(!stillPlaying(who) || !canShape())return;
         const float amount=fitness[who].level[group][kind-1];
         for(int i=0;i<NC;++i) {
@@ -160,7 +161,7 @@ void shapeSlider(ui::Menu& m,int who,int group,int kind,const std::string& title
             if(c.kind==kind && (group==G_COUNT || c.group==group))g_s[who].body[i]=amount;
         }
         markShape();
-    }).noSave();
+    }).noSave().saveAs(title);
 }
 void composition(int who,float muscle,float fat) {
     if(!stillPlaying(who) || !canShape())return;

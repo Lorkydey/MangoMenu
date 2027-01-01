@@ -16,6 +16,12 @@ void home(int row){
 void check(){
     assert(!ui::isOpen() && ui::padCombo(ui::Hotkey::Menu)==(rb|left));
     assert(!ui::padButtonName(a).empty() && ui::padComboName(a,true).empty());
+    // Selecting an item while holding both bumpers must not open Mango,
+    // including the frame when the first bumper is released.
+    for (WORD first : {lb,rb,WORD(0)}) {
+        frame(first);frame(lb|rb);frame(lb|rb|left);assert(!ui::isOpen());
+        frame(rb|left);frame();assert(!ui::isOpen());
+    }
     // Holding the movement stick while opening must not scroll through rows.
     frame(rb,0,-30000);assert(!ui::isOpen());
     frame(rb|left,0,-30000);home(0);
@@ -75,18 +81,33 @@ void check(){
     hit(a);hit(down);hit(down);assert(ui::focused()->key=="Controller");hit(a);
     assert(ui::focused()->value()==ui::padComboName(rb|left));
     capture(L"PadGuide");assert(testInBounds());
+    constexpr auto menu=ui::Hotkey::Menu;
+    const int originalKey=ui::settings.keys[int(menu)],originalPad=ui::settings.pads[int(menu)];
+    ui::settings.keys[int(menu)]=VK_END;
+    hit(a);assert(ui::capturingKey());hit(b);
+    assert(!ui::capturingKey() && ui::padCombo(menu)==(rb|left));
+    hit(a);hit(rb|right);assert(ui::padCombo(menu)==(rb|left)); // ViceMenu
+    hit(a);frame(lb);frame(lb|x);frame();
+    assert(!ui::capturingKey() && ui::focused()->value()==ui::padComboName(lb|x));
+    settingsm::load();assert(ui::padCombo(menu)==(lb|x) && ui::hotkey(menu)==VK_END);
+    hit(right);assert(ui::focused()->value()==i18n::tr("Off"));
+    settingsm::load();assert(!ui::padCombo(menu) && ui::hotkey(menu)==VK_END);
     hit(b);hit(b);home(6);
     for(int i=0;i<6;++i)hit(up);
     home(0);
-    hit(rb|left);assert(!ui::isOpen());
-    int& combo=ui::settings.pads[int(ui::Hotkey::Menu)];
-    const int original=combo;
-    combo=lb|x;
+    tap(VK_END);assert(!ui::isOpen());
+    hit(lb|x);hit(rb|left);assert(!ui::isOpen());
+    tap(VK_END);home(0);
+    tap(VK_END);assert(!ui::isOpen());
+    ui::settings.pads[int(menu)]=lb|x;
     hit(rb|left);assert(!ui::isOpen());
     hit(lb|x);home(0);
     hit(lb|x);assert(!ui::isOpen());
-    combo=original;
+    ui::settings.pads[int(menu)]=originalPad;
+    ui::settings.keys[int(menu)]=originalKey;
+    settingsm::save();settingsm::load();assert(ui::padCombo(menu)==(rb|left));
     detach();
+    puts("PASS issue 37 item wheel, remapping and disabling the menu pad shortcut with keyboard access retained");
     puts("PASS controller toggle, D-pad, rapid presses, stick repeat, unplug, layout cancel and on-screen keyboard");
 }
 void workshop(){

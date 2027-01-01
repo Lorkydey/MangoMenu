@@ -43,7 +43,7 @@ $cases = @(
     @{ id = 'vodka-rdna';       exe = 'vodka';     layout = 'rdna-notes' }
     @{ id = 'larp-more-better'; exe = 'larp';      layout = 'lmb-build' }
     @{ id = 'larp';             exe = 'larp';      layout = 'unrelated' }
-    @{ id = 'darner';           exe = 'menu-test'; override = 'darner' }
+    @{ id = 'darner';           exe = 'menu-test'; override = 'darner'; mangoKeys = '1' }
     @{ id = 'generic';          exe = 'menu-test'; override = 'garbage' }
     @{ id = 'clancy';           exe = 'Clancy' }
     @{ id = 'larpslop';         exe = 'larpslop' }
@@ -119,6 +119,11 @@ foreach ($case in $cases) {
     $envBlock['TMP'] = $envBlock['TEMP']
     $envBlock['MANGO_EXPECT_PORT'] = $id
     if ($case['override']) { $envBlock['MANGO_PORT'] = $case.override }
+    if ($case['mangoKeys']) {
+        $envBlock['DARNER_MANGO_KEYS'] = '1'
+        $envBlock['DARNER_MNK_BINDINGS'] = Join-Path $bin 'bindings.ini'
+        [IO.File]::WriteAllText($envBlock['DARNER_MNK_BINDINGS'], "View=V`nLB=Tab`nRB=Q, Mouse5`n", $utf8)
+    }
 
     $process = [Diagnostics.Process]::Start($info)
     try {
