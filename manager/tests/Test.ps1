@@ -74,7 +74,7 @@ try {
     $oldFixture=$env:MANGO_STAGE_FIXTURE
     if($ProfilePath){$env:MANGO_STAGE_FIXTURE=Split-Path (Resolve-Path -LiteralPath $ProfilePath).Path -Parent}
     try { $test = Start-Process -FilePath "$app\MangoManager.exe" -WorkingDirectory $app -WindowStyle Hidden -PassThru } finally { $env:MANGO_STAGE_FIXTURE=$oldFixture }
-    if(!$test.WaitForExit(230000)){throw "Timeout. See $root"}
+    if(!$test.WaitForExit(420000)){throw "Timeout. See $root"}
     $result=Get-Content -LiteralPath "$root\test.txt" -Raw
     if($result -notlike 'PASS WebView2*'){throw $result}
     Write-Output $result

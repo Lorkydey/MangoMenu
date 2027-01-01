@@ -56,9 +56,11 @@ try {
     $env:MANGO_STAGE_SOURCE=$PSScriptRoot
     # Older VsDevCmd scripts call vswhere by name inside the installer folder.
     $env:Path="$(Split-Path -LiteralPath $finder);$savedPath"
+    # Keep the source name in miniz assertions relative on every build machine.
+    Copy-Item -LiteralPath "$PSScriptRoot\..\third_party\miniz\miniz_tinfl.c" -Destination $build -Force
     $compile=@(
         'call "%MANGO_STAGE_VCVARS%" >nul',
-        'cl /nologo /O2 /MT /c /DMINIZ_NO_ARCHIVE_APIS /DMINIZ_NO_DEFLATE_APIS /DMINIZ_NO_ZLIB_APIS "%MANGO_STAGE_SOURCE%\..\third_party\miniz\miniz_tinfl.c"',
+        'cl /nologo /O2 /MT /c /DMINIZ_NO_ARCHIVE_APIS /DMINIZ_NO_DEFLATE_APIS /DMINIZ_NO_ZLIB_APIS /I"%MANGO_STAGE_SOURCE%\..\third_party\miniz" miniz_tinfl.c',
         'cl /nologo /O2 /MT /LD /EHsc /utf-8 /std:c++17 /DNOMINMAX /DWIN32_LEAN_AND_MEAN "%MANGO_STAGE_SOURCE%\StageAssets.cpp" miniz_tinfl.obj /link /OUT:MangoStage.dll /OPT:REF /OPT:ICF ole32.lib shell32.lib'
     ) -join ' && '
     & $env:ComSpec /d /c $compile

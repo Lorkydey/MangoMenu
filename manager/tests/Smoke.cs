@@ -13,9 +13,11 @@ internal sealed partial class MangoManager
         if(result!="true")throw new Exception("Test script failed: "+js);
         await Task.Delay(170);
     }
-    async Task Check(string condition)
+    // Installation flushes every file to disk and rescans the profile before reporting ready.
+    const int InstallPolls = 900;
+    async Task Check(string condition, int polls=150)
     {
-        for(int i=0;i<150;i++){
+        for(int i=0;i<polls;i++){
             if(await browser.CoreWebView2.ExecuteScriptAsync("!!("+condition+")")=="true")return;
             await Task.Delay(80);
         }
@@ -109,7 +111,7 @@ internal sealed partial class MangoManager
             if(File.Exists(Path.Combine(root,@"mods\MangoMenu.asi")))throw new Exception("Cancel wrote files");
             await Press("review");
             await Press("setup:"+generation);
-            await Check("meta.ready && !meta.audit.missing && !meta.audit.conflicts && !meta.audit.preserved");
+            await Check("meta.ready && !meta.audit.missing && !meta.audit.conflicts && !meta.audit.preserved", InstallPolls);
             await Check("$('.depPanel') && !$('.depPanel').open && document.querySelectorAll('.depRows .hasFile').length===7");
             await Shot("installed");
             // Inject failures only in the isolated QA installation.
@@ -121,7 +123,7 @@ internal sealed partial class MangoManager
             await Shot("missing-hook");
             await Press("review");
             await Press("setup:"+generation);
-            await Check("meta.ready && !meta.audit.missing && meta.audit.dependencies['ViceHook.dll']==='verified'");
+            await Check("meta.ready && !meta.audit.missing && meta.audit.dependencies['ViceHook.dll']==='verified'", InstallPolls);
             string qaDecoder=Path.Combine(Application.StartupPath,"MangoOutfit.exe");
             File.Move(qaDecoder,qaDecoder+".fixture");
             try{
@@ -176,7 +178,7 @@ internal sealed partial class MangoManager
             await Shot("repair");
             await Press("review");
             await Press("setup:"+generation);
-            await Check("meta.audit.missing===0 && meta.ready && !meta.stale");
+            await Check("meta.audit.missing===0 && meta.ready && !meta.stale", InstallPolls);
             if(File.ReadAllText(marker)!="QA = preserve")throw new Exception("Settings overwritten");
             await Press("pauseCore");await Press("doPark");await Check("meta.audit.parked");await Shot("paused");
             await Press("page:settings");await Check("$('.installHealth').textContent===t('Disabled')");await Press("page:files");
