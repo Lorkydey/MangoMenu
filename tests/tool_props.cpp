@@ -464,7 +464,11 @@ int modsNow(){return 0;} bool keyPressed(int){return false;} bool hidden(){retur
 std::string padButtonName(int){return "";}
 float PX(int){return 0;} unsigned accent(){return 0;} float textWidth(std::string,float){return .2f;}
 std::string fitText(std::string s,float,float){return s;}
-template<class...A>void text(A...){}template<class...A>void rect(A...){}
+bool hintsEnabled=true;
+int hintDraws=0;
+bool gameplayHintsEnabled(){return hintsEnabled;}
+template<class...A>void text(A...){++hintDraws;}
+template<class...A>void rect(A...){++hintDraws;}
 }
 namespace physgun {bool on=false;void off(){on=false;} namespace toolbox {void transferPins(){}}}
 #include "../src/mango_tool_menu.inc"
@@ -479,6 +483,17 @@ void clickTest(){
     ui::get(panel).enter();ui::get(browser).enter();ui::get(browser).click("Crates");
     ui::get(list).enter();ui::get(list).click("Box");
     assert(cfg.pick.key==crate);assert(physgun::toolOn);
+    const bool previousShow=cfg.show;
+    cfg.show=true;
+    ui::hintDraws=0;
+    ui::hintsEnabled=false;
+    hint(false);
+    hint(true);
+    assert(ui::hintDraws==0);
+    ui::hintsEnabled=true;
+    hint(false);
+    assert(ui::hintDraws>0);
+    cfg.show=previousShow;
     // Disabling drops the catalog but keeps the selected prop. Copy must
     // work again immediately without a separate trip to the Spawn Menu.
     models.clear();physgun::off();
